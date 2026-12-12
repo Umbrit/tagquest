@@ -85,7 +85,7 @@ function viewHash(v: PlayerView): string {
 }
 
 export class HostSession extends SessionBase {
-  readonly kind: 'host' | 'practice';
+  readonly kind = 'host' as const;
   room: GameRoom;
   readonly online: boolean;
   relayUrls: string[] = [];
@@ -110,7 +110,6 @@ export class HostSession extends SessionBase {
     super(opts.code, opts.pid);
     this.opts = opts;
     this.online = opts.online;
-    this.kind = opts.online ? 'host' : 'practice';
     this.store = opts.store ?? defaultStore();
     this.room = room;
   }
@@ -173,7 +172,7 @@ export class HostSession extends SessionBase {
     this.room.tick(now);
     for (const [pid, peer] of this.peers) {
       const p = this.room.player(pid);
-      if (p && p.connected && !p.isBot && now - peer.lastMsgAt > PEER_TIMEOUT) this.room.setConnected(pid, false, now);
+      if (p && p.connected && now - peer.lastMsgAt > PEER_TIMEOUT) this.room.setConnected(pid, false, now);
     }
     this.refresh(now);
     if (this.online) {
@@ -495,7 +494,11 @@ export function loadSavedHost(store: KeyStore = defaultStore()): SavedHost | nul
     const raw = store.getItem(HOST_SAVE_KEY);
     if (!raw) return null;
     const s = JSON.parse(raw) as SavedHost;
-    if (s.v !== 1 || !s.room) return null;
+    // Games saved before practice was removed: offline practice games are dropped.
+    if (s.v !== 1 || !s.room || !s.online) {
+      store.removeItem(HOST_SAVE_KEY);
+      return null;
+    }
     // Forget games idle for more than 6 hours.
     if (Date.now() - s.savedAt > 6 * 3600_000) {
       store.removeItem(HOST_SAVE_KEY);

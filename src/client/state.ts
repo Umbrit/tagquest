@@ -24,7 +24,6 @@ export interface Prefs {
   sound: boolean;
   vibrate: boolean;
   keepAwake: boolean;
-  simGps: boolean;
   onboarded: boolean;
   ageOk: boolean;
   ranksOn: boolean;
@@ -51,7 +50,6 @@ export interface RoundRecord {
   topSpeed: number;
   players: number;
   place: number;
-  practice: boolean;
   agent?: boolean;
   trail: LatLng[];
   playedWith: { name: string; emoji: string; color: string; seasonPts?: number }[];
@@ -80,7 +78,7 @@ const LS = {
 };
 
 function defaultPrefs(): Prefs {
-  return { units: 'metric', mapTheme: 'auto', sound: true, vibrate: true, keepAwake: true, simGps: false, onboarded: false, ageOk: false, ranksOn: true, presets: [] };
+  return { units: 'metric', mapTheme: 'auto', sound: true, vibrate: true, keepAwake: true, onboarded: false, ageOk: false, ranksOn: true, presets: [] };
 }
 
 export function seasonKey(t = Date.now()): string {
@@ -96,7 +94,8 @@ export function seasonEnds(t = Date.now()): number {
 class AppStore {
   profile: Profile | null = LS.get<Profile | null>('tq.profile', null);
   prefs: Prefs = { ...defaultPrefs(), ...LS.get<Partial<Prefs>>('tq.prefs', {}) };
-  history: RoundRecord[] = LS.get<RoundRecord[]>('tq.history', []);
+  // Practice rounds (a removed feature) are dropped from older histories.
+  history: RoundRecord[] = LS.get<(RoundRecord & { practice?: boolean })[]>('tq.history', []).filter((r) => !r.practice);
   session: SessionBase | null = null;
   toasts: Toast[] = [];
   /** Code from an invite link waiting to be joined. */
@@ -108,7 +107,6 @@ class AppStore {
 
   constructor() {
     setFeedbackPrefs(this.prefs.sound, this.prefs.vibrate);
-    if (this.prefs.simGps) locator.setSimulated(true);
   }
 
   subscribe(fn: () => void) {
@@ -131,7 +129,6 @@ class AppStore {
     this.prefs = { ...this.prefs, ...patch };
     LS.set('tq.prefs', this.prefs);
     setFeedbackPrefs(this.prefs.sound, this.prefs.vibrate);
-    if (patch.simGps != null) locator.setSimulated(patch.simGps);
     this.emit();
   }
 
@@ -171,7 +168,7 @@ class AppStore {
     return this.profile ?? { name: 'Player', emoji: AVATARS[0], color: PLAYER_COLOURS[0] };
   }
 
-  async host(online: boolean, settings?: Partial<Settings>): Promise<HostSession> {
+  async host(settings?: Partial<Settings>): Promise<HostSession> {
     this.endSession(false);
     const fix = locator.fix;
     const base = { ...defaultSettings(), ...(this.prefs.lastSettings || {}), ...(settings || {}) } as Settings;
@@ -183,7 +180,6 @@ class AppStore {
       else if (base.zone.kind === 'poly' && sd > 2000) base.zone = { kind: 'circle', c: here, r: 400 };
     }
     base.units = this.prefs.units;
-    base.practice = !online;
     const code = makeCode(() => {
       const a = new Uint32Array(1);
       crypto.getRandomValues(a);
@@ -195,7 +191,7 @@ class AppStore {
       pid: 'h' + randomId(9),
       profile: this.profileOrDefault(),
       settings: base,
-      online,
+      online: true,
       relays: relayOverride(),
       seasonPts: this.prefs.ranksOn ? this.seasonPoints() : undefined,
     });
@@ -289,10 +285,9 @@ class AppStore {
       topSpeed: me.topSpeed,
       players: v.result.standings.length,
       place: v.result.standings.findIndex((x) => x.pid === v.me) + 1,
-      practice: v.settings.practice,
       agent: me.undercover,
       trail: trailSrc.filter((_, i) => i % step === 0).map((p) => ({ lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6) })),
-      playedWith: v.players.filter((p) => p.id !== v.me && !p.isBot).map((p) => ({ name: p.name, emoji: p.emoji, color: p.color, seasonPts: p.seasonPts })),
+      playedWith: v.players.filter((p) => p.id !== v.me).map((p) => ({ name: p.name, emoji: p.emoji, color: p.color, seasonPts: p.seasonPts })),
     };
     this.history = [rec, ...this.history].slice(0, 200);
     LS.set('tq.history', this.history);

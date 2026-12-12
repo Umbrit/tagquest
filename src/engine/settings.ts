@@ -32,7 +32,6 @@ export function defaultSettings(): Settings {
     voice: 'taggers',
     hostPlays: true,
     undercover: { agents: 0, quests: 5, huddles: 1, tagCooldownSec: 60, tagRangeM: 25, voteSec: 60 },
-    practice: false,
     units: 'metric',
   };
 }
@@ -176,7 +175,6 @@ export function mergeSettings(cur: Settings, patch: Partial<Settings>): Settings
   n.endgameRush = !!n.endgameRush;
   n.drops = !!n.drops;
   n.hostPlays = n.hostPlays !== false;
-  n.practice = !!n.practice;
   return n;
 }
 

@@ -4,7 +4,7 @@ Tag Quest is a static web app (no backend). It has three layers:
 
 | Layer | Folder | What it does |
 |---|---|---|
-| **Engine** | `src/engine` | The rules of the game as pure TypeScript: lobby, teams, head start, pings, zones, tags, quests, huddles, scoring, bots. No browser or network code, so it runs the same in tests and on phones. |
+| **Engine** | `src/engine` | The rules of the game as pure TypeScript: lobby, teams, head start, pings, zones, tags, quests, huddles, scoring. No browser or network code, so it runs the same in tests and on phones. |
 | **Network** | `src/net` | Encryption, relay connections, and the two kinds of session: the host (referee) and a joined player. |
 | **Client** | `src/client` | The Preact UI, the map, GPS, sounds, vibration, wake lock and local history. |
 
@@ -60,8 +60,8 @@ To move to fully self-hosted maps later, a UK-only extract can be built with [Pl
 
 | Command | What it checks |
 |---|---|
-| `npm test` | 54 unit and multiplayer tests: every rule in the engine (pings, zones, shrink/surge, out-of-zone, tags and codes, infection, undercover, huddles, powers, bots, scoring) and full encrypted games between phones over a local relay. |
-| `npm run e2e` | Real Chromium "phones" with fake GPS play complete games on a synthetic map: onboarding, joining by code and invite link, rules, zone drawing, a Classic round to a sweep, Infection, SOS pause, radio isolation between teams, Undercover with a secret tag and a huddle vote, practice against bots, and the encrypted-envelope privacy check. Screenshots go to `e2e/out/`. |
+| `npm test` | 54 unit and multiplayer tests: every rule in the engine (pings, zones, shrink/surge, out-of-zone, tags and codes, infection, undercover, huddles, powers, scoring, saved games) and full encrypted games between phones over a local relay. |
+| `npm run e2e` | Real Chromium "phones" with fake GPS play complete games on a synthetic map: onboarding, joining by code and invite link, rules, zone drawing, a Classic round to a sweep, Infection, SOS pause, radio isolation between teams, Undercover with a secret tag and a huddle vote, checks that the map has no credit button and there's no practice mode, and the encrypted-envelope privacy check. Screenshots go to `e2e/out/`. |
 | `npm run test:live` | From the internet: each public relay accepts and forwards events, a full game runs over the real relays, and the map tiles, layers and fonts load. |
 
 CI (`.github/workflows/ci.yml`) runs all of these on every push. Pushing to `main` also deploys the site to GitHub Pages (`.github/workflows/deploy.yml`).

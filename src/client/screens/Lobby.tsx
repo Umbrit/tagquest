@@ -1,4 +1,4 @@
-// The lobby: share the code, pick the mode, zone and rules, choose teams, add bots, start.
+// The lobby: share the code, pick the mode, zone and rules, choose teams, start.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Pref, PlayerView, PublicPlayer, Settings, Team, ZoneShape } from '../../engine/types';
 import type { SessionBase } from '../../net/session';
@@ -16,13 +16,11 @@ import { shareOrCopy } from '../device/feedback';
 import { inviteLink, mapTheme, useLocator } from '../hooks';
 import { ZoneEditor } from './ZoneEditor';
 import { RulesSheet, rulesSummary } from './RulesSheet';
-import { Joystick } from '../ui/Joystick';
 
 type Open = null | 'invite' | 'mode' | 'rules' | 'zone' | 'leave' | { player: string };
 
 export function ConnChip({ s }: { s: SessionBase }) {
   const st = s.status;
-  if (s.kind === 'practice') return <span class="chip-status st-practice">Practice</span>;
   const label =
     st.state === 'online'
       ? `Live · ${st.relays ?? 0}/${st.relaysTotal ?? 0}`
@@ -43,7 +41,6 @@ export function ConnChip({ s }: { s: SessionBase }) {
 export function GpsLine() {
   const loc = useLocator();
   const f = loc.fix;
-  if (loc.simulated) return <div class="gps-line ok">📍 Simulated GPS: steer with the joystick</div>;
   if (loc.permission === 'denied') return <div class="gps-line bad">📍 Location is blocked. Allow it for this site in your browser settings, then reload.</div>;
   if (!f || Date.now() - f.t > 60_000) return <div class="gps-line warn">📍 {loc.error ?? 'Finding your location…'}</div>;
   if (f.acc > 60) return <div class="gps-line warn">📍 Weak GPS (±{Math.round(f.acc)} m). Step outside for a clearer sky.</div>;
@@ -70,7 +67,6 @@ function MiniMap({ zone }: { zone: ZoneShape }) {
         center={centre}
         zoom={14}
         interactive={false}
-        attribution={false}
         onReady={(a) => {
           api.current = a;
           setReady(true);
@@ -97,8 +93,6 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
   const me = v.players.find((p) => p.id === v.me);
   const participants = v.players.filter((p) => p.id !== v.hostId || set.hostPlays);
   const minPlayers = set.mode === 'undercover' ? 3 : 2;
-  const humans = v.players.filter((p) => !p.isBot).length;
-  const bots = v.players.length - humans;
   const link = inviteLink(v.code);
   const patch = (p: Partial<Settings>) => void act(s, { t: 'settings', patch: p }, false);
 
@@ -135,23 +129,21 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
           <Icon name="back" />
         </button>
         <button class="lobby-code" onClick={() => setOpen('invite')} aria-label="Show invite">
-          <small>{s.kind === 'practice' ? 'Practice game' : 'Game code'}</small>
+          <small>Game code</small>
           <b>{formatCode(v.code)}</b>
         </button>
         <ConnChip s={s} />
       </header>
 
       <div class="lobby-scroll">
-        {s.kind !== 'practice' && (
-          <div class="invite-row">
-            <Btn icon="share" onClick={share}>
-              Invite
-            </Btn>
-            <Btn kind="ghost" icon="qr" onClick={() => setOpen('invite')}>
-              QR code
-            </Btn>
-          </div>
-        )}
+        <div class="invite-row">
+          <Btn icon="share" onClick={share}>
+            Invite
+          </Btn>
+          <Btn kind="ghost" icon="qr" onClick={() => setOpen('invite')}>
+            QR code
+          </Btn>
+        </div>
 
         <button class="card card-btn mode-card" onClick={() => setOpen('mode')}>
           <div class="card-kicker">Mode</div>
@@ -211,15 +203,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
 
         <div class="card">
           <div class="card-head">
-            <div class="card-kicker">
-              Players · {v.players.length}
-              {bots ? ` (${bots} bot${bots === 1 ? '' : 's'})` : ''}
-            </div>
-            {isHost && (
-              <Btn kind="quiet" icon="bot" onClick={() => void act(s, { t: 'addBot' }, false)}>
-                Add bot
-              </Btn>
-            )}
+            <div class="card-kicker">Players · {v.players.length}</div>
           </div>
           <ul class="player-list">
             {v.players.map((p) => (
@@ -232,16 +216,15 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
                     {p.isHost && <Icon name="crown" size={15} class="crown" />}
                   </span>
                   <span class="pr-side">
-                    {p.isBot && <span class="pill pill-bot">BOT</span>}
                     {p.isHost && !set.hostPlays && <span class="pill">Referee</span>}
                     {!(p.isHost && !set.hostPlays) && teamTag(p, v) && <span class={`pill ${p.forced ? 'pill-' + p.forced : ''}`}>{teamTag(p, v)}</span>}
-                    {!p.isBot && <span class={`conn-dot ${p.connected ? 'on' : ''}`} title={p.connected ? 'Connected' : 'Not connected'} />}
+                    <span class={`conn-dot ${p.connected ? 'on' : ''}`} title={p.connected ? 'Connected' : 'Not connected'} />
                   </span>
                 </button>
               </li>
             ))}
           </ul>
-          {humans < 2 && s.kind !== 'practice' && <p class="muted small">Share the code so friends can join. You can also add bots to try it out.</p>}
+          {v.players.length < 2 && <p class="muted small">Share the code so friends can join.</p>}
         </div>
 
         <GpsLine />
@@ -261,8 +244,6 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
           </div>
         )}
       </footer>
-
-      {loc.simulated && <Joystick />}
 
       {open === 'invite' && (
         <Sheet title="Invite players" onClose={() => setOpen(null)}>
@@ -370,28 +351,15 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
             </>
           )}
           <div class="sheet-actions">
-            {selected.isBot ? (
-              <Btn
-                kind="danger"
-                icon="trash"
-                onClick={() => {
-                  void act(s, { t: 'removeBot', pid: selected.id }, false);
-                  setOpen(null);
-                }}
-              >
-                Remove bot
-              </Btn>
-            ) : (
-              <HoldButton
-                icon="close"
-                onHold={() => {
-                  void act(s, { t: 'kick', pid: selected.id }, `${selected.name} was removed`);
-                  setOpen(null);
-                }}
-              >
-                Hold to remove from game
-              </HoldButton>
-            )}
+            <HoldButton
+              icon="close"
+              onHold={() => {
+                void act(s, { t: 'kick', pid: selected.id }, `${selected.name} was removed`);
+                setOpen(null);
+              }}
+            >
+              Hold to remove from game
+            </HoldButton>
           </div>
         </Sheet>
       )}

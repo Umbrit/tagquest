@@ -15,7 +15,6 @@ import { dropsFC, maskFC, pingsFC, playersFC, questsFC, trailFC, zoneFC } from '
 import { mapTheme, playerName, roleOf, teamColour, useLocator } from '../hooks';
 import { startCompass, stopCompass, cue } from '../device/feedback';
 import { VoiceRecorder, voiceSupported } from '../device/voice';
-import { Joystick } from '../ui/Joystick';
 import { RulesSheet } from './RulesSheet';
 import { HuddleOverlay } from './Huddle';
 import { ConnChip } from './Lobby';
@@ -280,8 +279,6 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen }: Props) {
           <Icon name="compass" />
         </button>
       </div>
-
-      {loc.simulated && <Joystick />}
 
       {/* ---------- bottom dock ---------- */}
       <div class="dock">
@@ -657,7 +654,7 @@ function PlayersSheet({ s, v, onClose }: { s: SessionBase; v: PlayerView; onClos
                     <span class="pr-side">
                       {p.tags > 0 && <span class="pill">{p.tags} tag{p.tags === 1 ? '' : 's'}</span>}
                       <span class={`pill st-${p.status}`}>{p.status === 'free' ? (p.help ? 'Needs help' : 'In') : p.status === 'caught' ? 'Out' : p.status === 'ghost' ? 'Ghost' : 'Left'}</span>
-                      {!p.isBot && <span class={`conn-dot ${p.connected ? 'on' : ''}`} />}
+                      <span class={`conn-dot ${p.connected ? 'on' : ''}`} />
                     </span>
                   </button>
                 </li>
@@ -691,16 +688,14 @@ function PlayersSheet({ s, v, onClose }: { s: SessionBase; v: PlayerView; onClos
                 Undo tag
               </Btn>
             )}
-            {!selected.isBot && (
-              <HoldButton
-                onHold={() => {
-                  void act(s, { t: 'kick', pid: selected.id }, `${selected.name} was removed`);
-                  setSel(null);
-                }}
-              >
-                Hold to remove
-              </HoldButton>
-            )}
+            <HoldButton
+              onHold={() => {
+                void act(s, { t: 'kick', pid: selected.id }, `${selected.name} was removed`);
+                setSel(null);
+              }}
+            >
+              Hold to remove
+            </HoldButton>
           </div>
         </div>
       )}

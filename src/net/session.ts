@@ -1,5 +1,5 @@
 // What the UI talks to. A session is one phone's seat in one game, whatever carries the data:
-// HostSession (this phone runs the referee, also used offline for practice) or
+// HostSession (this phone runs the referee) or
 // RelayClientSession (joined someone else's game over encrypted relay messages).
 import type { Command, CommandResult, Fix, LivePos, PlayerView } from '../engine/types';
 
@@ -53,7 +53,7 @@ export function defaultStore(): KeyStore {
 }
 
 export abstract class SessionBase {
-  abstract readonly kind: 'host' | 'relay' | 'practice';
+  abstract readonly kind: 'host' | 'relay';
   code: string;
   pid: string;
   view: PlayerView | null = null;
@@ -73,7 +73,7 @@ export abstract class SessionBase {
   }
 
   get isHost(): boolean {
-    return this.view ? this.view.hostId === this.pid : this.kind === 'host' || this.kind === 'practice';
+    return this.view ? this.view.hostId === this.pid : this.kind === 'host';
   }
 
   subscribe(fn: () => void): () => void {

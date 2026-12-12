@@ -94,8 +94,6 @@ export interface Settings {
   /** Whether the host takes part (false = host referees and spectates). */
   hostPlays: boolean;
   undercover: UndercoverRule;
-  /** Practice rounds never count for season points. */
-  practice: boolean;
   /** Units for display. */
   units: 'metric' | 'imperial';
 }
@@ -212,14 +210,12 @@ export interface Standing {
   caughtHow?: CaughtHow;
   undercover?: boolean;
   questsDone?: number;
-  isBot: boolean;
 }
 
-export type CaughtHow = 'confirm' | 'code' | 'zone' | 'host' | 'bot' | 'agent' | 'vote';
+export type CaughtHow = 'confirm' | 'code' | 'zone' | 'host' | 'agent' | 'vote';
 
 export interface PlayerState extends Profile {
   id: string;
-  isBot: boolean;
   joinedAt: number;
   pref: Pref;
   /** Host-forced team in the lobby (null = follow preference). */
@@ -254,7 +250,6 @@ export interface PlayerState extends Profile {
   lastTagG?: number;
   /** Season points the player brought to the lobby (for the played-with board). */
   seasonPts?: number;
-  bot?: BotBrain;
   /** Wrong tag-code attempts (game ms) for rate limiting. */
   codeMisses?: number[];
 }
@@ -265,14 +260,6 @@ export interface PausedState {
   sinceWall: number;
 }
 
-export interface BotBrain {
-  wp?: LatLng;
-  spd: number;
-  /** Game ms of the next decision. */
-  nextG: number;
-  chasing?: string;
-  lastWall?: number;
-}
 
 export interface RoomState {
   v: 1;
@@ -334,7 +321,6 @@ export interface PublicPlayer {
   forced: Team | null;
   status: PlayerStatus;
   isHost: boolean;
-  isBot: boolean;
   connected: boolean;
   tags: number;
   help: boolean;
@@ -432,8 +418,6 @@ export type Command =
   | { t: 'settings'; patch: Partial<Settings> }
   | { t: 'assign'; pid: string; team: Team | null }
   | { t: 'kick'; pid: string }
-  | { t: 'addBot'; team?: Pref }
-  | { t: 'removeBot'; pid: string }
   | { t: 'start' }
   | { t: 'end' }
   | { t: 'pause' }

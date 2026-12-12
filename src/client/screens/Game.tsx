@@ -45,7 +45,7 @@ export function Game({ s }: { s: SessionBase }) {
 
   // Sensors: GPS on, screen kept awake.
   useEffect(() => {
-    if (!locator.simulated) locator.start();
+    locator.start();
     keepAwake(app.prefs.keepAwake);
     return () => keepAwake(false);
   }, []);

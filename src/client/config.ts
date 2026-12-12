@@ -1,10 +1,10 @@
-// Runtime switches, from the URL (?relays=…&tiles=…&sim=1) or saved settings.
+// Runtime switches, from the URL (?relays=…&tiles=…) or saved settings.
 // Used by tests and power users; normal players never need them.
 
 function params(): URLSearchParams {
   try {
     const q = new URLSearchParams(location.search);
-    // also accept params after the hash route, e.g. #/join/ABC?sim=1
+    // also accept params after the hash route, e.g. #/join/ABC?debug
     const h = location.hash.split('?')[1];
     if (h) new URLSearchParams(h).forEach((v, k) => q.set(k, v));
     return q;
@@ -40,10 +40,6 @@ export function setRelayOverride(list: string[] | null) {
     if (list && list.length) localStorage.setItem('tq.relays', list.join(','));
     else localStorage.removeItem('tq.relays');
   } catch {}
-}
-
-export function forceSim(): boolean {
-  return params().get('sim') === '1';
 }
 
 export function debug(): boolean {

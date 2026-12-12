@@ -6,7 +6,6 @@ import { loadSavedHost } from '../net/host';
 import { HostSession } from '../net/host';
 import { isValidCode, normaliseCode } from '../engine/words';
 import { locator } from './device/locator';
-import { forceSim } from './config';
 import { Onboarding } from './screens/Onboarding';
 import { Home } from './screens/Home';
 import { Game } from './screens/Game';
@@ -34,7 +33,6 @@ export function App() {
 
   // Invite links and resuming after a reload.
   useEffect(() => {
-    if (forceSim() && !app.prefs.simGps) app.setPrefs({ simGps: true });
     const onHash = () => {
       const code = readInvite();
       if (!code) return;
@@ -93,7 +91,7 @@ export function App() {
 
   // GPS starts once onboarding is done (the browser asks for permission the first time).
   useEffect(() => {
-    if (ready && !locator.simulated && locator.permission !== 'denied') locator.start();
+    if (ready && locator.permission !== 'denied') locator.start();
   }, [ready]);
 
   return (

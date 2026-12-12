@@ -34,10 +34,9 @@ interface Props {
   onMoveStart?: () => void;
   interactive?: boolean;
   className?: string;
-  attribution?: boolean;
 }
 
-export function MapView({ theme, center, zoom, onReady, onClick, onMoveStart, interactive = true, className, attribution = true }: Props) {
+export function MapView({ theme, center, zoom, onReady, onClick, onMoveStart, interactive = true, className }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const data = useRef(new Map<GameSource, FeatureCollection>());
@@ -58,7 +57,8 @@ export function MapView({ theme, center, zoom, onReady, onClick, onMoveStart, in
       maxBounds: UK_MAX_BOUNDS,
       minZoom: 4.5,
       maxZoom: 19.5,
-      attributionControl: attribution ? { compact: true } : false,
+      // No credit button on the map: the map credit is in You → About instead.
+      attributionControl: false,
       interactive,
       dragRotate: true,
       pitchWithRotate: false,

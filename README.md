@@ -12,23 +12,16 @@ The launch map covers the UK, drawn in Tag Quest's own minimal style: streets an
 
 ## Test it tomorrow (10 minutes)
 
-**On your own, with bots**
-
-1. Open the link on your phone, make a profile, accept the safety rules and allow location.
-2. Tap **Practice against bots**, pick Runner or Tagger, leave **Simulated GPS** on, and start.
-3. Walk with the on-screen joystick. Bots hide, chase, grab quest drops and tag you. Try the Radio, SOS, Menu (pocket mode, pause, end round) and the round card at the end.
-
 **With friends (2+ phones)**
 
-1. One phone taps **Host a game**. Share the code, the QR code or the invite link.
-2. Everyone else taps **Join** and types the code (or opens the link).
-3. Host: pick a **Mode**, tap **Edit** on the zone to place a circle or draw a shape, and open **Rules** (try the *Quick test* preset: 10 min, a ping every minute, small zone).
-4. Players pick Runner / Either / Tagger. Host taps **Start**.
-5. Runners run during the head start. When the hunt starts, taggers see pings. A caught runner holds **"Hold if you got tagged"**, or the tagger types the runner's 3-digit tag code.
+1. Open the link on each phone, make a profile, accept the safety rules and allow location.
+2. One phone taps **Host a game**. Share the code, the QR code or the invite link.
+3. Everyone else taps **Join** and types the code (or opens the link).
+4. Host: pick a **Mode**, tap **Edit** on the zone to place a circle or draw a shape, and open **Rules** (try the *Quick test* preset: 10 min, a ping every minute, small zone).
+5. Players pick Runner / Either / Tagger. Host taps **Start**.
+6. Runners run during the head start. When the hunt starts, taggers see pings. A caught runner holds **"Hold if you got tagged"**, or the tagger types the runner's 3-digit tag code.
 
 **Keep Tag Quest open with the screen on during a round** (it asks the phone to stay awake; use *Pocket mode* in the menu to darken it). Phones pause web apps when the screen locks, and the host's phone is the referee.
-
-**On a computer:** open the link in two windows (one private/incognito so they're separate players), turn on *Simulated GPS* in You → Settings, and play against yourself.
 
 ---
 
@@ -43,10 +36,10 @@ The launch map covers the UK, drawn in Tag Quest's own minimal style: streets an
 | **Quest drops** | Optional power-ups that land in the zone: stand on one for 5 s. Runners: Ghost (skip a ping), Decoy (fake ping), Radar (see taggers for 20 s). Taggers: Scan (instant ping), Sonar (distance to nearest runner) |
 | **Radio** | Team-only channels, quick chips, hold-to-talk voice clips (host chooses off / taggers / everyone), profanity filter |
 | **Safety** | SOS button on the map: call 999/112, your coordinates and Plus Code, and "alert everyone" which pauses the round and shows your location to all. Safety promise and 13+ check at sign-up. Host pause / resume / end |
-| **Host tools** | Presets, round length, ping interval, head start, number of taggers (or auto), team assignment, kick, add up to 12 bots, host-plays or referee-only |
+| **Host tools** | Presets, round length, ping interval, head start, number of taggers (or auto), team assignment, kick, host-plays or referee-only |
 | **After the round** | Winner and standings, your stats (time free, tags, distance, top speed, points), a shareable round card image with your route, history with route sketches |
 | **Ranks** | Monthly season points (balanced across roles), a crew board of people you've played with, 13 badges |
-| **Also** | Practice vs bots, simulated GPS joystick, compass heading-up map, day/night map (automatic from sunset), metric or imperial, invite QR codes, "Plan a game" calendar invites, installable app with offline shell |
+| **Also** | Compass heading-up map, day/night map (automatic from sunset), metric or imperial, invite QR codes, "Plan a game" calendar invites, installable app with offline shell |
 
 ## How it works (short version)
 
@@ -75,7 +68,7 @@ npm run test:live    # checks the real public relays and map tiles (needs intern
 npm run deploy       # publish dist/ to GitHub Pages (CI does this on every push to main)
 ```
 
-URL switches for testing: `?sim=1` (simulated GPS), `?relays=wss://a,wss://b` (custom relays), `?tiles=<TileJSON URL>` (custom map tiles).
+URL switches for testing: `?relays=wss://a,wss://b` (custom relays), `?tiles=<TileJSON URL>` (custom map tiles).
 
 Code map: `src/engine` (pure game rules, shared by everything and fully tested), `src/net` (encryption, relays, host and player sessions), `src/client` (Preact UI, map, device features), `e2e` (browser tests with a synthetic map), `tools` (local relay, logo builder and icon renderer, deploy).
 

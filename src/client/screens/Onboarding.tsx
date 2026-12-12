@@ -43,7 +43,7 @@ export function Onboarding() {
               <Icon name="zone" /> A shrinking zone forces the endgame
             </li>
             <li>
-              <Icon name="star" /> Quest drops, four modes, bots to practise
+              <Icon name="star" /> Quest drops and four game modes
             </li>
           </ul>
           <Btn

@@ -1,18 +1,15 @@
-// Home: play (host, join, practice), ranks (season and badges) and you (profile, history, settings).
+// Home: play (host, join), ranks (season and badges) and you (profile, history, settings).
 import { useEffect, useState } from 'preact/hooks';
-import type { Mode, Team } from '../../engine/types';
 import { MODES, modeName } from '../../engine/settings';
 import { formatCode, isValidCode, normaliseCode } from '../../engine/words';
 import { formatDistance, formatSpeed } from '../../engine/geo';
 import { app, seasonEnds, seasonKey, useApp, type RoundRecord } from '../state';
-import { locator } from '../device/locator';
 import { unlockAudio } from '../device/feedback';
 import { relayOverride, setRelayOverride, APP_VERSION } from '../config';
 import { Avatar, BannerLogo, Btn, HoldButton, Icon, Segmented, Sheet, Toggle, fmtClock } from '../ui/kit';
 import { ProfileEditor, profileValid } from '../ui/ProfileEditor';
 import { TrailSketch } from '../ui/TrailSketch';
 import { HowToSheet } from './HowTo';
-import { useLocator } from '../hooks';
 
 type Tab = 'play' | 'ranks' | 'you';
 
@@ -48,7 +45,7 @@ export function Home() {
 function PlayTab() {
   const [code, setCode] = useState(app.pendingJoin ?? '');
   const [busy, setBusy] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<null | 'howto' | 'practice' | 'plan'>(null);
+  const [sheet, setSheet] = useState<null | 'howto' | 'plan'>(null);
   const savedHost = app.savedHost();
   const savedJoin = app.savedJoin();
   const p = app.profile!;
@@ -57,7 +54,7 @@ function PlayTab() {
     unlockAudio();
     setBusy('host');
     try {
-      await app.host(true);
+      await app.host();
     } catch (e) {
       app.toast("Couldn't start a game. Check your connection.", 'bad');
     }
@@ -146,9 +143,6 @@ function PlayTab() {
             {busy === 'join' ? '…' : 'Join'}
           </Btn>
         </form>
-        <Btn big block kind="ghost" icon="bot" onClick={() => setSheet('practice')}>
-          Practice against bots
-        </Btn>
       </div>
 
       <div class="home-grid">
@@ -178,80 +172,8 @@ function PlayTab() {
       </p>
 
       {sheet === 'howto' && <HowToSheet onClose={() => setSheet(null)} />}
-      {sheet === 'practice' && <PracticeSheet onClose={() => setSheet(null)} />}
       {sheet === 'plan' && <PlanSheet onClose={() => setSheet(null)} />}
     </div>
-  );
-}
-
-function PracticeSheet({ onClose }: { onClose: () => void }) {
-  const loc = useLocator();
-  const [role, setRole] = useState<Team>('runner');
-  const [mode, setMode] = useState<Mode>('classic');
-  const [sim, setSim] = useState(app.prefs.simGps || loc.permission === 'denied' || !loc.fix);
-  const [busy, setBusy] = useState(false);
-
-  const go = async () => {
-    unlockAudio();
-    setBusy(true);
-    if (sim !== app.prefs.simGps) app.setPrefs({ simGps: sim });
-    if (!sim && !locator.fix) await locator.request();
-    try {
-      const s = await app.host(false, {
-        mode,
-        roundMin: 12,
-        pingMin: mode === 'undercover' ? 0 : 2,
-        headStartMin: 1,
-        zone: { kind: 'circle', c: locator.fix ? { lat: locator.fix.lat, lng: locator.fix.lng } : { lat: 51.5073, lng: -0.1657 }, r: 300 },
-        zoneBehaviour: 'shrink',
-        shrink: { startMin: 4, everyMin: 2, finalPct: 45, endSpot: 'centre' },
-        drops: mode !== 'undercover',
-        hostPlays: true,
-      });
-      if (mode === 'undercover') {
-        for (let i = 0; i < 4; i++) await s.send({ t: 'addBot' });
-      } else {
-        await s.send({ t: 'pref', pref: role });
-        if (role === 'runner') {
-          await s.send({ t: 'addBot', team: 'tagger' });
-          await s.send({ t: 'addBot', team: 'runner' });
-          await s.send({ t: 'addBot', team: 'runner' });
-        } else {
-          await s.send({ t: 'addBot', team: 'runner' });
-          await s.send({ t: 'addBot', team: 'runner' });
-          await s.send({ t: 'addBot', team: 'runner' });
-        }
-      }
-      onClose();
-    } catch {
-      app.toast("Couldn't start practice.", 'bad');
-    }
-    setBusy(false);
-  };
-
-  return (
-    <Sheet title="Practice against bots" onClose={onClose}>
-      <p class="muted">A quick 12-minute round on your phone only. Bots chase, hide and grab drops. Nothing counts for the season.</p>
-      <div class="field-label">Mode</div>
-      <Segmented<Mode> value={mode} onChange={setMode} options={MODES.map((m) => ({ id: m.id, label: m.name }))} />
-      {mode !== 'undercover' && (
-        <>
-          <div class="field-label">I want to be</div>
-          <Segmented<Team>
-            value={role}
-            onChange={setRole}
-            options={[
-              { id: 'runner', label: 'Runner', icon: 'run', tone: 'runner' },
-              { id: 'tagger', label: 'Tagger', icon: 'tag', tone: 'tagger' },
-            ]}
-          />
-        </>
-      )}
-      <Toggle label="Simulated GPS" sub="Walk with an on-screen joystick instead of your feet" checked={sim} onChange={setSim} />
-      <Btn big block icon="play" onClick={go} disabled={busy}>
-        {busy ? 'Setting up…' : 'Start practice'}
-      </Btn>
-    </Sheet>
   );
 }
 
@@ -358,7 +280,7 @@ interface Badge {
 }
 
 export function badges(h: RoundRecord[]): Badge[] {
-  const real = h.filter((r) => !r.practice);
+  const real = h;
   const total = real.reduce((s, r) => s + r.distanceM, 0);
   return [
     { id: 'first', name: 'First chase', desc: 'Play a round with friends', icon: 'flag', got: real.length > 0 },
@@ -437,7 +359,7 @@ function RanksTab() {
           <li>Runners: +2 for every 5 minutes free (up to 12), +8 for surviving to the end.</li>
           <li>Taggers: +3 per tag, +8 for catching everyone.</li>
           <li>Undercover: crew +2 per quest and +6 for a win; agents +4 per tag and +8 for a win.</li>
-          <li>Quest drops: +1 each. Practice rounds and tiny games don't count.</li>
+          <li>Quest drops: +1 each. Tiny games (fewer than 2 players or under 3 minutes) don't count.</li>
         </ul>
       </div>
 
@@ -468,7 +390,7 @@ function YouTab() {
   const [relays, setRelays] = useState((relayOverride() ?? []).join(', '));
   const [detail, setDetail] = useState<RoundRecord | null>(null);
   const pr = app.prefs;
-  const h = app.history.filter((r) => !r.practice);
+  const h = app.history;
   const totals = {
     rounds: h.length,
     wins: h.filter((r) => r.won).length,
@@ -526,7 +448,6 @@ function YouTab() {
                   </b>
                   <small>
                     {new Date(r.endedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} · {r.players} players
-                    {r.practice ? ' · practice' : ''}
                   </small>
                 </span>
                 <span class={`result ${r.won ? 'won' : r.won === false ? 'lost' : ''}`}>{r.won ? 'Won' : r.won === false ? 'Lost' : '—'}</span>
@@ -562,7 +483,6 @@ function YouTab() {
         <Toggle label="Vibration" sub="Where your phone supports it" checked={pr.vibrate} onChange={(v) => app.setPrefs({ vibrate: v })} />
         <Toggle label="Keep the screen on in games" sub="Needed: phones pause web apps when the screen locks" checked={pr.keepAwake} onChange={(v) => app.setPrefs({ keepAwake: v })} />
         <Toggle label="Share my season points" sub="Friends see your points on their crew board" checked={pr.ranksOn} onChange={(v) => app.setPrefs({ ranksOn: v })} />
-        <Toggle label="Simulated GPS" sub="For practice and testing: walk with a joystick" checked={pr.simGps} onChange={(v) => app.setPrefs({ simGps: v })} />
         <details class="advanced">
           <summary>Advanced</summary>
           <label class="field">
@@ -613,7 +533,21 @@ function YouTab() {
         <p class="small">
           Tag Quest {APP_VERSION}. Games run phone to phone through encrypted messages; there are no accounts and no location history. Your rounds and badges are stored only on this phone.
         </p>
-        <p class="small muted">Map data © OpenStreetMap contributors, tiles by OpenFreeMap (OpenMapTiles schema), drawn in Tag Quest's own minimal style.</p>
+        <p class="small muted map-credit">
+          Map data ©{' '}
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">
+            OpenStreetMap contributors
+          </a>
+          , tiles by{' '}
+          <a href="https://openfreemap.org" target="_blank" rel="noopener">
+            OpenFreeMap
+          </a>{' '}
+          ©{' '}
+          <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">
+            OpenMapTiles
+          </a>
+          , drawn in Tag Quest's own minimal style.
+        </p>
       </div>
 
       {edit && (

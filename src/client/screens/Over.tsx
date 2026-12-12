@@ -118,7 +118,6 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
       <div class="over-hero">
         <div class="over-kicker">
           Round {v.round} · {modeName(v.settings.mode)}
-          {v.settings.practice ? ' · Practice' : ''}
         </div>
         <h1 class="over-title">{winnerText(v, r)}</h1>
         <p class="over-reason">{reasonText(r)}</p>
@@ -154,7 +153,7 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
           </div>
         </div>
       )}
-      {!r.counted && <p class="muted small center">{v.settings.practice ? 'Practice rounds don’t count for the season.' : 'This round didn’t count for the season (too few players or too short).'}</p>}
+      {!r.counted && <p class="muted small center">This round didn’t count for the season (too few players or too short).</p>}
 
       <div class="card">
         <div class="card-kicker">Standings</div>
@@ -165,7 +164,6 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
               <Avatar emoji={p.emoji} color={p.color} size={34} />
               <span class="grow">
                 <b>{p.name}</b>
-                {p.isBot && <span class="pill pill-bot">BOT</span>}
                 <small>
                   {undercover ? (p.undercover ? 'Agent' : 'Crew') : p.startTeam === 'tagger' ? 'Tagger' : p.team === 'tagger' ? 'Runner → infected' : 'Runner'}
                   {p.caughtHow ? ` · ${describeCatch(p.caughtHow)} at ${fmtClock(p.survivedMs)}` : p.startTeam === 'runner' && p.status === 'free' ? ' · survived' : ''}

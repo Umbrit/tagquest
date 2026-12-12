@@ -37,7 +37,7 @@ function run(room: GameRoom, from: number, ms: number, step = 1000, keepFresh = 
   while (t < end) {
     t = Math.min(end, t + step);
     if (keepFresh)
-      for (const p of room.players()) if (p.fix && !p.isBot && p.status !== 'left') room.updateFix(p.id, { ...p.fix, t }, t);
+      for (const p of room.players()) if (p.fix && p.status !== 'left') room.updateFix(p.id, { ...p.fix, t }, t);
     room.tick(t);
   }
   return t;
@@ -67,7 +67,7 @@ describe('lobby', () => {
     const r = room.apply('h', { t: 'start' }, T0);
     expect(r.ok).toBe(false);
     expect(r.msg).toMatch(/at least 2/);
-    expect(room.apply('h', { t: 'addBot' }, T0).ok).toBe(true);
+    expect(room.join('p', { name: 'P', emoji: 'x', color: '#000000' }, T0).ok).toBe(true);
     expect(room.apply('h', { t: 'start' }, T0).ok).toBe(true);
   });
   it('rejects too many players and filters names', () => {
@@ -490,32 +490,17 @@ describe('quest drops and powers', () => {
   });
 });
 
-describe('bots and persistence', () => {
-  it('plays a whole practice round with bots without errors', () => {
-    const room = new GameRoom({ code: 'BOTSAA', hostId: 'me', host: { name: 'Me', emoji: '🦊', color: '#3D7BFF' }, now: T0, seed: 5, settings: { zone: { kind: 'circle', c: C, r: 300 }, roundMin: 15, pingMin: 2, headStartMin: 1, practice: true } });
-    room.updateFix('me', fixAt(0, 0, T0), T0);
-    for (let i = 0; i < 5; i++) room.apply('me', { t: 'addBot' }, T0);
-    room.apply('me', { t: 'assign', pid: 'me', team: 'runner' }, T0);
-    expect(room.apply('me', { t: 'start' }, T0).ok).toBe(true);
-    run(room, T0, 17 * MIN, 1000);
-    expect(room.s.phase).toBe('over');
-    expect(room.s.result!.counted).toBe(false);
-    const bots = room.players().filter((p) => p.isBot);
-    expect(bots.some((b) => b.distanceM > 50)).toBe(true);
-  });
-  it('bot taggers catch a runner who stands still', () => {
-    const room = new GameRoom({ code: 'BOTSBB', hostId: 'me', host: { name: 'Me', emoji: '🦊', color: '#3D7BFF' }, now: T0, seed: 8, settings: { zone: { kind: 'circle', c: C, r: 200 }, roundMin: 30, pingMin: 1, headStartMin: 0 } });
-    room.updateFix('me', fixAt(50, 45, T0), T0);
-    room.apply('me', { t: 'addBot', team: 'tagger' }, T0);
-    room.apply('me', { t: 'assign', pid: 'me', team: 'runner' }, T0);
-    room.apply('me', { t: 'start' }, T0);
-    run(room, T0, 15 * MIN);
-    expect(room.player('me')!.status).toBe('caught');
-    expect(room.player('me')!.caughtHow).toBe('bot');
+describe('persistence', () => {
+  it('counts players from games saved with bots (a removed feature) as having left', () => {
+    const { room } = makeRoom({}, 3);
+    room.join('bot-1', { name: 'Pixel', emoji: '🤖', color: '#000000' }, T0);
+    const copy = GameRoom.restore(JSON.parse(JSON.stringify(room.toJSON())));
+    expect(copy.player('bot-1')!.status).toBe('left');
+    expect(copy.participants().some((p) => p.id === 'bot-1')).toBe(false);
+    expect(copy.player('p1')!.status).toBe('free');
   });
   it('serialises and restores mid-round, then continues identically', () => {
     const { room } = makeRoom({ drops: true }, 4, 99);
-    room.apply('host', { t: 'addBot' }, T0);
     room.apply('host', { t: 'start' }, T0);
     let t = run(room, T0, 5 * MIN);
     const json = JSON.stringify(room.toJSON());

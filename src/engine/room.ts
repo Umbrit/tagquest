@@ -28,8 +28,7 @@ import { Rng, randomSeed } from './rng';
 import { defaultSettings, mergeSettings, MAX_PLAYERS_RELAY, validZone } from './settings';
 import { buildZoneSchedule, isInside, randomPointInside, zoneAt, zoneLabel, zoneRadius } from './zone';
 import { haversine, offset, formatDistance } from './geo';
-import { BOT_NAMES, PLAYER_COLOURS, QUEST_NAMES, cleanName, cleanText } from './words';
-import { stepBots, botVotes } from './bots';
+import { PLAYER_COLOURS, QUEST_NAMES, cleanName, cleanText } from './words';
 
 export const MIN = 60_000;
 const FEED_KEEP = 300;
@@ -41,8 +40,6 @@ const DROP_HOLD_MS = 5_000;
 const QUEST_RADIUS = 20;
 const QUEST_HOLD_MS = 10_000;
 const MAX_POWERS = 2;
-const BOT_TAG_RANGE = 8;
-const HUMAN_TAGS_BOT_RANGE = 12;
 const HUDDLE_RESULT_MS = 8_000;
 
 export const RUNNER_POWERS: PowerId[] = ['ghost', 'decoy', 'radar'];
@@ -68,17 +65,15 @@ export interface RoomOptions {
 }
 
 export interface JoinOptions {
-  isBot?: boolean;
   seasonPts?: number;
 }
 
-function blankPlayer(id: string, p: Profile, now: number, isBot: boolean): PlayerState {
+function blankPlayer(id: string, p: Profile, now: number): PlayerState {
   return {
     id,
     name: p.name,
     emoji: p.emoji,
     color: p.color,
-    isBot,
     joinedAt: now,
     pref: 'random',
     forced: null,
@@ -144,6 +139,13 @@ export class GameRoom {
     r.s = state;
     r.rng = new Rng(state.rng);
     r.maxPlayers = maxPlayers;
+    // Bots were removed: in a game saved with bots, they count as having left.
+    for (const p of Object.values(state.players)) {
+      if (p.id.startsWith('bot-') && p.status !== 'left') {
+        p.status = 'left';
+        p.connected = false;
+      }
+    }
     return r;
   }
 
@@ -238,7 +240,7 @@ export class GameRoom {
     }
     const count = this.players().filter((p) => p.status !== 'left').length;
     if (count >= this.maxPlayers) return { ok: false, error: 'full', msg: 'This game is full.' };
-    const p = blankPlayer(id, { name: cleanName(profile.name), emoji: profile.emoji || '🦊', color: profile.color || PLAYER_COLOURS[count % PLAYER_COLOURS.length] }, now, !!opts.isBot);
+    const p = blankPlayer(id, { name: cleanName(profile.name), emoji: profile.emoji || '🦊', color: profile.color || PLAYER_COLOURS[count % PLAYER_COLOURS.length] }, now);
     p.seasonPts = opts.seasonPts;
     if (this.playing) {
       // Late joiners watch until the next round.
@@ -271,7 +273,7 @@ export class GameRoom {
       p.exposed = false;
     }
     if (kicked) {
-      if (!p.isBot) this.s.banned.push(id);
+      this.s.banned.push(id);
       this.addFeed({ kind: 'system', to: 'all', text: `${p.name} was removed by the host` }, now);
     } else this.addFeed({ kind: 'system', to: 'all', text: `${p.name} left` }, now);
     if (this.s.paused?.reason === 'help' && this.s.paused.by === id) this.resume(now);
@@ -368,19 +370,6 @@ export class GameRoom {
         this.removePlayer(cmd.pid, now, true);
         return { ok: true };
       }
-      case 'addBot': {
-        const e = needHost() || inLobby();
-        if (e) return e;
-        return this.addBot(now, cmd.team);
-      }
-      case 'removeBot': {
-        const e = needHost() || inLobby();
-        if (e) return e;
-        const b = this.s.players[cmd.pid];
-        if (!b?.isBot) return { ok: false, error: 'not-bot' };
-        this.removePlayer(cmd.pid, now, false);
-        return { ok: true };
-      }
       case 'start': {
         const e = needHost() || inLobby();
         if (e) return e;
@@ -459,26 +448,9 @@ export class GameRoom {
     }
   }
 
-  private addBot(now: number, team?: Pref): CommandResult {
-    const bots = this.players().filter((p) => p.isBot);
-    if (bots.length >= 12) return { ok: false, error: 'too-many-bots', msg: 'Up to 12 bots per game.' };
-    const used = new Set(bots.map((b) => b.name));
-    const name = BOT_NAMES.find((n) => !used.has(n)) ?? `Bot ${bots.length + 1}`;
-    const id = this.nextId('bot-');
-    const res = this.join(id, { name, emoji: '🤖', color: PLAYER_COLOURS[(bots.length + 3) % PLAYER_COLOURS.length] }, now, { isBot: true });
-    if (!res.ok) return res;
-    const b = this.s.players[id];
-    b.pref = team ?? 'random';
-    b.bot = { spd: this.rng.range(1.2, 2.2), nextG: 0 };
-    const c = this.s.settings.zone.kind === 'none' ? null : randomPointInside(this.s.settings.zone, this.rng, zoneRadius(this.s.settings.zone) * 0.6);
-    if (c) b.fix = { ...c, acc: 5, t: now };
-    this.touch();
-    return { ok: true };
-  }
-
   // ---------- round lifecycle ----------
   participants(): PlayerState[] {
-    return this.players().filter((p) => p.status !== 'left' && (p.connected || p.isBot) && (p.id !== this.s.hostId || this.s.settings.hostPlays));
+    return this.players().filter((p) => p.status !== 'left' && p.connected && (p.id !== this.s.hostId || this.s.settings.hostPlays));
   }
 
   start(now: number): CommandResult {
@@ -487,7 +459,7 @@ export class GameRoom {
     if (zErr) return { ok: false, error: 'bad-zone', msg: zErr };
     const parts = this.participants();
     const minPlayers = s.mode === 'undercover' ? 3 : 2;
-    if (parts.length < minPlayers) return { ok: false, error: 'not-enough', msg: `You need at least ${minPlayers} players (add bots to practise).` };
+    if (parts.length < minPlayers) return { ok: false, error: 'not-enough', msg: `You need at least ${minPlayers} players.` };
 
     this.s.round++;
     this.s.startedAt = now;
@@ -504,7 +476,7 @@ export class GameRoom {
       p.team = null;
       p.startTeam = null;
       p.status = p.status === 'left' ? 'left' : 'free';
-      p.trail = p.fix && (p.isBot || now - p.fix.t < 120_000) ? [{ ...p.fix, t: now }] : [];
+      p.trail = p.fix && now - p.fix.t < 120_000 ? [{ ...p.fix, t: now }] : [];
       p.outSinceG = undefined;
       p.exposed = false;
       p.caughtG = undefined;
@@ -543,14 +515,6 @@ export class GameRoom {
     if (s.drops && s.mode !== 'undercover') this.s.nextDropG = this.headMs + 2 * MIN;
     else this.s.nextDropG = undefined;
     this.s.nextPingG = s.pingMin > 0 && s.mode !== 'undercover' ? this.firstPingG() : undefined;
-
-    // Bots spread out from the zone centre.
-    for (const b of parts.filter((p) => p.isBot)) {
-      const c = s.zone.kind === 'none' ? b.fix : randomPointInside(s.zone, this.rng, zoneRadius(s.zone) * (b.team === 'tagger' ? 0.85 : 0.5));
-      if (c) b.fix = { lat: c.lat, lng: c.lng, acc: 5, t: now };
-      b.bot = { spd: this.rng.range(1.2, 2.2), nextG: 0, lastWall: now };
-      b.trail = b.fix ? [b.fix] : [];
-    }
 
     this.s.phase = this.headMs > 0 ? 'headstart' : 'hunt';
     const nT = parts.filter((p) => p.team === 'tagger').length;
@@ -849,7 +813,6 @@ export class GameRoom {
     const voteMs = this.s.settings.undercover.voteSec * 1000;
     this.s.huddle = { calledBy: p.id, reason: 'emergency', startedAt: now, endsAt: now + voteMs, votes: {} };
     this.addFeed({ kind: 'huddle', to: 'all', text: `Huddle! ${p.name} called everyone in. Talk it over and vote.`, alert: true, tone: 'urgent' }, now);
-    botVotes(this, now, this.rng);
     return { ok: true };
   }
 
@@ -863,7 +826,7 @@ export class GameRoom {
     }
     h.votes[p.id] = target;
     this.touch();
-    const voters = this.players().filter((x) => x.status === 'free' && x.team !== null && (x.connected || x.isBot));
+    const voters = this.players().filter((x) => x.status === 'free' && x.team !== null && x.connected);
     if (voters.every((v) => h.votes[v.id])) this.closeVote(now);
     return { ok: true };
   }
@@ -1007,8 +970,6 @@ export class GameRoom {
     if (!this.playing || this.s.paused) return;
     const g = this.gameNow(now);
 
-    stepBots(this, now, g, this.rng);
-
     if (this.s.phase === 'headstart' && g >= this.headMs) {
       this.s.phase = 'hunt';
       this.addFeed({ kind: 'phase', to: 'team:tagger', text: 'Head start is over. Go hunt!', alert: true, tone: 'urgent' }, now);
@@ -1051,7 +1012,6 @@ export class GameRoom {
       this.checkZone(now, g);
       this.checkDrops(now, g);
       this.checkQuests(now, g);
-      this.checkBotTags(now);
       // Sonar/radar expiry doesn't need events; views compute it.
       if (g >= this.endG) {
         this.timeUp(now);
@@ -1189,21 +1149,6 @@ export class GameRoom {
     if (this.s.quests.length && this.s.quests.every((q) => q.done)) this.finish(now, 'crew', 'quests');
   }
 
-  private checkBotTags(now: number) {
-    if (this.undercover) return;
-    const runners = this.freeRunners();
-    for (const t of this.activeTaggers()) {
-      if (!t.fix || now - t.fix.t > FRESH_FIX_MS) continue;
-      for (const r of runners) {
-        if (r.status !== 'free' || !r.fix) continue;
-        if (!t.isBot && !r.isBot) continue;
-        const d = haversine(t.fix, r.fix);
-        if (t.isBot && d <= BOT_TAG_RANGE + Math.min(10, r.fix.acc / 2)) this.catch(r, t, 'bot', now);
-        else if (!t.isBot && r.isBot && d <= HUMAN_TAGS_BOT_RANGE + Math.min(15, t.fix.acc / 2)) this.catch(r, t, 'confirm', now);
-      }
-    }
-  }
-
   private checkWin(now: number) {
     if (!this.playing) return;
     if (this.undercover) {
@@ -1239,8 +1184,8 @@ export class GameRoom {
       p.exposed = false;
     }
     const standings = this.computeStandings(winner, reason, huntMs);
-    const humans = this.players().filter((p) => !p.isBot && p.startTeam);
-    const counted = !this.s.settings.practice && humans.length >= 2 && huntMs >= 3 * MIN;
+    const played = this.players().filter((p) => p.startTeam);
+    const counted = played.length >= 2 && huntMs >= 3 * MIN;
     this.s.result = { winner, reason, endedG: g, endedAt: now, standings, counted };
     this.s.phase = 'over';
     const msg =
@@ -1305,7 +1250,6 @@ export class GameRoom {
         caughtHow: p.caughtHow,
         undercover: this.undercover ? p.agent : undefined,
         questsDone: this.undercover ? p.questsDone : undefined,
-        isBot: p.isBot,
       });
     }
     out.sort((a, b) => b.points - a.points || b.tags - a.tags || b.survivedMs - a.survivedMs || a.name.localeCompare(b.name));
@@ -1362,8 +1306,7 @@ export class GameRoom {
         forced: p.forced,
         status: p.status,
         isHost: p.id === this.s.hostId,
-        isBot: p.isBot,
-        connected: p.connected || p.isBot,
+        connected: p.connected,
         tags: this.undercover && !revealAll ? 0 : p.tags,
         help: p.help,
         agent,
@@ -1530,8 +1473,6 @@ export function describeCatch(how: CaughtHow | undefined): string {
       return 'out of zone';
     case 'host':
       return 'marked by host';
-    case 'bot':
-      return 'tagged by a bot';
     case 'agent':
       return 'tagged undercover';
     case 'vote':

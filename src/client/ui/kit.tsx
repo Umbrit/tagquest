@@ -10,7 +10,6 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 const ICONS: Record<string, string> = {
   play: 'M8 5v14l11-7z',
   enter: 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3',
-  bot: 'M12 8V4H8M4 8h16a0 0 0 0 1 0 0v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM2 14h2M20 14h2M9 13v2M15 13v2',
   map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14',
   radio: 'M21 12a8 8 0 0 1-11.9 7L3 21l2-6.1A8 8 0 1 1 21 12z',
   dots: 'M5 12h.01M12 12h.01M19 12h.01',

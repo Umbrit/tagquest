@@ -1,4 +1,4 @@
-// Game codes, tag codes, bot names and a small profanity filter for names and Radio.
+// Game codes, tag codes, avatars, colours and a small profanity filter for names and Radio.
 
 export const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0, 1
 export const CODE_LENGTH = 6;
@@ -31,7 +31,6 @@ export function formatCode(code: string): string {
   return code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
 }
 
-export const BOT_NAMES = ['Pixel', 'Turbo', 'Echo', 'Nova', 'Dash', 'Rook', 'Blip', 'Comet', 'Juno', 'Sparks', 'Ziggy', 'Moss', 'Orbit', 'Pebble', 'Vex', 'Wren'];
 
 export const AVATARS = ['🦊', '🐺', '🦉', '🐸', '🐙', '🦄', '🐯', '🐼', '🐧', '🦖', '🐝', '🦈', '🐲', '🦝', '🐨', '🦩', '👻', '👽', '🤠', '🥷', '🧢', '⚡', '🔥', '🌟'];
 

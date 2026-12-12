@@ -57,6 +57,7 @@ async function classicGame() {
   await step('three phones finish onboarding; Amy hosts a game', async () => {
     await onboard(A, { name: 'Amy', emojiIndex: 0 });
     await onboard(B, { name: 'Ben', emojiIndex: 3 });
+    assert((await A.page.getByRole('button', { name: /practi/i }).count()) === 0, 'no practice mode on the home screen');
     await A.page.getByRole('button', { name: 'Host a game' }).click();
     await A.page.locator('.lobby-code b').waitFor();
     code = await codeOf(A);
@@ -137,6 +138,7 @@ async function classicGame() {
     await A.shot('11-round-runner.png');
     const txt = await A.text();
     assert(/HUNT/.test(txt), 'HUD shows HUNT');
+    for (const p of [A, B]) assert((await p.page.locator('.maplibregl-ctrl-attrib').count()) === 0, 'no map credit button on the map');
   });
 
   await step('runner team radio reaches Cat, not Ben', async () => {
@@ -250,48 +252,6 @@ async function classicGame() {
 }
 
 // ---------------------------------------------------------------------------------------------
-async function practice() {
-  const P = await phone(browser, { name: 'Solo', pos: CENTRE, base: srv.url, query: q, errors, scale: SCALE });
-  await step('practice against bots with simulated GPS', async () => {
-    await onboard(P, { name: 'Solo', emojiIndex: 7 });
-    await P.page.getByRole('button', { name: 'Practice against bots' }).click();
-    await P.page.getByText('Simulated GPS').waitFor();
-    const sim = P.page.locator('.toggle', { hasText: 'Simulated GPS' }).locator('input');
-    if (!(await sim.isChecked())) await P.page.getByText('Simulated GPS').click();
-    assert(await sim.isChecked(), 'simulated GPS switched on');
-    await P.shot('21-practice-sheet.png');
-    await P.page.evaluate(() => window.__tq.app.setPrefs({ mapTheme: 'day' }));
-    await P.page.getByRole('button', { name: 'Start practice' }).click();
-    await P.page.locator('.lobby-code b').waitFor();
-    await waitFor(async () => (await P.view())?.players.length === 4, { msg: '3 bots added' });
-    assert(await P.page.locator('.joystick').count(), 'joystick shown');
-    await P.send({ t: 'settings', patch: { headStartMin: 0.1, roundMin: 2, pingMin: 0.25 } });
-    await P.page.getByRole('button', { name: /Start Classic/ }).click();
-    await dismissReveal(P);
-    await waitFor(async () => (await P.view()).phase === 'hunt', { timeout: 30000, msg: 'practice hunt' });
-    // walk with the joystick
-    const before = await P.page.evaluate(() => ({ ...window.__tq.locator.fix }));
-    const joy = await P.page.locator('.joystick').boundingBox();
-    await P.page.mouse.move(joy.x + joy.width / 2, joy.y + joy.height / 2);
-    await P.page.mouse.down();
-    await P.page.mouse.move(joy.x + joy.width / 2, joy.y + 4, { steps: 5 });
-    await sleep(2500);
-    await P.page.mouse.up();
-    const after = await P.page.evaluate(() => ({ ...window.__tq.locator.fix }));
-    assert(after.lat > before.lat, 'joystick walked north');
-    await sleep(1500);
-    await P.shot('22-practice-round.png');
-    await waitFor(async () => (await P.view()).pings.length > 0 || (await P.view()).you.team === 'runner', { msg: 'pings or runner role' });
-    await P.page.getByRole('button', { name: 'Menu' }).click();
-    await P.shot('23-menu.png');
-    await hold(P.page, P.page.getByRole('button', { name: /Hold to end the round/ }), 1600);
-    await waitFor(async () => (await P.view()).phase === 'over', { msg: 'practice over' });
-    await P.shot('24-practice-over.png');
-  });
-  await P.context.close();
-}
-
-// ---------------------------------------------------------------------------------------------
 async function undercover() {
   const ps = [];
   await step('undercover: 4 phones, a secret agent, a huddle vote', async () => {
@@ -350,7 +310,6 @@ async function undercover() {
 let failed = false;
 try {
   if (ONLY === 'all' || ONLY === 'classic') await classicGame();
-  if (ONLY === 'all' || ONLY === 'practice') await practice();
   if (ONLY === 'all' || ONLY === 'undercover') await undercover();
 } catch (e) {
   failed = true;
