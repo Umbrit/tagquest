@@ -5,7 +5,7 @@ import type { SessionBase } from '../../net/session';
 import { MODES, modeName } from '../../engine/settings';
 import { formatCode } from '../../engine/words';
 import { formatDistance } from '../../engine/geo';
-import { zoneLabel } from '../../engine/zone';
+import { signedDistance, zoneLabel } from '../../engine/zone';
 import { app } from '../state';
 import { act } from '../ui/actions';
 import { Avatar, Btn, HoldButton, Icon, Segmented, Sheet } from '../ui/kit';
@@ -158,8 +158,10 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
               {set.zone.kind !== 'none' && (
                 <div class="muted small">{set.mode === 'surge' ? `Surges every ${set.surge.everyMin} min` : set.zoneBehaviour === 'shrink' ? `Shrinks to ${set.shrink.finalPct}%` : 'Stays the same'}</div>
               )}
-              {loc.fix && set.zone.kind === 'circle' && (
-                <div class="muted small">{formatDistance(Math.max(0, distanceTo(set.zone, loc.fix)), set.units)} from you</div>
+              {loc.fix && set.zone.kind !== 'none' && (
+                <div class="muted small">
+                  {signedDistance(set.zone, loc.fix) <= 0 ? "You're inside" : `${formatDistance(signedDistance(set.zone, loc.fix), set.units)} away`}
+                </div>
               )}
             </div>
             {isHost && (
@@ -386,9 +388,3 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
   );
 }
 
-function distanceTo(z: ZoneShape, p: { lat: number; lng: number }): number {
-  if (z.kind !== 'circle') return 0;
-  const dy = (p.lat - z.c.lat) * 111_320;
-  const dx = (p.lng - z.c.lng) * 111_320 * Math.cos((p.lat * Math.PI) / 180);
-  return Math.hypot(dx, dy) - z.r;
-}

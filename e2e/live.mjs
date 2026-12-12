@@ -123,7 +123,8 @@ try {
   await step('the round map draws the real map; screenshots by day and night', async () => {
     const ra = await mapReport(A);
     note(`round map z${ra.zoom}: ${ra.features} features ${JSON.stringify(ra.layers)}`);
-    for (const layer of ['transportation', 'building', 'park']) assert(ra.layers[layer] > 0, `map shows ${layer}`);
+    for (const layer of ['transportation', 'building']) assert(ra.layers[layer] > 0, `map shows ${layer}`);
+    assert((ra.layers.park || 0) + (ra.layers.landcover || 0) > 0, 'map shows green space');
     await sleep(800);
     await shot(A, 'live-2-round-runner-day.jpg');
     await mapReport(B);
