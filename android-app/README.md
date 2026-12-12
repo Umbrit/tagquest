@@ -1,0 +1,76 @@
+# Tag Quest for Android
+
+An installable Android app (APK) for Tag Quest. It is a thin native shell around the **live website**
+(https://umbrit.github.io/tagquest/), so:
+
+- **Always in sync.** Every website update reaches the app the moment it's published. App players and browser
+  players run exactly the same code and join the same games (same codes, same encrypted relays).
+- **No app update needed for game changes.** A new APK is only needed when this native shell changes.
+
+## What the app adds
+
+| | Browser | App |
+|---|---|---|
+| Round keeps going with the screen off / another app open | No (screen must stay on) | Yes: a "game on" notification (location foreground service) keeps GPS, network and the page running, also in Doze |
+| Host phone keeps refereeing with the screen off | No | Yes |
+| GPS | Browser geolocation | Android's location providers (fused + GPS + network, no Google Play services needed) |
+| Vibration | Android browsers only | Yes |
+| Keep screen on | Wake Lock API / silent video | Android window flag |
+| Invite links | Opens the site | `tagquest://join/CODE` opens the app; web links too once allowed in Settings > Apps > Tag Quest > Open by default |
+
+Location is only used while you're in a game: the app asks for "while using the app" location, never
+"all the time". The notification shows whenever it's in use.
+
+## How it works
+
+- `capacitor.config.json`: Capacitor with `server.url` set to the live site, so the WebView loads it and Capacitor
+  injects its bridge (`window.Capacitor`). `www/offline.html` shows if the site can't be reached.
+- `android/app/src/main/java/com/umbrit/tagquest/`
+  - `TagQuestPlugin.java`: what the site can call (`window.Capacitor.Plugins.TagQuest`): `info`, `requestLocation`,
+    `startLocation`/`stopLocation` (+ `location` events), `startGame`/`updateGame`/`stopGame`, `requestNotifications`,
+    `keepAwake`, `vibrate`, `openSettings`.
+  - `GameService.java`: the location foreground service with its notification, a partial wake lock and a Wi-Fi lock.
+  - `TagQuestWebView.java`: keeps the page "visible" (full-speed timers) while a game runs off screen.
+  - `LocationTracker.java`: platform location providers.
+  - `MainActivity.java`: registers the plugin, invite links, Back puts a running game behind instead of quitting.
+- The website side: `src/client/device/native.ts` (bridge), used by `locator.ts`, `feedback.ts`, `Game.tsx`; the
+  download card / update banner / status card are in `src/client/ui/AndroidApp.tsx`.
+
+If the site ever needs something only a newer app has, raise `MIN_APP_VERSION` in `src/client/device/native.ts`:
+older apps then show an "Update the app" banner (games keep working).
+
+## Releasing
+
+`.github/workflows/android.yml` builds on every push, runs the emulator test (`e2e/android-emulator.mjs`: the app
+hosts and joins games with a browser player, with the app in the background, screen off and in Doze) and the
+browser test (`e2e/android-web.mjs`), then publishes `TagQuest.apk` as the GitHub Release `android-v<version>` when
+`package.json`'s version has no release yet. The download link
+`https://github.com/Umbrit/tagquest/releases/latest/download/TagQuest.apk` always points at the newest one.
+
+To release a new app version: bump `"version"` in `android-app/package.json` (1.2.3 becomes version code 10203)
+and push.
+
+### Signing
+
+Release APKs are signed with the Tag Quest key, so new versions install over old ones. The workflow reads two
+repository secrets (Settings > Secrets and variables > Actions):
+
+- `TQ_KEYSTORE_B64`: the keystore (`tagquest-release.jks`), base64-encoded
+- `TQ_KEYSTORE_PASSWORD`: its password (also the key's password; key alias `tagquest`)
+
+Keep a backup of the keystore: an app signed with a different key can't update the installed one (players would
+have to uninstall first).
+
+## Building locally
+
+Needs Node 24+, JDK 21 and the Android SDK.
+
+```sh
+cd android-app
+npm ci
+npx cap sync android
+cd android && ./gradlew assembleDebug   # app/build/outputs/apk/debug/
+```
+
+The debug build is called "Tag Quest (test)" (`com.umbrit.tagquest.debug`) and can sit next to the real app.
+App icons come from the Crest logo: `node tools/android-icons.mjs` (from the repo root) regenerates them.

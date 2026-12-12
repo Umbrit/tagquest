@@ -1,0 +1,268 @@
+// The real Android app on an Android emulator, playing with a browser player (CI runs this; it needs an emulator
+// with adb, and the app's debug APK built to load the site from this machine, http://10.0.2.2:4176/).
+//
+//  1. The app opens the site (served from dist/) with the native bridge, and onboards.
+//  2. The app player hosts; Android shows the "game on" service. A browser player joins by code.
+//  3. Round 1, the app hosts as a runner. The app goes to the home screen, the screen turns off and the phone is
+//     forced into Doze. The app's GPS moves, and the browser tagger keeps getting pings at the new spots: the host
+//     phone keeps refereeing and reporting with the screen off.
+//  4. The browser player hosts; the app joins from a tagquest:// invite link and plays in the background the same way.
+//  5. Leaving the game stops the service.
+//
+//   APK=…/app-debug.apk node e2e/android-emulator.mjs     (PRINT_SHOTS=1 prints screenshots to the log)
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { startServer } from './server.mjs';
+import { chromium, ROOT, OUT, CENTRE, offset, phone, onboard, sleep, waitFor, assert } from './lib.mjs';
+
+const { _android } = createRequire(import.meta.url)('playwright');
+const PKG = process.env.APP_PKG || 'com.umbrit.tagquest.debug';
+const PORT = 4176;
+const APK = process.env.APK;
+const shots = [];
+const notes = [];
+let failed = false;
+
+const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', timeout: 60_000 }).trim();
+const sh = (cmd) => adb('shell', cmd);
+
+function note(m) {
+  notes.push(m);
+  console.log('  ' + m);
+}
+
+async function step(name, fn) {
+  const t0 = Date.now();
+  console.log(`• ${name} …`);
+  await fn();
+  console.log(`  ok (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+}
+
+/** Move the emulator's GPS. */
+function gps(p) {
+  adb('emu', 'geo', 'fix', String(p.lng), String(p.lat));
+}
+
+let shrinker;
+/** A screenshot of the whole emulator screen (notification shade, home screen and all), as a small JPEG. */
+async function deviceShot(file) {
+  const png = execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20, timeout: 30_000 });
+  writeFileSync(join(OUT, file), png);
+  shrinker ??= await (await browser.newContext({ viewport: { width: 360, height: 800 } })).newPage();
+  await shrinker.setContent(`<body style="margin:0"><img id="i" style="width:360px;display:block" src="data:image/png;base64,${png.toString('base64')}"></body>`);
+  await shrinker.waitForFunction(() => document.getElementById('i').complete);
+  const path = join(OUT, file.replace(/\.png$/, '.jpg'));
+  await shrinker.locator('#i').screenshot({ path, type: 'jpeg', quality: 70 });
+  shots.push(path);
+}
+
+function serviceState() {
+  const out = sh(`dumpsys activity services ${PKG}`);
+  return { running: /GameService/.test(out), foreground: /isForeground=true/.test(out) };
+}
+
+const srv = await startServer({ root: join(ROOT, 'dist'), port: PORT, centre: CENTRE });
+const browser = await chromium.launch();
+const errors = [];
+let device;
+
+try {
+  const [d] = await _android.devices({ omitDriverInstall: true });
+  assert(d, 'an Android device is connected');
+  device = d;
+  note(`device ${device.model()} (${device.serial()}), Android ${sh('getprop ro.build.version.release')}, WebView ${sh("dumpsys package com.google.android.webview | grep -m1 versionName || echo '?'")}`);
+
+  const home = offset(CENTRE, 140, 80);
+  let app; // the app's page (its WebView), wrapped like a browser phone
+  let code = '';
+
+  await step('install and open the app; the live-site page gets the native bridge', async () => {
+    if (APK) adb('install', '-r', '-g', APK); // -g grants location and notification permissions
+    sh(`pm grant ${PKG} android.permission.ACCESS_FINE_LOCATION`);
+    gps(home);
+    sh(`am start -W -n ${PKG}/com.umbrit.tagquest.MainActivity`);
+    const wv = await device.webView({ pkg: PKG }, { timeout: 60_000 });
+    const page = await wv.page();
+    await page.waitForFunction(() => !!window.__tq, null, { timeout: 60_000 });
+    page.on('pageerror', (e) => errors.push(`[app] pageerror: ${e.message}`));
+    app = {
+      name: 'App',
+      page,
+      view: () => page.evaluate(() => (window.__tq?.app?.session?.view ? JSON.parse(JSON.stringify(window.__tq.app.session.view)) : null)),
+      send: (cmd) => page.evaluate((c) => window.__tq.app.session.send(c), cmd),
+      text: () => page.evaluate(() => document.body.innerText),
+    };
+    const env = await page.evaluate(() => ({ ua: navigator.userAgent, plugin: !!window.Capacitor?.Plugins?.TagQuest, url: location.href }));
+    note(`app page ${env.url}`);
+    assert(env.plugin, 'the TagQuest plugin is available to the site');
+    assert(/TagQuestApp/.test(env.ua), 'user agent marks the app');
+    const info = await page.evaluate(() => window.Capacitor.Plugins.TagQuest.info());
+    note(`app ${info.versionName} (${info.versionCode}), SDK ${info.sdk}, location ${info.location}, notifications ${info.notifications}`);
+    await onboard(app, { name: 'Ada', avatar: 2 });
+    const fix = await waitFor(() => page.evaluate(() => window.__tq.locator.fix), { timeout: 60_000, msg: "a fix from the app's GPS" });
+    assert(Math.abs(fix.lat - home.lat) < 1e-4 && Math.abs(fix.lng - home.lng) < 1e-4, `fix matches the emulator GPS: ${JSON.stringify(fix)}`);
+    await deviceShot('emu-1-home.png');
+  });
+
+  const web = await phone(browser, { name: 'Web', pos: CENTRE, base: srv.url, query: '', errors, realTiles: true });
+
+  await step('the app player hosts: Android runs the "game on" service; a browser player joins by code', async () => {
+    await app.page.getByRole('button', { name: 'Host a game' }).click();
+    await app.page.locator('.lobby-code b').waitFor({ timeout: 30_000 });
+    code = (await app.page.locator('.lobby-code b').innerText()).replace(/\s/g, '');
+    await waitFor(() => serviceState().foreground, { timeout: 20_000, msg: 'GameService in the foreground' });
+    const notif = sh('dumpsys notification --noredact');
+    assert(notif.includes(PKG), 'the game notification is posted');
+    await onboard(web, { name: 'Bob', avatar: 4 });
+    await web.page.getByLabel('Game code').fill(code);
+    await web.page.getByRole('button', { name: 'Join' }).click();
+    await web.page.locator('.lobby-code b').waitFor({ timeout: 60_000 });
+    for (const p of [app, web]) await waitFor(async () => (await p.view())?.players.length === 2, { timeout: 60_000, msg: `${p.name} sees 2 players` });
+    note(`game ${code}: app hosting, browser joined`);
+    await deviceShot('emu-2-lobby.png');
+  });
+
+  /** The app plays a round as a runner with the screen off; the browser tagger must keep getting pings that follow the app's GPS. */
+  async function backgroundRound(label) {
+    const host = (await app.view()).hostId === (await app.view()).me ? app : web;
+    const ids = (await host.view()).players;
+    const ada = ids.find((p) => p.name === 'Ada');
+    const bob = ids.find((p) => p.name === 'Bob');
+    const r = await host.send({ t: 'settings', patch: { roundMin: 15, pingMin: 0.25, headStartMin: 0.1, zone: { kind: 'circle', c: CENTRE, r: 600 }, zoneBehaviour: 'fixed' } });
+    assert(r.ok, 'settings: ' + JSON.stringify(r));
+    assert((await host.send({ t: 'assign', pid: bob.id, team: 'tagger' })).ok, 'Bob tagger');
+    assert((await host.send({ t: 'assign', pid: ada.id, team: 'runner' })).ok, 'Ada runner');
+    await host.page.getByRole('button', { name: /Start Classic/ }).click();
+    for (const p of [app, web]) {
+      const rv = p.page.locator('.reveal');
+      await rv.waitFor({ timeout: 30_000 }).catch(() => {});
+      await rv.click().catch(() => {});
+    }
+    await waitFor(async () => (await web.view())?.phase === 'hunt', { timeout: 60_000, msg: 'hunt starts' });
+    await sleep(1500);
+    await deviceShot(`emu-${label}-round.png`);
+
+    // Off screen: home button, screen off, then Doze.
+    sh('input keyevent KEYCODE_HOME');
+    await sleep(1000);
+    sh('cmd statusbar expand-notifications');
+    await sleep(1200);
+    await deviceShot(`emu-${label}-notification-shade.png`);
+    sh('cmd statusbar collapse');
+    sh('input keyevent KEYCODE_SLEEP');
+    await sleep(1000);
+    sh('dumpsys battery unplug');
+    const idle = sh('dumpsys deviceidle force-idle');
+    note(`${label}: app in the background, screen off, ${idle.split('\n')[0]}`);
+
+    const t0 = Date.now();
+    const spots = [offset(CENTRE, -120, 160), offset(CENTRE, 60, -220), offset(CENTRE, -40, -60)];
+    for (const [i, spot] of spots.entries()) {
+      gps(spot);
+      const ping = await waitFor(
+        async () => {
+          const v = await web.view();
+          const mine = (v?.pings || []).filter((x) => x.pid === ada.id);
+          const last = mine[mine.length - 1];
+          return last && Math.abs(last.at.lat - spot.lat) < 2e-4 && Math.abs(last.at.lng - spot.lng) < 2e-4 ? last : null;
+        },
+        { timeout: 90_000, every: 1000, msg: `${label}: a ping at spot ${i + 1} while the app is in the background` },
+      );
+      note(`${label}: ping #${ping.n} at spot ${i + 1} after ${((Date.now() - t0) / 1000).toFixed(0)} s off screen`);
+    }
+    const page = await app.page.evaluate(async () => {
+      let n = 0;
+      const id = setInterval(() => n++, 100);
+      await new Promise((r) => setTimeout(r, 3000));
+      clearInterval(id);
+      return { visibility: document.visibilityState, ticks: n };
+    });
+    note(`${label}: page while off screen: visibility ${page.visibility}, ${page.ticks} timer ticks in 3 s (30 at full speed)`);
+    assert(page.visibility === 'visible' && page.ticks >= 20, 'the page keeps running at full speed off screen');
+    assert(serviceState().foreground, 'GameService still in the foreground');
+
+    sh('dumpsys deviceidle unforce');
+    sh('dumpsys battery reset');
+    sh('input keyevent KEYCODE_WAKEUP');
+    sh('wm dismiss-keyguard');
+    sh(`am start -n ${PKG}/com.umbrit.tagquest.MainActivity`);
+    await sleep(2000);
+    await deviceShot(`emu-${label}-back.png`);
+    return { ada, bob };
+  }
+
+  await step('round 1 (app hosts): the app plays on with the screen off and in Doze', async () => {
+    await backgroundRound('r1');
+  });
+
+  await step('the app host ends the game: the service stops and the browser player is told', async () => {
+    await app.page.evaluate(() => window.__tq.app.endSession(true));
+    await waitFor(() => !serviceState().running, { timeout: 20_000, msg: 'GameService stopped' });
+    await waitFor(async () => /host ended/i.test(await web.text()), { timeout: 30_000, msg: 'Bob told the game ended' });
+    await web.page.getByRole('button', { name: /home|ok|done/i }).first().click().catch(() => {});
+  });
+
+  await step('the browser player hosts; the app joins from a tagquest:// invite link', async () => {
+    await web.page.goto(srv.url + '/');
+    await web.page.getByRole('button', { name: 'Host a game' }).click();
+    await web.page.locator('.lobby-code b').waitFor({ timeout: 30_000 });
+    code = (await web.page.locator('.lobby-code b').innerText()).replace(/\s/g, '');
+    sh(`am start -a android.intent.action.VIEW -d tagquest://join/${code} ${PKG}`);
+    for (const p of [app, web]) await waitFor(async () => (await p.view())?.players.length === 2, { timeout: 60_000, msg: `${p.name} sees 2 players` });
+    await waitFor(() => serviceState().foreground, { timeout: 20_000, msg: 'GameService in the foreground for the joined game' });
+    note(`game ${code}: browser hosting, app joined from the invite link`);
+  });
+
+  await step('round 2 (browser hosts): the app keeps reporting its position with the screen off and in Doze', async () => {
+    await backgroundRound('r2');
+  });
+
+  await step('the app leaves: the service stops', async () => {
+    await app.page.evaluate(() => window.__tq.app.endSession(true));
+    await waitFor(() => !serviceState().running, { timeout: 20_000, msg: 'GameService stopped' });
+  });
+} catch (e) {
+  failed = true;
+  console.log('FAILED');
+  console.error(e);
+  try {
+    await deviceShot('emu-fail.png');
+    let i = 0;
+    for (const c of browser.contexts()) for (const pg of c.pages()) {
+      const path = join(OUT, `emu-fail-web-${++i}.jpg`);
+      await pg.screenshot({ path, type: 'jpeg', quality: 60 }).catch(() => {});
+      shots.push(path);
+    }
+  } catch {}
+  try {
+    console.log(execFileSync('adb', ['logcat', '-d', '-t', '300', '-s', 'Capacitor:*', 'Capacitor/Console:*', 'chromium:*', 'AndroidRuntime:*', 'ActivityManager:W'], { encoding: 'utf8' }));
+  } catch {}
+}
+
+console.log('\nNotes:');
+for (const n of notes) console.log('  ' + n);
+const pageErrors = errors.filter((e) => !/tiles\.openfreemap|Failed to load resource/i.test(e));
+if (pageErrors.length) {
+  console.log('Page errors:');
+  for (const e of pageErrors) console.log('  ' + e);
+}
+if (process.env.PRINT_SHOTS === '1') {
+  for (const path of shots) {
+    let data;
+    try {
+      data = readFileSync(path).toString('base64');
+    } catch {
+      continue;
+    }
+    const name = path.split('/').pop();
+    const size = 4000;
+    const n = Math.ceil(data.length / size);
+    for (let i = 0; i < n; i++) console.log(`SHOT ${name} ${i + 1}/${n} ${data.slice(i * size, (i + 1) * size)}`);
+  }
+}
+await browser.close();
+await device?.close().catch(() => {});
+await srv.close();
+process.exit(failed || pageErrors.length ? 1 : 0);

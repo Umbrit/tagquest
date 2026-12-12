@@ -6,6 +6,8 @@
 
 **Play it:** <https://umbrit.github.io/tagquest/> (works in Chrome on Android and Safari on iPhone; add it to your home screen for a full-screen app).
 
+**Android app:** [download TagQuest.apk](https://github.com/Umbrit/tagquest/releases/latest/download/TagQuest.apk). It runs the live site, so it's always on the same version as browser players and joins the same games, and it keeps a round going with the screen off. Details: [android-app/README.md](android-app/README.md).
+
 The launch map covers the UK, drawn in Tag Quest's own minimal style: streets and paths, parks, woods, water, building outlines and railways, with everything else stripped out.
 
 ---
@@ -51,7 +53,7 @@ More detail: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
 
 ## Known limits of the web version
 
-- The screen must stay on and Tag Quest must stay open (web apps can't run in the background). The host's phone matters most: if it sleeps, the game waits for it.
+- The screen must stay on and Tag Quest must stay open (web apps can't run in the background). The host's phone matters most: if it sleeps, the game waits for it. The [Android app](android-app/README.md) lifts this: it plays on with the screen off.
 - iPhones don't vibrate for web apps (sounds still play). The torch and compass need permission and aren't on every phone.
 - Public relays are shared infrastructure: each game uses four of them at once for resilience. Up to 60 players per game.
 
