@@ -60,7 +60,7 @@ To move to fully self-hosted maps later, a UK-only extract can be built with [Pl
 
 | Command | What it checks |
 |---|---|
-| `npm test` | 71 unit and multiplayer tests: every rule in the engine (pings, zones, shrink/surge, out-of-zone, tags and codes, infection, undercover, huddles, powers, scoring, saved games), full encrypted games between phones over a local relay, and the guide for AI assistants (covers every mode, power, character and badge, quotes the game's real numbers, and makes valid llms.txt, Markdown, HTML, JSON-LD and sitemap). |
+| `npm test` | 73 unit and multiplayer tests: every rule in the engine (pings, zones, shrink/surge, out-of-zone, tags and codes, infection, undercover, huddles, powers, scoring, saved games), full encrypted games between phones over a local relay, and the guide for AI assistants (covers every mode, power, character and badge, quotes the game's real numbers, and makes valid llms.txt, Markdown, HTML, JSON-LD and sitemap). |
 | `npm run e2e` | Real Chromium "phones" with fake GPS play complete games on a synthetic map: onboarding, joining by code and invite link, rules, zone drawing, a Classic round to a sweep, Infection, SOS pause, radio isolation between teams, Undercover with a secret tag and a huddle vote, checks that the map has no credit button and there's no practice mode, the encrypted-envelope privacy check, and the AI guide (the built llms.txt, llms-full.txt, index.md, robots.txt and sitemap, the page without JavaScript, and the head links and JSON-LD). Screenshots go to `e2e/out/`. |
 | `npm run test:live` | From the internet: each public relay accepts and forwards events, a full game runs over the real relays, and the map tiles, layers and fonts load. |
 

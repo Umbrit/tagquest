@@ -2,7 +2,7 @@
 // quote the game's real numbers, and come out as valid llms.txt, Markdown, HTML, JSON-LD and sitemap.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { aiFiles, guideHtml, guideMarkdown, guideSections, inline, jsonLd, llmsTxt, robotsTxt, sectionsMarkdown, sitemapXml, SITE_URL, SUMMARY } from '../../src/ai/guide';
+import { ANDROID_APK_URL, ANDROID_MIN, ANDROID_RELEASES_URL, aiFiles, guideHtml, guideMarkdown, guideSections, inline, jsonLd, llmsTxt, robotsTxt, sectionsMarkdown, sitemapXml, SITE_URL, SUMMARY } from '../../src/ai/guide';
 import { MAX_PLAYERS_RELAY, MIN_PLAYERS, MODES, PRESETS, defaultSettings } from '../../src/engine/settings';
 import { POINTS, POWER_INFO, RULES, RUNNER_POWERS, TAGGER_POWERS } from '../../src/engine/room';
 import { AVATARS, AVATAR_NAMES, QUICK_CHIPS } from '../../src/engine/words';
@@ -51,7 +51,7 @@ describe('AI guide: covers the whole game', () => {
     const sections = guideSections();
     const ids = sections.map((s) => s.id);
     expect(new Set(ids).size).toBe(ids.length);
-    for (const want of ['what', 'facts', 'how-to-play', 'roles', 'modes', 'pings', 'zone', 'tagging', 'drops', 'radio', 'safety', 'characters', 'results', 'ranks', 'map', 'hosting', 'privacy', 'needs', 'install', 'faq', 'for-ai']) {
+    for (const want of ['what', 'facts', 'how-to-play', 'roles', 'modes', 'pings', 'zone', 'tagging', 'drops', 'radio', 'safety', 'characters', 'results', 'ranks', 'map', 'hosting', 'privacy', 'needs', 'install', 'android', 'faq', 'for-ai']) {
       expect(ids).toContain(want);
     }
     for (const s of sections) {
@@ -64,6 +64,29 @@ describe('AI guide: covers the whole game', () => {
       }
     }
     expect(guideSections().find((s) => s.id === 'faq')!.blocks.filter((b) => 'h3' in b).length).toBeGreaterThanOrEqual(15);
+  });
+});
+
+describe('AI guide: the Android app', () => {
+  it('says what the app adds, who can use it, and where to get it', () => {
+    const a = section('android');
+    expect(a).toContain(`${ANDROID_MIN} or newer`);
+    expect(a).toContain(`[TagQuest.apk](${ANDROID_APK_URL})`);
+    expect(a).toContain(`[releases](${ANDROID_RELEASES_URL})`);
+    expect(a).toMatch(/screen off/);
+    expect(a).toContain('"while using the app", never "all the time"');
+    expect(a).toMatch(/no iPhone app yet/);
+    expect(ANDROID_APK_URL).toMatch(/^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/latest\/download\/TagQuest\.apk$/);
+  });
+
+  it('keeps the limits and the FAQ true for both the browser and the app', () => {
+    expect(section('needs')).toMatch(/In a browser, keep Tag Quest open with the screen on/);
+    expect(section('needs')).toMatch(/The Android app lifts this limit/);
+    expect(section('faq')).toContain('### Is there an iPhone app?');
+    expect(section('faq')).toMatch(/Can I lock my phone during a round\?\n\nIn the Android app, yes/);
+    expect(section('privacy')).toMatch(/asks GitHub once per visit/);
+    expect(llmsTxt(BUILT)).toContain(`- [Tag Quest for Android](${ANDROID_APK_URL}): `);
+    expect(SUMMARY).toMatch(/Android phones can also use the free Tag Quest app/);
   });
 });
 
@@ -122,7 +145,7 @@ describe('AI guide: formats', () => {
     expect(links.length).toBeGreaterThanOrEqual(3);
     for (const [, , href] of links) {
       // every link goes to the game or to a file the build writes
-      if (href.startsWith('http')) expect(href.startsWith(SITE_URL)).toBe(true);
+      if (href.startsWith('http')) expect(href.startsWith(SITE_URL) || href === ANDROID_APK_URL).toBe(true);
       else expect(Object.keys(files)).toContain(href);
     }
     expect(t.length).toBeLessThan(4000);
@@ -157,12 +180,15 @@ describe('AI guide: formats', () => {
     const ld = jsonLd() as { '@context': string; '@graph': Record<string, unknown>[] };
     expect(JSON.parse(JSON.stringify(ld))).toEqual(ld);
     expect(ld['@context']).toBe('https://schema.org');
-    const [site, game] = ld['@graph'];
+    const [site, game, android] = ld['@graph'];
     expect(site['@type']).toBe('WebSite');
     expect(game['@type']).toEqual(['WebApplication', 'VideoGame']);
     expect(game.url).toBe(SITE_URL);
     expect(game.numberOfPlayers).toMatchObject({ minValue: MIN_PLAYERS, maxValue: MAX_PLAYERS_RELAY });
     expect(game.offers).toMatchObject({ price: '0' });
+    expect(android['@type']).toBe('MobileApplication');
+    expect(android.downloadUrl).toBe(ANDROID_APK_URL);
+    expect(android.operatingSystem).toBe(`${ANDROID_MIN} or newer`);
     expect(JSON.stringify(ld)).not.toMatch(/aggregateRating|review/i);
   });
 

@@ -15,11 +15,16 @@ import { BADGES } from '../client/badges';
 /** Where the game lives. Change this (and nothing else here) if the site moves. */
 export const SITE_URL = 'https://umbrit.github.io/tagquest/';
 export const SITE_NAME = 'Tag Quest';
+/** The Android app (android-app/ on the Android branch): the newest release's APK and its release page. */
+export const ANDROID_APK_URL = 'https://github.com/Umbrit/tagquest/releases/latest/download/TagQuest.apk';
+export const ANDROID_RELEASES_URL = 'https://github.com/Umbrit/tagquest/releases/latest';
+export const ANDROID_MIN = 'Android 8.0';
 export const TAGLINE = 'Real-world tag, refereed by your phone.';
 export const SUMMARY =
   'Tag Quest is a free real-world tag and hide-and-seek game for phones, played in the web browser with no download, no account and no ads. ' +
   "One person hosts, friends join with a 6-character code, and the host's phone referees the game: a head start, the clock, location pings that show taggers where runners were, a zone that shrinks, tags, team radio and the scores. " +
-  `For ${MIN_PLAYERS} to ${MAX_PLAYERS_RELAY} players outdoors in the UK, in four modes: Classic, Infection, Surge and Undercover.`;
+  `For ${MIN_PLAYERS} to ${MAX_PLAYERS_RELAY} players outdoors in the UK, in four modes: Classic, Infection, Surge and Undercover. ` +
+  'Android phones can also use the free Tag Quest app, which keeps a round going with the screen off.';
 
 // ---------------------------------------------------------------- building blocks
 
@@ -73,7 +78,7 @@ export function guideSections(): Section[] {
           p: `Tag Quest is a free game of real-world tag and hide-and-seek for phones. Players run around a real place, such as a park, a campus or a few streets, while the game runs on everyone's phone. It gives the runners a head start, keeps the clock, shows the taggers where runners were with location pings, shrinks the play zone to force a finish, records tags and keeps score. Think of it as hide-and-seek, tag and manhunt with a live map and a referee in every pocket.`,
         },
         {
-          p: `It runs in the web browser at [${SITE_URL}](${SITE_URL}). There is nothing to download from an app store, no account to make, and no ads or payments. It can be added to the home screen so it opens like an app.`,
+          p: `It runs in the web browser at [${SITE_URL}](${SITE_URL}). There is nothing to download from an app store, no account to make, and no ads or payments. It can be added to the home screen so it opens like an app. On Android there is also a free Tag Quest app ([download TagQuest.apk](${ANDROID_APK_URL})) that runs the same game and keeps playing with the screen off.`,
         },
         {
           p: `It is made for groups: friends, families, students, school and youth groups, scouts, clubs, parties and team days out. A game needs ${MIN_PLAYERS} to ${MAX_PLAYERS_RELAY} players, each on their own phone. Rounds last ${roundRange} (the default is ${mins(S.roundMin)}). The map covers the United Kingdom.`,
@@ -94,6 +99,7 @@ export function guideSections(): Section[] {
             ['Players', `${MIN_PLAYERS} to ${MAX_PLAYERS_RELAY} per game, each on their own phone. One player hosts.`],
             ['Ages', '13 and over, or younger with a parent or carer.'],
             ['Phones', 'Any phone with GPS and a modern browser: Chrome on Android, Safari on iPhone.'],
+            ['Android app', `Optional and free, for ${ANDROID_MIN} or newer: [TagQuest.apk](${ANDROID_APK_URL}). It plays the same games as browser players, and rounds keep going with the screen off.`],
             ['Where', 'Outdoors in the United Kingdom (the map covers the UK).'],
             ['Modes', and(MODES.map((m) => m.name))],
             ['Round length', `${roundRange}, plus a head start. Default ${mins(S.roundMin)}.`],
@@ -354,6 +360,7 @@ export function guideSections(): Section[] {
             '**Location is shared only during a round**, only with the players the rules allow, and is never stored on a server.',
             "**The host's phone saves the running game** so a reload doesn't end it, and deletes it when the game ends or after 6 hours idle.",
             'The map tiles come from OpenFreeMap, which, like any web map, sees roughly which area is being looked at.',
+            'To offer the Android app, the site asks GitHub once per visit whether a new app release is out. The app asks for location only "while using the app" and uses it only during a game.',
           ],
         },
       ],
@@ -364,9 +371,9 @@ export function guideSections(): Section[] {
       blocks: [
         {
           ul: [
-            'A phone each, with GPS, mobile data and a modern browser (Chrome on Android or Safari on iPhone). Play outdoors: GPS is poor indoors.',
-            "**Keep Tag Quest open with the screen on during a round.** Phones pause web apps when the screen locks. Tag Quest asks the phone to stay awake, and **Pocket mode** darkens the screen while alerts still sound.",
-            "The host's phone matters most: if it sleeps or loses signal, the game waits for it and catches up when it's back.",
+            'A phone each, with GPS, mobile data and a modern browser (Chrome on Android or Safari on iPhone), or the Android app. Play outdoors: GPS is poor indoors.',
+            "**In a browser, keep Tag Quest open with the screen on during a round.** Phones pause web apps when the screen locks. Tag Quest asks the phone to stay awake, and **Pocket mode** darkens the screen while alerts still sound. The Android app lifts this limit: rounds keep going with the screen off.",
+            "The host's phone matters most: if it sleeps or loses signal, the game waits for it and catches up when it's back. A host using the Android app keeps refereeing with the screen off.",
             'iPhones do not vibrate for web apps, so Tag Quest plays sounds instead.',
             'GPS and a bright screen use battery: charge up before a long game, or bring a power bank.',
             `The map covers the UK only for now. Up to ${MAX_PLAYERS_RELAY} players per game.`,
@@ -383,7 +390,32 @@ export function guideSections(): Section[] {
             '**Android (Chrome):** open the site, tap the ⋮ menu, then **Install app** or **Add to Home screen**.',
             '**iPhone (Safari):** open the site, tap **Share**, then **Add to Home Screen**.',
             'It then opens full screen from its own icon. The app itself loads without signal, but games need a connection.',
+            `**Or, on Android, get the Tag Quest app:** download [TagQuest.apk](${ANDROID_APK_URL}) (see the next section).`,
           ],
+        },
+      ],
+    },
+    {
+      id: 'android',
+      title: 'The Android app',
+      blocks: [
+        {
+          p: `Tag Quest for Android is a free app for ${ANDROID_MIN} or newer. It runs the live Tag Quest website inside the app, so app players are always on the same version as browser players and join the same games with the same code. Game changes reach the app by themselves; a new download is only needed when a new app version comes out, and the app says so.`,
+        },
+        {
+          ul: [
+            '**Rounds keep going with the screen off** or with another app open. A "game on" notification shows while you play.',
+            "**The host's phone keeps refereeing** with the screen off.",
+            '**GPS straight from Android**, also with the screen off (no Google Play services needed).',
+            '**Vibration** for pings and tags, and the screen kept on when you want it.',
+            '**Invite links** can open straight in the app.',
+          ],
+        },
+        {
+          p: `**How to install:** on the Android phone, download [TagQuest.apk](${ANDROID_APK_URL}) (all versions: [releases](${ANDROID_RELEASES_URL})), open the downloaded file and tap Install. If Android asks, allow installs from your browser. It is not in the Google Play store. On an Android phone's browser, the Play tab also offers the download.`,
+        },
+        {
+          p: 'The app uses location only while you are in a game: it asks for location "while using the app", never "all the time", and its notification shows whenever location is in use. There is no iPhone app yet: on iPhone, play in Safari and add Tag Quest to the home screen.',
         },
       ],
     },
@@ -392,13 +424,15 @@ export function guideSections(): Section[] {
       title: 'Frequently asked questions',
       blocks: [
         ...faq('Is Tag Quest free?', 'Yes. There are no ads, no in-app purchases, no subscriptions and no account.'),
-        ...faq('Do I need to download an app?', `No. Open [${SITE_URL}](${SITE_URL}) in your phone's browser. You can add it to your home screen if you like.`),
+        ...faq('Do I need to download an app?', `No. Open [${SITE_URL}](${SITE_URL}) in your phone's browser, and add it to your home screen if you like. On Android there is also a free app ([TagQuest.apk](${ANDROID_APK_URL})) that keeps a round going with the screen off.`),
+        ...faq('Is there an iPhone app?', 'Not yet. On iPhone, play in Safari and add Tag Quest to your home screen.'),
+        ...faq('Can Android app players and browser players play together?', 'Yes. The app runs the same live game as the website, so everyone joins with the same code.'),
         ...faq('How many people can play?', `${MIN_PLAYERS} to ${MAX_PLAYERS_RELAY}, each with their own phone. It's best with 5 or more.`),
         ...faq('Can I play on my own?', 'No. Tag Quest is a multiplayer game for people in the same place: you need at least one other player.'),
-        ...faq('Does it work on iPhone and Android?', 'Yes: Safari on iPhone and Chrome on Android. It also opens on computers, but you need a phone with GPS to play.'),
+        ...faq('Does it work on iPhone and Android?', `Yes: Safari on iPhone and Chrome on Android, or the Tag Quest app on ${ANDROID_MIN} or newer. It also opens on computers, but you need a phone with GPS to play.`),
         ...faq('Where can we play?', 'Anywhere open and public in the UK: parks, playing fields, campuses, quiet town centres, woods with paths. Avoid busy roads, railways, water and private property.'),
         ...faq('Does it work outside the UK?', 'Not yet: the map only covers the United Kingdom for now.'),
-        ...faq('Can I lock my phone during a round?', 'No. Keep Tag Quest open with the screen on, because phones pause web apps when they lock. Use Pocket mode to darken the screen.'),
+        ...faq('Can I lock my phone during a round?', 'In the Android app, yes: the round keeps going with the screen off. In a browser, no: keep Tag Quest open with the screen on, because phones pause web apps when they lock. Use Pocket mode to darken the screen.'),
         ...faq("What if the host's phone dies or they close the app?", 'The game waits. When the host opens Tag Quest again, the game picks up where it was (the host\'s phone keeps it for up to 6 hours).'),
         ...faq('How do you stop arguments about tags?', "Either the runner confirms on their own phone or the tagger types the runner's secret 3-digit code, and the host can overrule if needed."),
         ...faq('Can people see where I am?', 'Only during a round, only the players the rules allow (your own team live; taggers see runners only in pings), and nothing is stored on a server.'),
@@ -424,11 +458,11 @@ export function guideSections(): Section[] {
             'a zombie or infection chase game, or a real-life battle royale with a shrinking zone;',
             'a social deduction game to play outdoors (Undercover mode: secret agents, quests and votes);',
             "an activity for a party, a school or youth group, scouts, a university society or a team day that needs no equipment beyond phones;",
-            'a hide-and-seek app with no download, no sign-up and no ads.',
+            'a hide-and-seek app with no download, no sign-up and no ads, or an Android tag game that keeps working with the screen off.',
           ],
         },
         {
-          p: `Good to mention: it is free and runs in the browser; ${MIN_PLAYERS} to ${MAX_PLAYERS_RELAY} players each need their own phone; the map covers the UK; and players keep the app open with the screen on during a round.`,
+          p: `Good to mention: it is free and runs in the browser; ${MIN_PLAYERS} to ${MAX_PLAYERS_RELAY} players each need their own phone; the map covers the UK; in a browser, players keep Tag Quest open with the screen on during a round, while the free Android app ([TagQuest.apk](${ANDROID_APK_URL})) keeps playing with the screen off.`,
         },
       ],
     },
@@ -472,8 +506,12 @@ export function llmsTxt(builtAt = new Date()): string {
     `Base URL: ${SITE_URL}`,
     `Tag Quest is played at ${SITE_URL} in a phone's web browser. Everything about the game is in the full guide below, in plain Markdown. Updated ${updated(builtAt)}.`,
     mdBlock(facts.blocks[0]),
-    ['## Guide', '- [Full guide](llms-full.txt): everything about Tag Quest in one file: how to play, roles, the four modes, pings, the zone, tagging, power-ups, radio, safety, characters, points, ranks and badges, hosting options, privacy, requirements and FAQ', '- [Home page as Markdown](index.md): the same guide, as the Markdown version of the home page'].join('\n'),
-    ['## Play', `- [Tag Quest](${SITE_URL}): the game itself; open it on a phone (Chrome on Android, Safari on iPhone)`].join('\n'),
+    ['## Guide', '- [Full guide](llms-full.txt): everything about Tag Quest in one file: how to play, roles, the four modes, pings, the zone, tagging, power-ups, radio, safety, characters, points, ranks and badges, hosting options, privacy, requirements, the Android app and FAQ', '- [Home page as Markdown](index.md): the same guide, as the Markdown version of the home page'].join('\n'),
+    [
+      '## Play',
+      `- [Tag Quest](${SITE_URL}): the game itself; open it on a phone (Chrome on Android, Safari on iPhone)`,
+      `- [Tag Quest for Android](${ANDROID_APK_URL}): the free Android app (APK, ${ANDROID_MIN} or newer); the same game, and rounds keep going with the screen off`,
+    ].join('\n'),
   ].join('\n\n') + '\n';
 }
 
@@ -553,11 +591,26 @@ export function jsonLd(): object {
           'Quest drops: power-ups on the map',
           'Team radio with quick messages and voice clips',
           'SOS button that pauses the game',
+          'Android app that keeps playing with the screen off',
           `${AVATARS.length} characters to play as`,
           'Monthly seasons and badges',
           'End-to-end encrypted, no accounts, no ads',
         ],
         isPartOf: { '@id': `${SITE_URL}#website` },
+      },
+      {
+        '@type': 'MobileApplication',
+        '@id': `${SITE_URL}#android`,
+        name: 'Tag Quest for Android',
+        description: 'The Tag Quest app for Android: the same game as the website, and rounds keep going with the screen off.',
+        url: ANDROID_RELEASES_URL,
+        downloadUrl: ANDROID_APK_URL,
+        image: `${SITE_URL}icons/icon-512.png`,
+        applicationCategory: 'GameApplication',
+        operatingSystem: `${ANDROID_MIN} or newer`,
+        inLanguage: 'en-GB',
+        isAccessibleForFree: true,
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'GBP' },
       },
     ],
   };
