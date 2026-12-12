@@ -157,6 +157,7 @@ try {
     sh('input keyevent KEYCODE_SLEEP');
     await sleep(1000);
     sh('dumpsys battery unplug');
+    sh('dumpsys deviceidle enable');
     const idle = sh('dumpsys deviceidle force-idle');
     note(`${label}: app in the background, screen off, ${idle.split('\n')[0]}`);
 

@@ -111,8 +111,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 34: Android 14 (platform fused location). 30: Android 11 (GPS and network providers).
-        api-level: [34, 30]
+        # Android 14 and 15. (Older emulator images ship a WebView too old for the site; real phones update theirs.)
+        api-level: [34, 35]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -9,7 +9,8 @@
   "android": {
     "appendUserAgent": "TagQuestApp",
     "backgroundColor": "#071233",
-    "allowMixedContent": false
+    "allowMixedContent": false,
+    "minWebViewVersion": 103
   },
   "plugins": {
     "SystemBars": {

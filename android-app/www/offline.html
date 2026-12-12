@@ -21,6 +21,16 @@
 <script>
   // Shown by the app when the game site can't be reached. The app always runs the live site, so it's never out of date.
   var SITE = 'https://umbrit.github.io/tagquest/';
+  // The app also lands here when the phone's Android System WebView is too old for the game (see minWebViewVersion).
+  var chrome = /Chrome\/(\d+)/.exec(navigator.userAgent);
+  if (chrome && Number(chrome[1]) < 103) {
+    document.querySelector('h1').textContent = 'Update Android System WebView';
+    document.querySelector('p').innerHTML = 'Tag Quest needs a newer <b>Android System WebView</b> (the part of Android that shows web pages). Update it in the Play Store, then open Tag Quest again.';
+    var b = document.getElementById('retry');
+    b.textContent = 'Open the Play Store';
+    b.onclick = function () { location.href = 'https://play.google.com/store/apps/details?id=com.google.android.webview'; };
+    throw 0;
+  }
   var app = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.TagQuest;
   if (app) app.info().then(function (i) { if (i && i.site) SITE = i.site; }).catch(function () {});
   function retry() { location.replace(SITE); }
