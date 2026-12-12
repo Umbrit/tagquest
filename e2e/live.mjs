@@ -12,7 +12,9 @@ import { chromium, ROOT, OUT, CENTRE, offset, phone, onboard, sleep, waitFor, as
 const PORT = 4174;
 // For a dry run without internet: LIVE_QUERY='?relays=ws://localhost:7780&tiles=http://localhost:4174/test-tiles/tiles.json'
 const QUERY = process.env.LIVE_QUERY || '';
-const srv = await startServer({ root: join(ROOT, 'dist'), port: PORT, centre: CENTRE });
+// LIVE_URL=https://umbrit.github.io/tagquest tests the deployed site instead of the local build.
+const srv = process.env.LIVE_URL ? { url: process.env.LIVE_URL.replace(/\/$/, ''), close() {} } : await startServer({ root: join(ROOT, 'dist'), port: PORT, centre: CENTRE });
+console.log(`Testing ${srv.url}`);
 const browser = await chromium.launch();
 const errors = [];
 const notes = [];

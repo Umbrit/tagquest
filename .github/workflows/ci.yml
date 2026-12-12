@@ -54,6 +54,8 @@ jobs:
           npx -y playwright@1.63.0 install --with-deps chromium
       - name: Two phones play over the public relays on the real map
         run: NODE_PATH="$(npm root -g)" PRINT_SHOTS=1 node e2e/live.mjs
+      - name: The same on the deployed site (GitHub Pages)
+        run: NODE_PATH="$(npm root -g)" LIVE_URL=https://umbrit.github.io/tagquest node e2e/live.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
