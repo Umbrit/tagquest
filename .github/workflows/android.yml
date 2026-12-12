@@ -111,7 +111,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api-level: [34]
+        # 34: Android 14 (platform fused location). 30: Android 11 (GPS and network providers).
+        api-level: [34, 30]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -138,7 +139,8 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api-level }}
-          target: google_apis
+          # No Google Play services: the app doesn't need them (and their crashes on a fresh emulator kill apps that use their fonts).
+          target: default
           arch: x86_64
           profile: pixel_6
           disable-animations: true
