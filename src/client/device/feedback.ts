@@ -1,5 +1,6 @@
 // Sounds, vibration, screen wake lock, torch and compass: the "phone referee" senses.
 import { KEEP_AWAKE_MP4, KEEP_AWAKE_WEBM } from './keepawake-media';
+import { nativeApp } from './native';
 
 let ctx: AudioContext | null = null;
 let soundOn = true;
@@ -48,7 +49,9 @@ const PATTERNS: Record<Cue, { v: number[]; play: () => void }> = {
 
 export function cue(c: Cue) {
   const p = PATTERNS[c];
-  if (vibrateOn && 'vibrate' in navigator) {
+  const app = nativeApp();
+  if (vibrateOn && app) void app.vibrate({ pattern: p.v }).catch(() => {});
+  else if (vibrateOn && 'vibrate' in navigator) {
     try {
       navigator.vibrate(p.v);
     } catch {}
@@ -170,6 +173,14 @@ if (typeof document !== 'undefined') {
 }
 
 export function keepAwake(on: boolean) {
+  const app = nativeApp();
+  if (app) {
+    // The Android app keeps the screen on itself (and plays on with it off).
+    wantAwake = false;
+    nativeAwake = on;
+    void app.keepAwake({ on }).catch(() => {});
+    return;
+  }
   wantAwake = on;
   if (on) void acquire();
   else {
@@ -185,8 +196,10 @@ export function keepAwake(on: boolean) {
 
 /** Whether the screen is being kept on right now (for status hints). */
 export function isKeptAwake(): boolean {
-  return !!wakeLock || videoOn;
+  return !!wakeLock || videoOn || nativeAwake;
 }
+
+let nativeAwake = false;
 
 export function wakeLockSupported() {
   return typeof navigator !== 'undefined' && 'wakeLock' in navigator;

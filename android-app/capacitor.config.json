@@ -1,0 +1,20 @@
+{
+  "appId": "com.umbrit.tagquest",
+  "appName": "Tag Quest",
+  "webDir": "www",
+  "server": {
+    "url": "https://umbrit.github.io/tagquest/",
+    "errorPath": "offline.html"
+  },
+  "android": {
+    "appendUserAgent": "TagQuestApp",
+    "backgroundColor": "#071233",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK",
+      "initialViewportFitValueHint": "cover"
+    }
+  }
+}

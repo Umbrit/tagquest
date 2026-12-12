@@ -6,6 +6,7 @@ import type { SessionBase } from '../../net/session';
 import { app, useApp } from '../state';
 import { locator } from '../device/locator';
 import { cue, keepAwake, type Cue } from '../device/feedback';
+import { holdGameOpen } from '../device/native';
 import { playClip } from '../device/voice';
 import { haversine } from '../../engine/geo';
 import { formatCode } from '../../engine/words';
@@ -43,11 +44,18 @@ export function Game({ s }: { s: SessionBase }) {
   const trailRound = useRef<string>('');
   const [roleSeen, setRoleSeen] = useState<string>(() => sessionStorage.getItem('tq.roleSeen') ?? '');
 
-  // Sensors: GPS on, screen kept awake.
+  // Sensors: GPS on, screen kept awake. In the Android app, the game also keeps going with the screen off.
   useEffect(() => {
     locator.start();
     keepAwake(app.prefs.keepAwake);
-    return () => keepAwake(false);
+    const release = holdGameOpen(
+      () => s.view,
+      (fn) => s.subscribe(fn),
+    );
+    return () => {
+      keepAwake(false);
+      release();
+    };
   }, []);
 
   // Share location with the referee, only while a round is running.

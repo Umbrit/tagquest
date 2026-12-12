@@ -1,0 +1,326 @@
+package com.umbrit.tagquest;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.location.Location;
+import android.net.Uri;
+import android.os.Build;
+import android.os.PowerManager;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
+import android.provider.Settings;
+import android.view.WindowManager;
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+import org.json.JSONException;
+
+/**
+ * What the Tag Quest website can ask of the Android app (window.Capacitor.Plugins.TagQuest):
+ * GPS that keeps going with the screen off, a "game in progress" service, keeping the screen on, vibration,
+ * and the app's own version, so the site can tell an out-of-date app to update.
+ * Events: "location" (a GPS fix).
+ */
+@CapacitorPlugin(
+    name = "TagQuest",
+    permissions = {
+        @Permission(alias = "location", strings = { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }),
+        @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS })
+    }
+)
+public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
+
+    /** The website wants positions (it asked with startLocation and hasn't called stopLocation). */
+    private boolean wantLocation = false;
+
+    @Override
+    public void load() {
+        LocationTracker.get(getContext()).addListener(this);
+        GameService.createChannel(getContext());
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        LocationTracker.get(getContext()).removeListener(this);
+        // The page is gone, so nothing would referee or report: end the game service with it.
+        if (getActivity() != null && getActivity().isFinishing()) stopService();
+    }
+
+    @Override
+    protected void handleOnStop() {
+        // In the background without a game, GPS is just using battery.
+        if (!GameService.isRunning()) LocationTracker.get(getContext()).stop();
+    }
+
+    @Override
+    protected void handleOnStart() {
+        if (wantLocation) LocationTracker.get(getContext()).start();
+    }
+
+    // ---------- about the app ----------
+
+    @PluginMethod
+    public void info(PluginCall call) {
+        Context c = getContext();
+        JSObject r = new JSObject();
+        try {
+            PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+            r.put("versionName", pi.versionName);
+            r.put("versionCode", Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode);
+        } catch (Exception e) {
+            r.put("versionName", "?");
+            r.put("versionCode", 0);
+        }
+        r.put("sdk", Build.VERSION.SDK_INT);
+        r.put("manufacturer", Build.MANUFACTURER);
+        r.put("model", Build.MODEL);
+        r.put("gameRunning", GameService.isRunning());
+        r.put("locationEnabled", LocationTracker.get(c).isLocationEnabled());
+        r.put("location", Permissions.hasLocation(c));
+        r.put("preciseLocation", Permissions.hasPreciseLocation(c));
+        r.put("notifications", Permissions.notificationsAllowed(c));
+        PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+        r.put("batteryUnrestricted", pm != null && pm.isIgnoringBatteryOptimizations(c.getPackageName()));
+        r.put("visible", TagQuestWebView.isReallyVisible());
+        call.resolve(r);
+    }
+
+    // ---------- location ----------
+
+    @PluginMethod
+    public void requestLocation(PluginCall call) {
+        if (Permissions.hasLocation(getContext())) {
+            call.resolve(permissionResult());
+            return;
+        }
+        requestPermissionForAlias("location", call, "locationAnswered");
+    }
+
+    @PermissionCallback
+    private void locationAnswered(PluginCall call) {
+        call.resolve(permissionResult());
+    }
+
+    private JSObject permissionResult() {
+        JSObject r = new JSObject();
+        boolean granted = Permissions.hasLocation(getContext());
+        r.put("granted", granted);
+        r.put("precise", Permissions.hasPreciseLocation(getContext()));
+        // Android stops showing the prompt after two refusals; the site then points to the app's settings.
+        r.put("state", granted ? "granted" : getPermissionState("location") == PermissionState.DENIED ? "denied" : "prompt");
+        r.put("locationEnabled", LocationTracker.get(getContext()).isLocationEnabled());
+        return r;
+    }
+
+    @PluginMethod
+    public void startLocation(PluginCall call) {
+        if (!Permissions.hasLocation(getContext())) {
+            call.reject("Location permission is not granted", "denied");
+            return;
+        }
+        wantLocation = true;
+        LocationTracker t = LocationTracker.get(getContext());
+        boolean ok = t.start();
+        JSObject r = new JSObject();
+        r.put("started", ok);
+        r.put("locationEnabled", t.isLocationEnabled());
+        Location last = t.last();
+        if (last != null) r.put("last", fixJson(last));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void stopLocation(PluginCall call) {
+        wantLocation = false;
+        if (!GameService.isRunning()) LocationTracker.get(getContext()).stop();
+        call.resolve();
+    }
+
+    @Override
+    public void onFix(Location l) {
+        notifyListeners("location", fixJson(l));
+    }
+
+    private static JSObject fixJson(Location l) {
+        JSObject o = new JSObject();
+        o.put("lat", l.getLatitude());
+        o.put("lng", l.getLongitude());
+        o.put("acc", l.hasAccuracy() ? l.getAccuracy() : 50);
+        if (l.hasSpeed()) o.put("spd", l.getSpeed());
+        if (l.hasBearing()) o.put("hdg", l.getBearing());
+        if (l.hasAltitude()) o.put("alt", l.getAltitude());
+        o.put("fixTime", l.getTime());
+        o.put("t", System.currentTimeMillis());
+        o.put("provider", l.getProvider());
+        return o;
+    }
+
+    // ---------- the game service ----------
+
+    @PluginMethod
+    public void startGame(PluginCall call) {
+        Context c = getContext();
+        if (!Permissions.hasLocation(c)) {
+            call.reject("Location permission is not granted", "denied");
+            return;
+        }
+        Intent i = new Intent(c, GameService.class);
+        i.putExtra(GameService.EXTRA_TITLE, call.getString("title", ""));
+        i.putExtra(GameService.EXTRA_TEXT, call.getString("text", ""));
+        try {
+            ContextCompat.startForegroundService(c, i);
+        } catch (RuntimeException e) {
+            // Android refuses to start it from the background; the site tries again when it's back on screen.
+            JSObject r = new JSObject();
+            r.put("started", false);
+            r.put("reason", e.getClass().getSimpleName());
+            call.resolve(r);
+            return;
+        }
+        wantLocation = true;
+        LocationTracker.get(c).start();
+        getBridge().executeOnMainThread(() -> TagQuestWebView.setKeepAlive(true));
+        JSObject r = new JSObject();
+        r.put("started", true);
+        call.resolve(r);
+    }
+
+    @SuppressLint("MissingPermission")
+    @PluginMethod
+    public void updateGame(PluginCall call) {
+        if (GameService.isRunning() && Permissions.notificationsAllowed(getContext())) {
+            NotificationManagerCompat.from(getContext()).notify(
+                GameService.NOTIFICATION_ID,
+                GameService.build(getContext(), call.getString("title", ""), call.getString("text", ""))
+            );
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void stopGame(PluginCall call) {
+        stopService();
+        call.resolve();
+    }
+
+    private void stopService() {
+        Context c = getContext();
+        c.stopService(new Intent(c, GameService.class));
+        if (getBridge() != null) getBridge().executeOnMainThread(() -> TagQuestWebView.setKeepAlive(false));
+        else TagQuestWebView.setKeepAlive(false);
+        if (getActivity() == null || !TagQuestWebView.isReallyVisible()) LocationTracker.get(c).stop();
+    }
+
+    @PluginMethod
+    public void requestNotifications(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 33 || getPermissionState("notifications") == PermissionState.GRANTED) {
+            JSObject r = new JSObject();
+            r.put("granted", Permissions.notificationsAllowed(getContext()));
+            call.resolve(r);
+            return;
+        }
+        requestPermissionForAlias("notifications", call, "notificationsAnswered");
+    }
+
+    @PermissionCallback
+    private void notificationsAnswered(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("granted", Permissions.notificationsAllowed(getContext()));
+        call.resolve(r);
+    }
+
+    // ---------- screen and vibration ----------
+
+    @PluginMethod
+    public void keepAwake(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", true));
+        getBridge().executeOnMainThread(() -> {
+            if (getActivity() == null) return;
+            if (on) getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        });
+        call.resolve();
+    }
+
+    @SuppressWarnings("deprecation")
+    @PluginMethod
+    public void vibrate(PluginCall call) {
+        JSArray arr = call.getArray("pattern");
+        long[] timings;
+        try {
+            if (arr == null || arr.length() == 0) timings = new long[] { 0, 200 };
+            else {
+                // The web's pattern is on, off, on…; Android's starts with a pause.
+                timings = new long[arr.length() + 1];
+                timings[0] = 0;
+                for (int i = 0; i < arr.length(); i++) timings[i + 1] = Math.max(0, Math.min(5000, arr.getLong(i)));
+            }
+        } catch (JSONException e) {
+            timings = new long[] { 0, 200 };
+        }
+        Vibrator v;
+        if (Build.VERSION.SDK_INT >= 31) {
+            VibratorManager vm = (VibratorManager) getContext().getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+            v = vm != null ? vm.getDefaultVibrator() : null;
+        } else v = (Vibrator) getContext().getSystemService(Context.VIBRATOR_SERVICE);
+        if (v == null || !v.hasVibrator()) {
+            call.resolve();
+            return;
+        }
+        try {
+            v.vibrate(VibrationEffect.createWaveform(timings, -1));
+        } catch (RuntimeException ignored) {}
+        call.resolve();
+    }
+
+    // ---------- settings shortcuts ----------
+
+    @SuppressLint("BatteryLife")
+    @PluginMethod
+    public void openSettings(PluginCall call) {
+        String what = call.getString("what", "app");
+        Context c = getContext();
+        String pkg = c.getPackageName();
+        Intent i;
+        switch (what == null ? "app" : what) {
+            case "battery":
+                PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+                if (pm != null && !pm.isIgnoringBatteryOptimizations(pkg)) {
+                    i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + pkg));
+                } else i = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                break;
+            case "location":
+                i = new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS);
+                break;
+            case "notifications":
+                if (Build.VERSION.SDK_INT >= 26) {
+                    i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg);
+                } else i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg));
+                break;
+            default:
+                i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg));
+        }
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            c.startActivity(i);
+        } catch (ActivityNotFoundException e) {
+            try {
+                c.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (ActivityNotFoundException ignored) {}
+        }
+        call.resolve();
+    }
+}

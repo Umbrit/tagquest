@@ -6,6 +6,7 @@ import { locator } from '../device/locator';
 import { unlockAudio } from '../device/feedback';
 import { BannerLogo, Btn, CrestLogo, Icon, Toggle } from '../ui/kit';
 import { ProfileEditor, profileValid } from '../ui/ProfileEditor';
+import { inAndroidApp } from '../device/native';
 
 export function Onboarding() {
   const [step, setStep] = useState(app.profile ? 2 : 0);
@@ -102,7 +103,11 @@ export function Onboarding() {
           </div>
           <h2>Your location, only in rounds</h2>
           <p class="muted">Tag Quest uses your location to run the game: the zone, pings and tags. It's shared only while a round is running, only with the players the rules allow, and never stored on a server.</p>
-          <p class="muted small">Keep Tag Quest open with the screen on during a round. Phones pause web apps when the screen locks.</p>
+          <p class="muted small">
+            {inAndroidApp()
+              ? 'In the app, a round keeps going with the screen off. Android shows a "game on" notification while you play.'
+              : 'Keep Tag Quest open with the screen on during a round. Phones pause web apps when the screen locks.'}
+          </p>
           <Btn
             big
             block
@@ -112,7 +117,12 @@ export function Onboarding() {
               setAsking(true);
               const ok = await locator.request();
               setAsking(false);
-              if (!ok) app.toast(locator.permission === 'denied' ? 'Location is blocked. You can allow it later in your browser settings.' : 'No GPS fix yet. Try outside.', 'info', 5000);
+              if (!ok)
+                app.toast(
+                  locator.permission === 'denied' ? `Location is blocked. You can allow it later in your ${inAndroidApp() ? 'app' : 'browser'} settings.` : 'No GPS fix yet. Try outside.',
+                  'info',
+                  5000,
+                );
               finish();
             }}
           >

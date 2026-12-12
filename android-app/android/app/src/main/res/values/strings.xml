@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Tag Quest</string>
+    <string name="title_activity_main">Tag Quest</string>
+    <string name="package_name">com.umbrit.tagquest</string>
+    <string name="custom_url_scheme">tagquest</string>
+    <string name="channel_game">Game in progress</string>
+    <string name="channel_game_description">Shown while you are in a game, so it keeps going with the screen off.</string>
+    <string name="game_running_title">Tag Quest game on</string>
+    <string name="game_running_text">Your location is shared with your game while you play. Tap to open.</string>
+</resources>

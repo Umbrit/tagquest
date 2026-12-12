@@ -10,6 +10,8 @@ import { Avatar, BannerLogo, Btn, HoldButton, Icon, Segmented, Sheet, Toggle, fm
 import { ProfileEditor, profileValid } from '../ui/ProfileEditor';
 import { TrailSketch } from '../ui/TrailSketch';
 import { HowToSheet } from './HowTo';
+import { AndroidAppLink, AndroidAppSettings, AppUpdateBanner, GetAndroidApp } from '../ui/AndroidApp';
+import { inAndroidApp } from '../device/native';
 
 type Tab = 'play' | 'ranks' | 'you';
 
@@ -86,6 +88,7 @@ function PlayTab() {
         <Avatar emoji={p.emoji} color={p.color} size={42} />
       </header>
       <p class="tagline">Real-world tag, refereed by your phone.</p>
+      <AppUpdateBanner />
 
       {savedHost && (
         <div class="resume">
@@ -144,6 +147,8 @@ function PlayTab() {
           </Btn>
         </form>
       </div>
+
+      <GetAndroidApp />
 
       <div class="home-grid">
         <button class="tile" onClick={() => setSheet('howto')}>
@@ -483,7 +488,10 @@ function YouTab() {
         />
         <Toggle label="Sounds" checked={pr.sound} onChange={(v) => app.setPrefs({ sound: v })} />
         <Toggle label="Vibration" sub="Where your phone supports it" checked={pr.vibrate} onChange={(v) => app.setPrefs({ vibrate: v })} />
-        <Toggle label="Keep the screen on in games" sub="Needed: phones pause web apps when the screen locks" checked={pr.keepAwake} onChange={(v) => app.setPrefs({ keepAwake: v })} />
+        <Toggle
+          label="Keep the screen on in games"
+          sub={inAndroidApp() ? 'Optional in the app: games keep going with the screen off' : 'Needed: phones pause web apps when the screen locks'}
+          checked={pr.keepAwake} onChange={(v) => app.setPrefs({ keepAwake: v })} />
         <Toggle label="Share my season points" sub="Friends see your points on their crew board" checked={pr.ranksOn} onChange={(v) => app.setPrefs({ ranksOn: v })} />
         <details class="advanced">
           <summary>Advanced</summary>
@@ -530,11 +538,14 @@ function YouTab() {
         </details>
       </div>
 
+      <AndroidAppSettings />
+
       <div class="card about">
         <div class="card-kicker">About</div>
         <p class="small">
           Tag Quest {APP_VERSION}. Games run phone to phone through encrypted messages; there are no accounts and no location history. Your rounds and badges are stored only on this phone.
         </p>
+        <AndroidAppLink />
         <p class="small muted map-credit">
           Map data ©{' '}
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">
