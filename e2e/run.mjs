@@ -347,7 +347,7 @@ async function aiGuide() {
     assert((await get('/index.md')) === full, 'index.md is the same guide');
     assert((await get('/robots.txt')).includes('Sitemap: '), 'robots.txt links the sitemap');
     assert((await get('/sitemap.xml')).includes('llms-full.txt</loc>'), 'sitemap lists the guide');
-    for (const s of ['## Game modes', '### Undercover', '## Quest drops and power-ups', '## Frequently asked questions', 'Raccoon']) {
+    for (const s of ['## Game modes', '### Undercover', '## Quest drops and power-ups', '## The Android app', '## Frequently asked questions', 'Raccoon']) {
       assert(full.includes(s), `the guide covers ${s}`);
     }
 

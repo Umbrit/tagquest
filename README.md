@@ -61,7 +61,7 @@ More detail: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
 npm install
 npm run dev          # app on http://localhost:5173
 npm run dev:relay    # optional local relay on ws://localhost:7447 (open the app with ?relays=ws://localhost:7447)
-npm test             # 71 unit + multiplayer tests (engine rules, encrypted relay games, the AI guide)
+npm test             # 73 unit + multiplayer tests (engine rules, encrypted relay games, the AI guide)
 npm run build        # typecheck + production build in dist/
 npm run e2e          # browser tests: real Chromium phones play full games (screenshots in e2e/out/)
 npm run test:live    # checks the real public relays and map tiles (needs internet)
@@ -96,9 +96,9 @@ Many AI assistants and crawlers read pages without running JavaScript, and an ap
 | File | What it is |
 | --- | --- |
 | [`llms.txt`](https://umbrit.github.io/tagquest/llms.txt) | A short summary and key facts, with links to the rest ([llmstxt.org](https://llmstxt.org) format) |
-| [`llms-full.txt`](https://umbrit.github.io/tagquest/llms-full.txt) | The whole guide in one Markdown file: what it is, how to play, roles, modes, pings, the zone, tagging, power-ups, radio, safety, characters, points, ranks and badges, hosting options, privacy, limits and an FAQ |
+| [`llms-full.txt`](https://umbrit.github.io/tagquest/llms-full.txt) | The whole guide in one Markdown file: what it is, how to play, roles, modes, pings, the zone, tagging, power-ups, radio, safety, characters, points, ranks and badges, hosting options, privacy, limits, the Android app and an FAQ |
 | [`index.md`](https://umbrit.github.io/tagquest/index.md) | The same guide as the Markdown version of the home page |
-| `index.html` | The same guide as HTML inside `<noscript>`, plus a meta description, JSON-LD (`WebApplication` + `VideoGame`) and `<link>`s to the files above |
+| `index.html` | The same guide as HTML inside `<noscript>`, plus a meta description, JSON-LD (`WebApplication` + `VideoGame`, and `MobileApplication` for the Android app) and `<link>`s to the files above |
 | `robots.txt`, `sitemap.xml` | Crawlers welcome; the sitemap lists the page and the guide |
 
 People and machines get the same content: anyone with JavaScript off sees the guide, and nothing is shown only to bots. `SITE_URL` in `src/ai/guide.ts` is the site's address for all of it (and for the link-preview tags); change it there if the site moves. Crawlers only read `robots.txt` at the root of a domain, so it takes effect once Tag Quest has its own domain; until then the sitemap can be submitted in Google Search Console or Bing Webmaster Tools.
