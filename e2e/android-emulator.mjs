@@ -237,7 +237,9 @@ try {
     }
   } catch {}
   try {
-    console.log(execFileSync('adb', ['logcat', '-d', '-t', '300', '-s', 'Capacitor:*', 'Capacitor/Console:*', 'chromium:*', 'AndroidRuntime:*', 'ActivityManager:W'], { encoding: 'utf8' }));
+    console.log('--- crash log ---\n' + execFileSync('adb', ['logcat', '-d', '-b', 'crash'], { encoding: 'utf8', maxBuffer: 64 << 20 }));
+    const all = execFileSync('adb', ['logcat', '-d'], { encoding: 'utf8', maxBuffer: 256 << 20 }).split('\n');
+    console.log('--- app log ---\n' + all.filter((l) => /tagquest|AndroidRuntime|FATAL|Capacitor|chromium|ForegroundService/i.test(l)).slice(-250).join('\n'));
   } catch {}
 }
 
