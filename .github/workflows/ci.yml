@@ -23,8 +23,10 @@ jobs:
       - run: npm run build
       - name: Install Playwright Chromium
         run: |
+          # The runner's Microsoft apt source sometimes answers 403, which fails the whole apt update. Chromium doesn't need it.
+          sudo grep -ls packages.microsoft.com /etc/apt/sources.list.d/* | xargs -r sudo rm -f
           npm install -g playwright@1.63.0
-          npx -y playwright@1.63.0 install --with-deps chromium
+          for i in 1 2 3; do npx -y playwright@1.63.0 install --with-deps chromium && break; [ "$i" = 3 ] && exit 1; sleep 15; done
       - name: Browser tests (multi-phone games)
         run: NODE_PATH="$(npm root -g)" npm run e2e
       - uses: actions/upload-artifact@v4
@@ -50,8 +52,10 @@ jobs:
       - run: npm run build
       - name: Install Playwright Chromium
         run: |
+          # The runner's Microsoft apt source sometimes answers 403, which fails the whole apt update. Chromium doesn't need it.
+          sudo grep -ls packages.microsoft.com /etc/apt/sources.list.d/* | xargs -r sudo rm -f
           npm install -g playwright@1.63.0
-          npx -y playwright@1.63.0 install --with-deps chromium
+          for i in 1 2 3; do npx -y playwright@1.63.0 install --with-deps chromium && break; [ "$i" = 3 ] && exit 1; sleep 15; done
       - name: Two phones play over the public relays on the real map
         run: NODE_PATH="$(npm root -g)" PRINT_SHOTS=1 node e2e/live.mjs
       - name: The same on the deployed site (GitHub Pages)
