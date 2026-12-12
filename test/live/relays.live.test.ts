@@ -1,0 +1,108 @@
+// Live check against the real public relays the app uses (needs internet; not part of `npm test`).
+//   npm run test:live
+// 1) Each relay on its own: does it pass a Tag Quest ephemeral event between two connections?
+// 2) A full game (host + two phones) over the relays the app picks for a game code, no overrides.
+import { describe, expect, it } from 'vitest';
+import { PRIMARY_RELAYS, SECONDARY_RELAYS, RelayPool, pickRelays } from '../../src/net/nostr';
+import { HostSession } from '../../src/net/host';
+import { RelayClientSession } from '../../src/net/client';
+import { MemoryStore } from '../../src/net/session';
+import { roomTopic, randomId } from '../../src/net/crypto';
+import { offset } from '../../src/engine/geo';
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const C = { lat: 51.5073, lng: -0.1657 };
+const note = (msg: string) => console.log(process.env.GITHUB_ACTIONS ? `::notice title=live relays::${msg}` : msg);
+const warn = (msg: string) => console.log(process.env.GITHUB_ACTIONS ? `::warning title=live relays::${msg}` : msg);
+
+async function until(fn: () => boolean, ms: number) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (fn()) return true;
+    await sleep(100);
+  }
+  return false;
+}
+
+async function checkRelay(url: string): Promise<{ url: string; ok: boolean; ms?: number; why?: string }> {
+  const topic = 'tq1-live-' + randomId(8);
+  let got = 0;
+  let sentAt = 0;
+  let gotAt = 0;
+  const b = new RelayPool({ urls: [url], topic, onContent: () => ((got++, (gotAt = gotAt || Date.now()))) });
+  const a = new RelayPool({ urls: [url], topic, onContent: () => {} });
+  try {
+    const up = await until(() => a.connected() > 0 && b.connected() > 0, 12000);
+    if (!up) return { url, ok: false, why: 'could not connect: ' + (a.relays()[0].lastError ?? b.relays()[0].lastError ?? 'timeout') };
+    await sleep(800); // let the subscription settle
+    sentAt = Date.now();
+    a.publish(JSON.stringify({ v: 1, k: 'probe', n: 1 }));
+    const ok = await until(() => got > 0, 8000);
+    if (!ok) return { url, ok: false, why: 'event not delivered' + (a.relays()[0].lastError ? ` (${a.relays()[0].lastError})` : '') };
+    return { url, ok: true, ms: gotAt - sentAt };
+  } finally {
+    a.close();
+    b.close();
+  }
+}
+
+describe('live public relays', () => {
+  it('pass Tag Quest events on most relays', async () => {
+    const all = [...PRIMARY_RELAYS, ...SECONDARY_RELAYS];
+    const res = await Promise.all(all.map(checkRelay));
+    for (const r of res) (r.ok ? note : warn)(`${r.url}: ${r.ok ? `ok in ${r.ms} ms` : 'FAIL ' + r.why}`);
+    const okPrimary = res.filter((r) => r.ok && PRIMARY_RELAYS.includes(r.url)).length;
+    note(`${res.filter((r) => r.ok).length}/${res.length} relays work (${okPrimary}/${PRIMARY_RELAYS.length} primary)`);
+    expect(okPrimary).toBeGreaterThanOrEqual(2);
+  }, 60_000);
+
+  it('runs a whole game over the relays picked for a code', async () => {
+    const code = 'LV' + randomId(4).toUpperCase().replace(/[^A-Z2-9]/g, 'K').slice(0, 4).padEnd(4, 'Q');
+    const topic = await roomTopic(code);
+    note(`game ${code} uses ${pickRelays(topic).join(', ')}`);
+    const host = await HostSession.create({
+      code,
+      pid: 'live-host',
+      profile: { name: 'Host', emoji: '🦊', color: '#3D7BFF' },
+      online: true,
+      store: new MemoryStore(),
+      settings: { zone: { kind: 'circle', c: C, r: 400 }, roundMin: 1.5, pingMin: 0.2, headStartMin: 0.05, zoneBehaviour: 'fixed', tagRule: 'both' },
+    });
+    const t0 = Date.now();
+    expect(await until(() => host.status.state === 'online', 15000)).toBe(true);
+    const a = await RelayClientSession.join({ code, profile: { name: 'Ann', emoji: '🐸', color: '#16C47F' }, store: new MemoryStore() });
+    const b = await RelayClientSession.join({ code, profile: { name: 'Bo', emoji: '🐼', color: '#FF8A00' }, store: new MemoryStore() });
+    try {
+      const joined = await until(() => !!a.view && !!b.view && host.view!.players.length === 3, 40000);
+      note(`both phones joined in ${((Date.now() - t0) / 1000).toFixed(1)} s; host sees ${host.relayInfo().filter((r) => r.state === 'open').length} relays open`);
+      expect(joined).toBe(true);
+      expect((await a.send({ t: 'pref', pref: 'tagger' })).ok).toBe(true);
+      expect((await host.send({ t: 'assign', pid: 'live-host', team: 'runner' })).ok).toBe(true);
+      const fixFor = (n: number, e: number) => ({ ...offset(C, n, e), acc: 6, t: Date.now() });
+      const feed = setInterval(() => {
+        host.sendFix(fixFor(80, 0));
+        a.sendFix(fixFor(0, 0));
+        b.sendFix(fixFor(-60, 90));
+      }, 1000);
+      try {
+        expect((await host.send({ t: 'start' })).ok).toBe(true);
+        expect(await until(() => a.view?.phase === 'hunt' && b.view?.phase === 'hunt', 30000)).toBe(true);
+        expect(await until(() => (a.view?.pings.length ?? 0) >= 2, 40000)).toBe(true);
+        note(`tagger saw ${a.view!.pings.length} pings`);
+        const code2 = host.view!.you.tagCode!;
+        expect((await b.send({ t: 'tagged' })).ok).toBe(true);
+        expect((await a.send({ t: 'tagCode', code: code2 })).ok).toBe(true);
+        expect(await until(() => a.view?.phase === 'over' && b.view?.phase === 'over', 20000)).toBe(true);
+        expect(a.view!.result!.winner).toBe('tagger');
+        note(`full game over public relays finished in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+      } finally {
+        clearInterval(feed);
+      }
+    } finally {
+      await b.leave();
+      await a.leave();
+      host.close('test over');
+      await sleep(1500);
+    }
+  }, 150_000);
+});

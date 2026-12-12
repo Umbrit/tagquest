@@ -12,14 +12,13 @@
     "dev": "vite",
     "dev:relay": "node tools/nostr-relay.mjs",
     "build": "tsc --noEmit -p tsconfig.json && vite build",
-    "build:server": "esbuild src/server/index.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist-server/index.mjs --packages=external",
     "preview": "vite preview",
-    "server": "node dist-server/index.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "node e2e/run.mjs",
-    "icons": "node tools/make-icons.mjs"
+    "icons": "node tools/make-icons.mjs",
+    "test:live": "vitest run --config vitest.live.config.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",
