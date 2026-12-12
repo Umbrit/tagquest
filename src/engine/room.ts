@@ -240,7 +240,7 @@ export class GameRoom {
     }
     const count = this.players().filter((p) => p.status !== 'left').length;
     if (count >= this.maxPlayers) return { ok: false, error: 'full', msg: 'This game is full.' };
-    const p = blankPlayer(id, { name: cleanName(profile.name), emoji: profile.emoji || '🦊', color: profile.color || PLAYER_COLOURS[count % PLAYER_COLOURS.length] }, now);
+    const p = blankPlayer(id, { name: cleanName(profile.name), emoji: profile.emoji || 'fox', color: profile.color || PLAYER_COLOURS[count % PLAYER_COLOURS.length] }, now);
     p.seasonPts = opts.seasonPts;
     if (this.playing) {
       // Late joiners watch until the next round.

@@ -18,7 +18,7 @@
     "test:watch": "vitest",
     "e2e": "node e2e/run.mjs",
     "e2e:live": "node e2e/live.mjs",
-    "icons": "node tools/brand/logos.mjs && node tools/make-icons.mjs",
+    "icons": "node tools/brand/logos.mjs && node tools/brand/avatars.mjs && node tools/make-icons.mjs",
     "test:live": "vitest run --config vitest.live.config.ts",
     "deploy": "node tools/deploy.mjs"
   },

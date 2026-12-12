@@ -76,8 +76,8 @@ try {
   let code = '';
 
   await step('both phones onboard; Amy hosts a game over the public relays', async () => {
-    await onboard(A, { name: 'Amy', emojiIndex: 0 });
-    await onboard(B, { name: 'Ben', emojiIndex: 3 });
+    await onboard(A, { name: 'Amy', avatar: 0 });
+    await onboard(B, { name: 'Ben', avatar: 3 });
     await A.page.getByRole('button', { name: 'Host a game' }).click();
     await A.page.locator('.lobby-code b').waitFor();
     code = (await A.page.locator('.lobby-code b').innerText()).replace(/\s/g, '');

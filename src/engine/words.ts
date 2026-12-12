@@ -32,7 +32,52 @@ export function formatCode(code: string): string {
 }
 
 
-export const AVATARS = ['🦊', '🐺', '🦉', '🐸', '🐙', '🦄', '🐯', '🐼', '🐧', '🦖', '🐝', '🦈', '🐲', '🦝', '🐨', '🦩', '👻', '👽', '🤠', '🥷', '🧢', '⚡', '🔥', '🌟'];
+/**
+ * Player avatars: Tag Quest's own characters, drawn by tools/brand/avatars.mjs into src/client/brand/avatars/<id>.svg.
+ * The game passes the id around in the player's `emoji` field (it keeps at most 8 characters, so ids stay short).
+ */
+export const AVATARS = ['fox', 'ninja', 'ghost', 'raccoon', 'bunny', 'wolf', 'shark', 'owl', 'cat', 'spy', 'robot', 'alien', 'zombie', 'knight', 'pirate', 'astro'] as const;
+export type AvatarId = (typeof AVATARS)[number];
+
+export const AVATAR_NAMES: Record<AvatarId, string> = {
+  fox: 'Fox',
+  ninja: 'Ninja',
+  ghost: 'Ghost',
+  raccoon: 'Raccoon',
+  bunny: 'Bunny',
+  wolf: 'Wolf',
+  shark: 'Shark',
+  owl: 'Owl',
+  cat: 'Cat',
+  spy: 'Spy',
+  robot: 'Robot',
+  alien: 'Alien',
+  zombie: 'Zombie',
+  knight: 'Knight',
+  pirate: 'Pirate',
+  astro: 'Astronaut',
+};
+
+/** The emoji avatars of earlier versions, matched to the closest character. */
+const FROM_EMOJI: Record<string, AvatarId> = {
+  '🦊': 'fox', '🐺': 'wolf', '🦉': 'owl', '🐸': 'alien', '🐙': 'shark', '🦄': 'knight', '🐯': 'cat', '🐼': 'raccoon',
+  '🐧': 'owl', '🦖': 'zombie', '🐝': 'bunny', '🦈': 'shark', '🐲': 'knight', '🦝': 'raccoon', '🐨': 'raccoon', '🦩': 'bunny',
+  '👻': 'ghost', '👽': 'alien', '🤠': 'pirate', '🥷': 'ninja', '🧢': 'spy', '⚡': 'robot', '🔥': 'fox', '🌟': 'astro', '🤖': 'robot',
+};
+
+export function isAvatarId(v: unknown): v is AvatarId {
+  return typeof v === 'string' && (AVATARS as readonly string[]).includes(v);
+}
+
+/** Any stored or received avatar value as a character id: old emoji map to their match, anything else to a steady pick. */
+export function avatarId(v: string): AvatarId {
+  if (isAvatarId(v)) return v;
+  const known = FROM_EMOJI[v];
+  if (known) return known;
+  let h = 0;
+  for (let i = 0; i < v.length; i++) h = (h * 31 + v.charCodeAt(i)) >>> 0;
+  return AVATARS[h % AVATARS.length];
+}
 
 export const PLAYER_COLOURS = ['#3D7BFF', '#00B8D9', '#7C5CFF', '#16C47F', '#FF8A00', '#FF4D8D', '#F5C400', '#00A3A3', '#B45CFF', '#FF6B3D', '#5B8CFF', '#2EC4B6'];
 

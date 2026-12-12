@@ -83,6 +83,12 @@ Two logos, both in `src/client/brand/` (made by `tools/brand/logos.mjs`; run `np
 
 The logos are drawn for dark backgrounds (navy `#071233` or the app's blues). Their lettering is stored as shapes, so they need no fonts.
 
+## Characters
+
+<img src="docs/characters.jpg" alt="The 16 Tag Quest characters">
+
+Players pick one of 16 characters drawn for Tag Quest in the logo style: sneaky runners (Fox, Raccoon, Cat, Bunny), hunters (Wolf, Shark, Owl), Undercover types (Ninja, Spy), the Ghost from the quest drops, the Zombie for Infection, and a few from further away (Robot, Alien, Knight, Pirate, Astronaut). Each one sits on the player's colour in a ringed badge. The drawings are in `src/client/brand/avatars/` (made by `tools/brand/avatars.mjs`, also run by `npm run icons`); the list of ids is `AVATARS` in `src/engine/words.ts`. Profiles from older versions that picked an emoji get the closest character.
+
 ## Credits
 
 Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL), tiles by [OpenFreeMap](https://openfreemap.org) using the [OpenMapTiles](https://openmaptiles.org) schema. Rendering by [MapLibre GL JS](https://maplibre.org). Fonts: Unbounded and Inter (SIL Open Font License). Logo lettering drawn from Russo One, Saira Condensed, Black Ops One and Bebas Neue (SIL Open Font License). Tag Quest's name, logos, style and code are original.

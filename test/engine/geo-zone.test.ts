@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { haversine, offset, plusCode, pointInPolygon, polygonSelfIntersects, polygonCentroid, distToPolygonEdge, bearing, formatDistance, inUK } from '../../src/engine/geo';
 import { buildZoneSchedule, isInside, signedDistance, zoneAt, scaleShape, zoneRadius } from '../../src/engine/zone';
 import { defaultSettings, mergeSettings, validZone } from '../../src/engine/settings';
-import { cleanText, cleanName, isProfane, makeCode, isValidCode, normaliseCode, formatCode } from '../../src/engine/words';
+import { cleanText, cleanName, isProfane, makeCode, isValidCode, normaliseCode, formatCode, AVATARS, AVATAR_NAMES, avatarId } from '../../src/engine/words';
+import { readdirSync } from 'node:fs';
 import { Rng } from '../../src/engine/rng';
 
 const HYDE = { lat: 51.5073, lng: -0.1657 };
@@ -143,5 +144,23 @@ describe('words', () => {
     expect(cleanText('Scunthorpe hassle classic')).toBe('Scunthorpe hassle classic');
     expect(cleanName('  Amrit  ')).toBe('Amrit');
     expect(cleanName('b1tch')).toBe('Player');
+  });
+  it('has a drawing and a name for every avatar, and ids short enough to survive the game', () => {
+    const drawn = readdirSync(new URL('../../src/client/brand/avatars/', import.meta.url)).map((f) => f.replace(/\.svg$/, ''));
+    expect([...drawn].sort()).toEqual([...AVATARS].sort());
+    for (const id of AVATARS) {
+      expect(id.length).toBeLessThanOrEqual(8);
+      expect(AVATAR_NAMES[id]).toBeTruthy();
+    }
+  });
+  it('turns old emoji avatars into characters', () => {
+    expect(avatarId('fox')).toBe('fox');
+    expect(avatarId('🦊')).toBe('fox');
+    expect(avatarId('🥷')).toBe('ninja');
+    expect(avatarId('👻')).toBe('ghost');
+    // Anything else gets a steady pick.
+    expect(AVATARS).toContain(avatarId('🍕'));
+    expect(avatarId('🍕')).toBe(avatarId('🍕'));
+    expect(AVATARS).toContain(avatarId(''));
   });
 });

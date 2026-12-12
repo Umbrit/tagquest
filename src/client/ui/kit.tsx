@@ -4,6 +4,8 @@ import iconUrl from '../brand/icon.svg';
 import bannerUrl from '../brand/banner.svg';
 import bannerCompactUrl from '../brand/banner-compact.svg';
 import { LOGO_SIZE } from '../brand/sizes';
+import { AVATAR_URL } from '../brand/avatars';
+import { avatarId } from '../../engine/words';
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
@@ -187,10 +189,15 @@ export function Toggle({ label, sub, checked, onChange, disabled }: { label: str
   );
 }
 
-export function Avatar({ emoji, color, size = 40, ring }: { emoji: string; color: string; size?: number; ring?: string }) {
+/**
+ * A player's character on their colour, in a ringed badge. `emoji` is the avatar id (older versions sent an emoji:
+ * those show the matching character). With no value it shows a question mark.
+ */
+export function Avatar({ emoji, color, size = 40, ring }: { emoji?: string; color: string; size?: number; ring?: string }) {
+  const style = { '--s': `${size}px`, width: size, height: size, backgroundColor: color, boxShadow: ring ? `0 0 0 3px ${ring}` : undefined } as JSX.CSSProperties;
   return (
-    <span class="avatar" style={{ width: size, height: size, background: color, fontSize: size * 0.55, boxShadow: ring ? `0 0 0 3px ${ring}` : undefined }}>
-      {emoji}
+    <span class="avatar" style={style}>
+      {emoji ? <img src={AVATAR_URL[avatarId(emoji)]} alt="" draggable={false} /> : <span class="avatar-unknown">?</span>}
     </span>
   );
 }

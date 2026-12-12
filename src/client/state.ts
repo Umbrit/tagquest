@@ -4,7 +4,7 @@ import type { LatLng, PlayerView, Settings, Team } from '../engine/types';
 import { HostSession, loadSavedHost, type SavedHost } from '../net/host';
 import { RelayClientSession, JOIN_SAVE_KEY, type SavedJoin } from '../net/client';
 import type { SessionBase } from '../net/session';
-import { makeCode, AVATARS, PLAYER_COLOURS } from '../engine/words';
+import { makeCode, AVATARS, PLAYER_COLOURS, avatarId } from '../engine/words';
 import { signedDistance } from '../engine/zone';
 import { randomId } from '../net/crypto';
 import { relayOverride } from './config';
@@ -14,6 +14,7 @@ import { defaultSettings } from '../engine/settings';
 
 export interface Profile {
   name: string;
+  /** Avatar character id (see AVATARS). The field kept its old name: avatars used to be emoji. */
   emoji: string;
   color: string;
 }
@@ -91,8 +92,17 @@ export function seasonEnds(t = Date.now()): number {
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
 }
 
+/** Profiles saved by older versions hold an emoji: swap it for the matching character. */
+function loadProfile(): Profile | null {
+  const p = LS.get<Profile | null>('tq.profile', null);
+  if (!p) return null;
+  const emoji = avatarId(p.emoji ?? '');
+  if (emoji !== p.emoji) LS.set('tq.profile', { ...p, emoji });
+  return { ...p, emoji };
+}
+
 class AppStore {
-  profile: Profile | null = LS.get<Profile | null>('tq.profile', null);
+  profile: Profile | null = loadProfile();
   prefs: Prefs = { ...defaultPrefs(), ...LS.get<Partial<Prefs>>('tq.prefs', {}) };
   // Practice rounds (a removed feature) are dropped from older histories.
   history: RoundRecord[] = LS.get<(RoundRecord & { practice?: boolean })[]>('tq.history', []).filter((r) => !r.practice);

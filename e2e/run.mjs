@@ -55,8 +55,8 @@ async function classicGame() {
   let code = '';
 
   await step('three phones finish onboarding; Amy hosts a game', async () => {
-    await onboard(A, { name: 'Amy', emojiIndex: 0 });
-    await onboard(B, { name: 'Ben', emojiIndex: 3 });
+    await onboard(A, { name: 'Amy', avatar: 0 });
+    await onboard(B, { name: 'Ben', avatar: 3 });
     assert((await A.page.getByRole('button', { name: /practi/i }).count()) === 0, 'no practice mode on the home screen');
     await A.page.getByRole('button', { name: 'Host a game' }).click();
     await A.page.locator('.lobby-code b').waitFor();
@@ -69,9 +69,15 @@ async function classicGame() {
     await B.page.getByRole('button', { name: 'Join' }).click();
     await B.page.locator('.lobby-code b').waitFor({ timeout: 30000 });
     C = await phone(browser, { name: 'Cat', pos: offset(CENTRE, -50, -150), base: srv.url, query: `${q}#/join/${code}`, errors, scale: SCALE });
-    await onboard(C, { name: 'Cat', emojiIndex: 5 }).catch(() => {});
+    await onboard(C, { name: 'Cat', avatar: 5 }).catch(() => {});
     await C.page.locator('.lobby-code b').waitFor({ timeout: 30000 });
     for (const p of [A, B, C]) await waitFor(async () => (await p.view())?.players.length === 3, { msg: `${p.name} sees 3 players` });
+    const picked = Object.fromEntries((await A.view()).players.map((p) => [p.name, p.emoji]));
+    assert(picked.Amy === 'fox' && picked.Ben === 'raccoon' && picked.Cat === 'wolf', 'players carry the characters they picked: ' + JSON.stringify(picked));
+    await waitFor(
+      () => A.page.evaluate(() => [...document.querySelectorAll('.avatar img')].filter((i) => i.complete && i.naturalWidth > 0).length >= 3),
+      { msg: 'character drawings show in the lobby' },
+    );
   });
 
   await step('Ben asks to be a tagger; the host opens rules, mode and zone editor', async () => {
@@ -257,7 +263,7 @@ async function undercover() {
   await step('undercover: 4 phones, a secret agent, a huddle vote', async () => {
     const names = ['Dev', 'Eve', 'Fin', 'Gus'];
     for (let i = 0; i < 4; i++) ps.push(await phone(browser, { name: names[i], pos: offset(CENTRE, i * 5, i * 5), base: srv.url, query: q, errors, scale: SCALE }));
-    for (let i = 0; i < 4; i++) await onboard(ps[i], { name: names[i], emojiIndex: 8 + i });
+    for (let i = 0; i < 4; i++) await onboard(ps[i], { name: names[i], avatar: 8 + i });
     await ps[0].page.getByRole('button', { name: 'Host a game' }).click();
     await ps[0].page.locator('.lobby-code b').waitFor();
     const code = await codeOf(ps[0]);

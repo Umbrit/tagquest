@@ -408,7 +408,9 @@ function YouTab() {
         <Avatar emoji={p.emoji} color={p.color} size={64} />
         <div class="grow">
           <h2>{p.name}</h2>
-          <small class="muted">{totals.rounds} rounds · {totals.wins} wins</small>
+          <small class="muted">
+            {totals.rounds} {totals.rounds === 1 ? 'round' : 'rounds'} · {totals.wins} {totals.wins === 1 ? 'win' : 'wins'}
+          </small>
         </div>
         <Btn kind="ghost" icon="edit" onClick={() => setEdit(true)}>
           Edit
@@ -599,9 +601,16 @@ function YouTab() {
               </div>
             </div>
             {detail.playedWith.length > 0 && (
-              <p class="muted small">
-                With {detail.playedWith.map((f) => `${f.emoji} ${f.name}`).join(', ')}
-              </p>
+              <div class="played-with">
+                <small class="muted">Played with</small>
+                <ul>
+                  {detail.playedWith.map((f) => (
+                    <li>
+                      <Avatar emoji={f.emoji} color={f.color} size={26} /> {f.name}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
           </div>
         </Sheet>

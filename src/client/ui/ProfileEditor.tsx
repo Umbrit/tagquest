@@ -1,14 +1,16 @@
-// Name, avatar and colour.
-import { AVATARS, PLAYER_COLOURS, isProfane } from '../../engine/words';
+// Name, character and colour.
+import { AVATARS, AVATAR_NAMES, PLAYER_COLOURS, avatarId, isProfane } from '../../engine/words';
 import type { Profile } from '../state';
 import { Avatar } from './kit';
 
 export function ProfileEditor({ value, onChange }: { value: Profile; onChange: (p: Profile) => void }) {
   const bad = value.name.trim() && isProfane(value.name);
+  const current = avatarId(value.emoji);
   return (
     <div class="profile-editor">
-      <div class="pe-preview">
-        <Avatar emoji={value.emoji} color={value.color} size={72} />
+      <div class="pe-preview" style={{ '--c': value.color }}>
+        <Avatar emoji={current} color={value.color} size={104} />
+        <span class="pe-name">{AVATAR_NAMES[current]}</span>
       </div>
       <label class="field">
         <span class="field-label">Your name</span>
@@ -21,11 +23,21 @@ export function ProfileEditor({ value, onChange }: { value: Profile; onChange: (
         />
       </label>
       {bad && <div class="form-error">Pick a friendlier name.</div>}
-      <div class="field-label">Avatar</div>
-      <div class="emoji-grid">
-        {AVATARS.map((e) => (
-          <button class={`emoji ${value.emoji === e ? 'on' : ''}`} aria-label={`Avatar ${e}`} onClick={() => onChange({ ...value, emoji: e })}>
-            {e}
+      <div class="field-label" id="pe-char">
+        Character
+      </div>
+      <div class="avatar-grid" role="radiogroup" aria-labelledby="pe-char">
+        {AVATARS.map((id) => (
+          <button
+            type="button"
+            class={`avatar-option ${current === id ? 'on' : ''}`}
+            role="radio"
+            aria-checked={current === id}
+            aria-label={AVATAR_NAMES[id]}
+            title={AVATAR_NAMES[id]}
+            onClick={() => onChange({ ...value, emoji: id })}
+          >
+            <Avatar emoji={id} color={value.color} size={48} />
           </button>
         ))}
       </div>

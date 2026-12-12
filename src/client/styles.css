@@ -520,13 +520,44 @@ input::placeholder {
   text-transform: uppercase;
   color: var(--muted);
 }
+/* A player's character (a transparent drawing) on their colour, with a gloss, a shaded base and a navy ring. */
 .avatar {
-  display: inline-grid;
-  place-items: center;
+  --s: 40px;
+  position: relative;
+  display: inline-block;
   flex: none;
+  vertical-align: middle;
   border-radius: 50%;
-  line-height: 1;
-  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+  background-image:
+    radial-gradient(circle at 34% 26%, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0) 58%),
+    radial-gradient(circle at 50% 120%, rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0) 60%);
+}
+.avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.avatar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 max(2px, calc(var(--s) * 0.045)) rgba(7, 18, 51, 0.85);
+  pointer-events: none;
+}
+.avatar-unknown {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 800 calc(var(--s) * 0.5) / 1 var(--display);
+  color: #fff;
 }
 
 /* ---------- sheets ---------- */
@@ -1123,29 +1154,79 @@ body.in-round .toast {
   text-underline-offset: 2px;
 }
 
+.played-with ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.played-with li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
 /* ---------- profile editor ---------- */
 .pe-preview {
   display: grid;
-  place-items: center;
-  margin: 6px 0;
+  justify-items: center;
+  gap: 8px;
+  margin: 6px 0 2px;
+  padding: 14px 0 6px;
+  background: radial-gradient(closest-side at 50% 42%, color-mix(in srgb, var(--c, var(--primary)) 38%, transparent), transparent);
 }
-.emoji-grid {
+.pe-preview .avatar {
+  animation: pe-pop 0.32s cubic-bezier(0.3, 1.5, 0.6, 1);
+}
+.pe-name {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 0.9rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+@keyframes pe-pop {
+  from {
+    transform: scale(0.82);
+  }
+}
+/* Character select: 8 across, the picked one lifted with a white ring. */
+.avatar-grid {
   display: grid;
   grid-template-columns: repeat(8, 1fr);
-  gap: 6px;
+  gap: 8px 6px;
+  margin-bottom: 4px;
 }
-.emoji {
-  aspect-ratio: 1;
+.avatar-option {
+  display: block;
+  padding: 0;
   border: 0;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.06);
-  font-size: 1.4rem;
-  display: grid;
-  place-items: center;
+  background: none;
+  border-radius: 50%;
+  aspect-ratio: 1;
+  transition: transform 0.15s ease;
 }
-.emoji.on {
-  background: var(--primary);
-  box-shadow: 0 0 0 2px var(--ice);
+.avatar-option .avatar {
+  width: 100% !important;
+  height: 100% !important;
+  transition: box-shadow 0.15s ease;
+}
+.avatar-option.on {
+  transform: translateY(-2px) scale(1.08);
+}
+.avatar-option.on .avatar {
+  box-shadow:
+    0 0 0 2.5px var(--bg),
+    0 0 0 5px #fff,
+    0 6px 14px rgba(0, 0, 0, 0.45);
+}
+.avatar-option:focus-visible {
+  outline: 3px solid var(--ice);
+  outline-offset: 3px;
 }
 .colour-grid {
   display: grid;
@@ -2505,9 +2586,6 @@ body.ping-flash .round::after {
 @media (min-width: 720px) {
   .hud-clock {
     font-size: 2.8rem;
-  }
-  .emoji-grid {
-    grid-template-columns: repeat(12, 1fr);
   }
 }
 @media (prefers-reduced-motion: reduce) {

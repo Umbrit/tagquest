@@ -85,11 +85,11 @@ export async function phone(browser, { name, pos, base, query, scale = 1, errors
   return p;
 }
 
-export async function onboard(p, { name, emojiIndex = 0 }) {
+export async function onboard(p, { name, avatar = 0 }) {
   const { page } = p;
   await page.getByRole('button', { name: "Let's play" }).click();
   await page.getByPlaceholder('What friends call you').fill(name);
-  await page.locator('.emoji').nth(emojiIndex).click();
+  await page.locator('.avatar-option').nth(avatar).click();
   await page.getByRole('button', { name: 'Next' }).click();
   await page.getByText("I'll follow these rules").click();
   await page.getByText("I'm 13 or older").click();

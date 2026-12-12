@@ -854,7 +854,7 @@ function ChatLine({ v, f }: { v: PlayerView; f: FeedItem }) {
   const mine = f.from === v.me;
   return (
     <div class={`chat ${mine ? 'mine' : ''}`}>
-      {!mine && <Avatar emoji={p?.emoji ?? '🙂'} color={p?.color ?? '#3D7BFF'} size={28} />}
+      {!mine && <Avatar emoji={p?.emoji} color={p?.color ?? '#3D7BFF'} size={28} />}
       <div class="bubble">
         {!mine && <b>{p?.name ?? 'Someone'}</b>}
         <span>{f.text}</span>
