@@ -57,6 +57,32 @@ export const ANDROID_RELEASES_URL = 'https://github.com/Umbrit/tagquest/releases
  */
 export const MIN_APP_VERSION = 10000;
 
+let released: Promise<boolean> | null = null;
+
+/**
+ * Whether a release with the APK is out, so the site never links to a missing download. Asked once per visit
+ * (GitHub's public API); remembered for the session.
+ */
+export function apkReleased(): Promise<boolean> {
+  if (released) return released;
+  const KEY = 'tq.apkReleased';
+  try {
+    const known = sessionStorage.getItem(KEY);
+    if (known) return (released = Promise.resolve(known === '1'));
+  } catch {}
+  released = fetch('https://api.github.com/repos/Umbrit/tagquest/releases/latest', { headers: { accept: 'application/vnd.github+json' } })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((rel) => !!rel?.assets?.some((a: { name: string }) => a.name === 'TagQuest.apk'))
+    .catch(() => false)
+    .then((ok) => {
+      try {
+        sessionStorage.setItem(KEY, ok ? '1' : '0');
+      } catch {}
+      return ok;
+    });
+  return released;
+}
+
 let plugin: TagQuestPlugin | null | undefined;
 
 /** The app's plugin, when this page runs inside the Android app. */

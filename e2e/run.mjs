@@ -330,8 +330,61 @@ async function undercover() {
   for (const p of ps) await p.context.close();
 }
 
+// ---------------------------------------------------------------------------------------------
+// The guide for AI assistants and search engines: the files the build writes, and the same guide as
+// HTML for anything that reads the page without running JavaScript. Players never see it.
+async function aiGuide() {
+  await step('the guide for AI assistants: llms.txt, Markdown and the page without JavaScript', async () => {
+    const get = async (path) => {
+      const r = await fetch(srv.url + path);
+      assert(r.ok, `${path}: HTTP ${r.status}`);
+      return r.text();
+    };
+    const llms = await get('/llms.txt');
+    assert(llms.startsWith('# Tag Quest\n\n> '), 'llms.txt starts with the title and summary');
+    const full = await get('/llms-full.txt');
+    assert(full.startsWith('# Tag Quest: ') && full.length > 15000, 'llms-full.txt has the whole guide');
+    assert((await get('/index.md')) === full, 'index.md is the same guide');
+    assert((await get('/robots.txt')).includes('Sitemap: '), 'robots.txt links the sitemap');
+    assert((await get('/sitemap.xml')).includes('llms-full.txt</loc>'), 'sitemap lists the guide');
+    for (const s of ['## Game modes', '### Undercover', '## Quest drops and power-ups', '## Frequently asked questions', 'Raccoon']) {
+      assert(full.includes(s), `the guide covers ${s}`);
+    }
+
+    // No JavaScript: the guide is the page.
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, javaScriptEnabled: false });
+    const page = await ctx.newPage();
+    await page.goto(srv.url + '/');
+    const h2 = await page.locator('.guide h2').count();
+    assert(h2 >= 15, `guide sections shown without JavaScript (${h2})`);
+    assert(await page.locator('.guide h1').isVisible(), 'guide title visible without JavaScript');
+    assert(!(await page.locator('#app').isVisible()), 'the empty app shell is hidden without JavaScript');
+    await page.screenshot({ path: join(ROOT, 'e2e', 'out', '00-no-javascript.png') });
+    await ctx.close();
+
+    // With JavaScript: players get the app; the head points machines at the guide.
+    const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const p2 = await ctx2.newPage();
+    await p2.goto(srv.url + '/');
+    await p2.getByRole('button', { name: "Let's play" }).waitFor();
+    assert((await p2.locator('.guide').count()) === 0 || !(await p2.locator('.guide').isVisible()), 'players never see the guide');
+    const head = await p2.evaluate(() => ({
+      describedby: document.querySelector('link[rel=describedby]')?.getAttribute('href'),
+      markdown: document.querySelector('link[rel=alternate][type="text/markdown"]')?.getAttribute('href'),
+      ld: JSON.parse(document.querySelector('script[type="application/ld+json"]')?.textContent || 'null'),
+      description: document.querySelector('meta[name=description]')?.getAttribute('content'),
+    }));
+    assert(head.describedby?.endsWith('/llms.txt'), 'head links llms.txt');
+    assert(head.markdown?.endsWith('/index.md'), 'head links the Markdown version');
+    assert(head.ld?.['@graph']?.some((g) => [].concat(g['@type']).includes('VideoGame')), 'JSON-LD describes the game');
+    assert((head.description || '').length > 50, 'meta description');
+    await ctx2.close();
+  });
+}
+
 let failed = false;
 try {
+  if (ONLY === 'all' || ONLY === 'guide') await aiGuide();
   if (ONLY === 'all' || ONLY === 'classic') await classicGame();
   if (ONLY === 'all' || ONLY === 'undercover') await undercover();
 } catch (e) {

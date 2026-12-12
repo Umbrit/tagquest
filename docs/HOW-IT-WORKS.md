@@ -60,11 +60,17 @@ To move to fully self-hosted maps later, a UK-only extract can be built with [Pl
 
 | Command | What it checks |
 |---|---|
-| `npm test` | 54 unit and multiplayer tests: every rule in the engine (pings, zones, shrink/surge, out-of-zone, tags and codes, infection, undercover, huddles, powers, scoring, saved games) and full encrypted games between phones over a local relay. |
-| `npm run e2e` | Real Chromium "phones" with fake GPS play complete games on a synthetic map: onboarding, joining by code and invite link, rules, zone drawing, a Classic round to a sweep, Infection, SOS pause, radio isolation between teams, Undercover with a secret tag and a huddle vote, checks that the map has no credit button and there's no practice mode, and the encrypted-envelope privacy check. Screenshots go to `e2e/out/`. |
+| `npm test` | 71 unit and multiplayer tests: every rule in the engine (pings, zones, shrink/surge, out-of-zone, tags and codes, infection, undercover, huddles, powers, scoring, saved games), full encrypted games between phones over a local relay, and the guide for AI assistants (covers every mode, power, character and badge, quotes the game's real numbers, and makes valid llms.txt, Markdown, HTML, JSON-LD and sitemap). |
+| `npm run e2e` | Real Chromium "phones" with fake GPS play complete games on a synthetic map: onboarding, joining by code and invite link, rules, zone drawing, a Classic round to a sweep, Infection, SOS pause, radio isolation between teams, Undercover with a secret tag and a huddle vote, checks that the map has no credit button and there's no practice mode, the encrypted-envelope privacy check, and the AI guide (the built llms.txt, llms-full.txt, index.md, robots.txt and sitemap, the page without JavaScript, and the head links and JSON-LD). Screenshots go to `e2e/out/`. |
 | `npm run test:live` | From the internet: each public relay accepts and forwards events, a full game runs over the real relays, and the map tiles, layers and fonts load. |
 
 CI (`.github/workflows/ci.yml`) runs all of these on every push. Pushing to `main` also deploys the site to GitHub Pages (`.github/workflows/deploy.yml`).
+
+## The guide for AI assistants and search engines
+
+Tag Quest is a single-page app, and many AI assistants and crawlers don't run JavaScript, so on their own they would see an empty page. `src/ai/guide.ts` writes a guide to the whole game from the game's own data (settings and presets, modes, powers, the `RULES` and `POINTS` tables in `src/engine/room.ts`, characters, badges, quick messages), so when a rule changes, the guide changes with it. A small Vite plugin in `vite.config.ts` turns it into `llms.txt`, `llms-full.txt` and `index.md` (Markdown), `robots.txt` and `sitemap.xml`, and fills three slots in `index.html`: the JSON-LD, the guide as HTML inside `<noscript>`, and the site address (`{{SITE}}`) in the canonical, link-preview and `<link rel="describedby">`/`rel="alternate"` tags. The dev server serves the same files.
+
+The content is the same for everyone: browsers with JavaScript show the app, and anything without it (people included) gets the guide. Nothing is shown only to bots, which search engines treat as cloaking. The service worker only answers navigations to the app itself, so opening the text files never replaces the cached app.
 
 ## Limits of the web version, and what a native app would add
 

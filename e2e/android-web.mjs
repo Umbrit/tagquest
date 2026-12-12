@@ -14,6 +14,7 @@ import { chromium, ROOT, OUT, CENTRE, offset, phone, onboard, sleep, waitFor, as
 const PORT = 4175;
 const RELAY_PORT = 7781;
 const ANDROID_CHROME = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+const RELEASE_API = 'https://api.github.com/repos/Umbrit/tagquest/releases/latest';
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
 // The app's WebView: Android WebView's own user agent plus the marker the app appends.
 const APP_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 TagQuestApp';
@@ -67,8 +68,18 @@ async function step(name, fn) {
 const calls = (p, name) => p.page.evaluate((n) => window.__nativeCalls.filter(([c]) => c === n).map(([, o]) => o), name);
 
 try {
+  await step('no download card until a release with the APK is out', async () => {
+    const early = await phone(browser, { name: 'Early', pos: CENTRE, base: srv.url, query: q, errors, userAgent: ANDROID_CHROME });
+    await early.context.route(RELEASE_API, (r) => r.fulfill({ status: 404, contentType: 'application/json', body: '{"message":"Not Found"}' }));
+    await onboard(early, { name: 'Eve' });
+    await sleep(1500);
+    assert((await early.page.getByTestId('get-android-app').count()) === 0, 'no card while there is no release');
+    await early.context.close();
+  });
+
   await step('an Android browser offers the app; an iPhone and the app itself do not', async () => {
     const droid = await phone(browser, { name: 'Droid', pos: CENTRE, base: srv.url, query: q, errors, userAgent: ANDROID_CHROME });
+    await droid.context.route(RELEASE_API, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tag_name: 'android-v1.0.0', assets: [{ name: 'TagQuest.apk' }] }) }));
     await onboard(droid, { name: 'Dee' });
     const card = droid.page.getByTestId('get-android-app');
     await card.waitFor();

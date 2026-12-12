@@ -1,11 +1,20 @@
 // The Android app, as the website shows it: a download card for Android browsers, an "update the app" banner
 // for an app older than the site needs, and, inside the app, a card with the app's permissions and battery setting.
 import { useEffect, useState } from 'preact/hooks';
-import { ANDROID_APK_URL, ANDROID_RELEASES_URL, androidBrowser, appInfo, appNeedsUpdate, inAndroidApp, nativeApp, type NativeInfo } from '../device/native';
+import { ANDROID_APK_URL, ANDROID_RELEASES_URL, androidBrowser, apkReleased, appInfo, appNeedsUpdate, inAndroidApp, nativeApp, type NativeInfo } from '../device/native';
 import iconUrl from '../brand/icon.svg';
 import './android-app.css';
 
 const HIDE_KEY = 'tq.androidCardHidden';
+
+/** True once a release with the APK is out (never in the Android app itself). */
+function useReleased(wanted: boolean): boolean {
+  const [ok, setOk] = useState(false);
+  useEffect(() => {
+    if (wanted) void apkReleased().then(setOk);
+  }, [wanted]);
+  return ok;
+}
 
 function DownloadIcon() {
   return (
@@ -24,7 +33,8 @@ export function GetAndroidApp() {
       return false;
     }
   });
-  if (!androidBrowser() || hidden) return null;
+  const released = useReleased(androidBrowser() && !hidden);
+  if (!androidBrowser() || hidden || !released) return null;
   return (
     <div class="card android-card" data-testid="get-android-app">
       <img class="android-crest" src={iconUrl} alt="" />
@@ -81,7 +91,8 @@ export function AppUpdateBanner() {
 
 /** About card: a link to the app, outside the app. */
 export function AndroidAppLink() {
-  if (inAndroidApp()) return null;
+  const released = useReleased(!inAndroidApp());
+  if (inAndroidApp() || !released) return null;
   return (
     <p class="small">
       Playing on Android?{' '}

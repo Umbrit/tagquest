@@ -31,16 +31,62 @@ import { haversine, offset, formatDistance } from './geo';
 import { PLAYER_COLOURS, QUEST_NAMES, cleanName, cleanText } from './words';
 
 export const MIN = 60_000;
+
+/** The fixed rules (the host's choices are in settings.ts). The guide for AI assistants (src/ai) quotes these. */
+export const RULES = {
+  /** Pings kept on the map per runner (the latest shows who it was). */
+  pingsShownPerRunner: 3,
+  /** Endgame rush: pings come every minute in the last few minutes. */
+  rushLastMin: 5,
+  /** Quest drops: first one this long into the hunt, then a new one every few minutes, each lasting a few minutes. */
+  dropFirstMin: 2,
+  dropEveryMin: 3,
+  dropLastsMin: 3,
+  /** Stand within this distance of a drop for this long to claim it. */
+  dropRadiusM: 20,
+  dropHoldSec: 5,
+  /** Powers a player can hold at once. */
+  maxPowers: 2,
+  /** Undercover quests: stand at the spot for this long. */
+  questRadiusM: 20,
+  questHoldSec: 10,
+  /** Wrong tag codes in a row before code entry locks, and for how long. */
+  codeTries: 3,
+  codeLockSec: 60,
+  /** A round counts towards the season with at least this many players and this many minutes of hunting. */
+  seasonMinPlayers: 2,
+  seasonMinHuntMin: 3,
+} as const;
+
+/** Points at the end of a round. */
+export const POINTS = {
+  /** Runners: points for every 5 minutes free, up to a cap. */
+  runnerPer5Min: 2,
+  runnerTimeCap: 12,
+  /** Runners still free when time runs out. */
+  runnerSurvived: 8,
+  /** Taggers who catch every runner. */
+  taggerSweep: 8,
+  perTag: 3,
+  perDrop: 1,
+  /** Undercover. */
+  agentPerTag: 4,
+  agentsWin: 8,
+  crewPerQuest: 2,
+  crewWin: 6,
+} as const;
+
 const FEED_KEEP = 300;
 const VIEW_FEED = 30;
-const PINGS_PER_RUNNER = 3;
+const PINGS_PER_RUNNER = RULES.pingsShownPerRunner;
 const FRESH_FIX_MS = 45_000;
-const DROP_RADIUS = 20;
-const DROP_HOLD_MS = 5_000;
-const QUEST_RADIUS = 20;
-const QUEST_HOLD_MS = 10_000;
-const MAX_POWERS = 2;
+const DROP_RADIUS = RULES.dropRadiusM;
+const DROP_HOLD_MS = RULES.dropHoldSec * 1000;
+const QUEST_RADIUS = RULES.questRadiusM;
+const QUEST_HOLD_MS = RULES.questHoldSec * 1000;
+const MAX_POWERS = RULES.maxPowers;
 const HUDDLE_RESULT_MS = 8_000;
+const CODE_LOCK_MS = RULES.codeLockSec * 1000;
 
 export const RUNNER_POWERS: PowerId[] = ['ghost', 'decoy', 'radar'];
 export const TAGGER_POWERS: PowerId[] = ['scan', 'sonar'];
@@ -512,7 +558,7 @@ export class GameRoom {
 
     this.s.zoneStages = buildZoneSchedule({ settings: s, headMs: this.headMs, roundMs: this.roundMs, seed: Math.floor(this.rng.next() * 2 ** 31) });
     if (s.mode === 'undercover') this.placeQuests();
-    if (s.drops && s.mode !== 'undercover') this.s.nextDropG = this.headMs + 2 * MIN;
+    if (s.drops && s.mode !== 'undercover') this.s.nextDropG = this.headMs + RULES.dropFirstMin * MIN;
     else this.s.nextDropG = undefined;
     this.s.nextPingG = s.pingMin > 0 && s.mode !== 'undercover' ? this.firstPingG() : undefined;
 
@@ -674,8 +720,8 @@ export class GameRoom {
     if (this.s.phase !== 'hunt' || this.s.paused) return { ok: false, error: 'not-hunt', msg: 'The round is not running.' };
     if (p.team !== 'tagger' || p.status !== 'free') return { ok: false, error: 'not-tagger' };
     const g = this.gameNow(now);
-    p.codeMisses = (p.codeMisses || []).filter((m) => g - m < 60_000);
-    if (p.codeMisses.length >= 3) return { ok: false, error: 'locked', msg: 'Too many wrong codes. Wait a moment.' };
+    p.codeMisses = (p.codeMisses || []).filter((m) => g - m < CODE_LOCK_MS);
+    if (p.codeMisses.length >= RULES.codeTries) return { ok: false, error: 'locked', msg: 'Too many wrong codes. Wait a moment.' };
     const clean = String(code || '').replace(/\D/g, '');
     const target = this.freeRunners().find((r) => r.tagCode === clean);
     if (!target) {
@@ -940,9 +986,9 @@ export class GameRoom {
     }
     let every = s.pingMin * MIN;
     let next = fromG + every;
-    if (s.endgameRush && this.endG - next < 5 * MIN) {
+    if (s.endgameRush && this.endG - next < RULES.rushLastMin * MIN) {
       every = Math.min(every, MIN);
-      next = Math.max(fromG + every, Math.min(next, this.endG - 5 * MIN));
+      next = Math.max(fromG + every, Math.min(next, this.endG - RULES.rushLastMin * MIN));
       if (next <= fromG) next = fromG + every;
     }
     this.s.nextPingG = next < this.endG - 5_000 ? next : undefined;
@@ -1073,13 +1119,13 @@ export class GameRoom {
         if (at) {
           const forTeam: Drop['for'] = this.rng.pick(['runner', 'runner', 'tagger', 'any'] as const);
           const pool = forTeam === 'tagger' ? TAGGER_POWERS : forTeam === 'runner' ? RUNNER_POWERS : [...RUNNER_POWERS, ...TAGGER_POWERS];
-          const d: Drop = { id: this.nextId('d'), at, for: forTeam, power: this.rng.pick(pool), spawnedAt: g, expiresAt: g + 3 * MIN };
+          const d: Drop = { id: this.nextId('d'), at, for: forTeam, power: this.rng.pick(pool), spawnedAt: g, expiresAt: g + RULES.dropLastsMin * MIN };
           this.s.drops.push(d);
           const who = forTeam === 'any' ? 'anyone' : forTeam === 'runner' ? 'runners' : 'taggers';
           this.addFeed({ kind: 'drop', to: 'all', text: `Quest drop landed! First of the ${who === 'anyone' ? 'players' : who} to stand on it for 5 s gets a power.`, alert: true, tone: 'info' }, now);
         }
       }
-      this.s.nextDropG = g + 3 * MIN;
+      this.s.nextDropG = g + RULES.dropEveryMin * MIN;
     }
     // claims
     for (const d of this.s.drops) {
@@ -1185,7 +1231,7 @@ export class GameRoom {
     }
     const standings = this.computeStandings(winner, reason, huntMs);
     const played = this.players().filter((p) => p.startTeam);
-    const counted = played.length >= 2 && huntMs >= 3 * MIN;
+    const counted = played.length >= RULES.seasonMinPlayers && huntMs >= RULES.seasonMinHuntMin * MIN;
     this.s.result = { winner, reason, endedG: g, endedAt: now, standings, counted };
     this.s.phase = 'over';
     const msg =
@@ -1218,20 +1264,20 @@ export class GameRoom {
       let pts = 0;
       if (this.undercover) {
         if (p.agent) {
-          pts += p.tags * 4;
-          if (winner === 'agents' && !hostEnded) pts += 8;
+          pts += p.tags * POINTS.agentPerTag;
+          if (winner === 'agents' && !hostEnded) pts += POINTS.agentsWin;
         } else {
-          pts += p.questsDone * 2;
-          if (winner === 'crew' && !hostEnded) pts += 6;
+          pts += p.questsDone * POINTS.crewPerQuest;
+          if (winner === 'crew' && !hostEnded) pts += POINTS.crewWin;
         }
       } else {
         if (p.startTeam === 'runner') {
           const survived = p.caughtG != null ? Math.max(0, p.caughtG - this.headMs) : huntMs;
-          pts += Math.min(12, Math.floor(survived / (5 * MIN)) * 2);
-          if (p.team === 'runner' && p.status === 'free' && winner === 'runner' && reason === 'time') pts += 8;
-        } else if (winner === 'tagger' && reason === 'sweep' && !hostEnded) pts += 8;
-        pts += p.tags * 3;
-        pts += p.dropsClaimed;
+          pts += Math.min(POINTS.runnerTimeCap, Math.floor(survived / (5 * MIN)) * POINTS.runnerPer5Min);
+          if (p.team === 'runner' && p.status === 'free' && winner === 'runner' && reason === 'time') pts += POINTS.runnerSurvived;
+        } else if (winner === 'tagger' && reason === 'sweep' && !hostEnded) pts += POINTS.taggerSweep;
+        pts += p.tags * POINTS.perTag;
+        pts += p.dropsClaimed * POINTS.perDrop;
       }
       out.push({
         pid: p.id,
@@ -1372,7 +1418,7 @@ export class GameRoom {
       if (isFinite(best)) sonarM = Math.round(best / 10) * 10;
     }
 
-    const codeMisses = (me?.codeMisses || []).filter((m) => g - m < 60_000);
+    const codeMisses = (me?.codeMisses || []).filter((m) => g - m < CODE_LOCK_MS);
     const huddle = this.s.huddle
       ? {
           calledBy: this.s.huddle.calledBy,
@@ -1424,7 +1470,7 @@ export class GameRoom {
         distanceM: Math.round(me?.distanceM ?? 0),
         tags: me?.tags ?? 0,
         sonarM,
-        codeLockG: codeMisses.length >= 3 ? codeMisses[0] + 60_000 : undefined,
+        codeLockG: codeMisses.length >= RULES.codeTries ? codeMisses[0] + CODE_LOCK_MS : undefined,
       },
       timers: {
         headEndG: this.s.startedAt != null ? this.headMs : undefined,
