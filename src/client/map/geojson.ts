@@ -3,6 +3,7 @@ import type { Feature, FeatureCollection, Polygon } from 'geojson';
 import type { Drop, LatLng, LivePos, PingMark, PublicPlayer, QuestSpot, ZoneShape } from '../../engine/types';
 import { circleRing } from '../../engine/geo';
 import { POWER_INFO } from '../../engine/room';
+import { PIN_RING, pinIcon, pingIcon } from './avatarIcons';
 
 export const EMPTY_FC: FeatureCollection = { type: 'FeatureCollection', features: [] };
 
@@ -56,9 +57,10 @@ export function playersFC(live: LivePos[], players: PublicPlayer[], me: string, 
         const age = now - l.t;
         const stale = age > 60_000;
         const label = `${p?.name ?? '?'}${stale ? ` · ${ago(age)} ago` : ''}${p?.help ? ' · NEEDS HELP' : ''}`;
+        const ring = p?.help ? PIN_RING.help : stale ? PIN_RING.stale : PIN_RING[p?.team ?? 'none'];
         return {
           type: 'Feature',
-          properties: { team: p?.team ?? 'none', label, help: !!p?.help, stale, why: l.why },
+          properties: { team: p?.team ?? 'none', label, help: !!p?.help, stale, why: l.why, icon: pinIcon(p?.emoji ?? '', p?.color ?? '#3D7BFF', ring) },
           geometry: { type: 'Point', coordinates: [l.lng, l.lat] },
         };
       }),
@@ -74,13 +76,16 @@ export function pingsFC(pings: PingMark[], players: PublicPlayer[], now: number)
     features: pings.map((m) => {
       const latest = latestN[m.pid] === m.n;
       const older = Object.values(pings).filter((x) => x.pid === m.pid && x.n > m.n).length;
+      const p = byId.get(m.pid);
       return {
         type: 'Feature',
         properties: {
           latest,
+          // Only a runner's latest ping shows who it was.
+          icon: latest ? pingIcon(p?.emoji ?? '', p?.color ?? '#3D7BFF') : '',
           fade: latest ? 1 : Math.max(0.25, 0.6 - older * 0.15),
           acc: Math.min(60, m.acc),
-          label: `${byId.get(m.pid)?.name ?? 'Runner'} · ${ago(now - m.fixT)} ago`,
+          label: `${p?.name ?? 'Runner'} · ${ago(now - m.fixT)} ago`,
         },
         geometry: { type: 'Point', coordinates: [m.at.lng, m.at.lat] },
       };

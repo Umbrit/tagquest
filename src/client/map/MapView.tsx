@@ -6,14 +6,23 @@ import type { LatLng, ZoneShape } from '../../engine/types';
 import { buildStyle, GAME_SOURCES, UK_MAX_BOUNDS, type GameSource, type MapTheme } from './style';
 import { boundsOf } from './geojson';
 import { tileUrlOverride } from '../config';
+import { preloadPinDrawings, servePins } from './avatarIcons';
+import { AVATAR_URL } from '../brand/avatars';
+import { avatarId } from '../../engine/words';
+
+preloadPinDrawings();
 
 export interface SelfMarker {
   lat: number;
   lng: number;
   acc: number;
   heading?: number | null;
+  /** Team colour: the ring, the pulse and the heading cone. */
   color: string;
   stale?: boolean;
+  /** Your character and your own colour; without them you're a plain dot. */
+  avatar?: string;
+  fill?: string;
 }
 
 export interface MapApi {
@@ -66,6 +75,7 @@ export function MapView({ theme, center, zoom, onReady, onClick, onMoveStart, in
       fadeDuration: 150,
     });
     mapRef.current = map;
+    servePins(map);
     // Open maps, for browser tests and debugging.
     const open: Set<maplibregl.Map> = ((window as any).__tqMaps ??= new Set());
     open.add(map);
@@ -107,6 +117,21 @@ export function MapView({ theme, center, zoom, onReady, onClick, onMoveStart, in
         marker.setLngLat([m.lng, m.lat]);
         d.style.setProperty('--c', m.color);
         d.classList.toggle('stale', !!m.stale);
+        // You, as your character: the badge in the middle, ringed in your team's colour.
+        const core = d.querySelector('.self-core') as HTMLDivElement;
+        d.classList.toggle('has-avatar', !!m.avatar);
+        let face = core.querySelector('img');
+        if (m.avatar) {
+          const src = AVATAR_URL[avatarId(m.avatar)];
+          if (!face) {
+            face = document.createElement('img');
+            face.alt = '';
+            face.draggable = false;
+            core.appendChild(face);
+          }
+          if (face.getAttribute('src') !== src) face.src = src;
+          d.style.setProperty('--pc', m.fill ?? m.color);
+        } else face?.remove();
         const cone = d.querySelector('.self-cone') as HTMLDivElement;
         if (m.heading != null && isFinite(m.heading)) {
           cone.style.display = 'block';
