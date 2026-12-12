@@ -102,6 +102,17 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
   const link = inviteLink(v.code);
   const patch = (p: Partial<Settings>) => void act(s, { t: 'settings', patch: p }, false);
 
+  // Hosted before the GPS had a fix: once it does, bring a far-away circle zone to the host (once).
+  const movedZone = useRef(false);
+  useEffect(() => {
+    if (!isHost || movedZone.current || !loc.fix || v.phase !== 'lobby' || set.zone.kind !== 'circle') return;
+    movedZone.current = true;
+    if (signedDistance(set.zone, loc.fix) > 20_000) {
+      patch({ zone: { ...set.zone, c: { lat: loc.fix.lat, lng: loc.fix.lng } } });
+      app.toast('Zone moved to where you are', 'info', 2500);
+    }
+  }, [isHost, !!loc.fix, v.phase]);
+
   const start = async () => {
     setStarting(true);
     app.setPrefs({ lastSettings: { ...set, zone: set.zone } });
