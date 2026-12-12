@@ -1,0 +1,82 @@
+# Tag Quest
+
+**Real-world tag, refereed by your phone.** One person hosts, friends join with a 6-letter code, and the phone runs the game: the head start, the clock, location pings, a shrinking zone, tags, team radio and the scoreboard. Runners hide; taggers hunt using pings that show where runners *were*.
+
+**Play it:** <https://umbrit.github.io/tagquest/> (works in Chrome on Android and Safari on iPhone; add it to your home screen for a full-screen app).
+
+The launch map covers the UK, drawn in Tag Quest's own minimal style: streets and paths, parks, woods, water, building outlines and railways, with everything else stripped out.
+
+---
+
+## Test it tomorrow (10 minutes)
+
+**On your own, with bots**
+
+1. Open the link on your phone, make a profile, accept the safety rules and allow location.
+2. Tap **Practice against bots**, pick Runner or Tagger, leave **Simulated GPS** on, and start.
+3. Walk with the on-screen joystick. Bots hide, chase, grab quest drops and tag you. Try the Radio, SOS, Menu (pocket mode, pause, end round) and the round card at the end.
+
+**With friends (2+ phones)**
+
+1. One phone taps **Host a game**. Share the code, the QR code or the invite link.
+2. Everyone else taps **Join** and types the code (or opens the link).
+3. Host: pick a **Mode**, tap **Edit** on the zone to place a circle or draw a shape, and open **Rules** (try the *Quick test* preset: 10 min, a ping every minute, small zone).
+4. Players pick Runner / Either / Tagger. Host taps **Start**.
+5. Runners run during the head start. When the hunt starts, taggers see pings. A caught runner holds **"Hold if you got tagged"**, or the tagger types the runner's 3-digit tag code.
+
+**Keep Tag Quest open with the screen on during a round** (it asks the phone to stay awake; use *Pocket mode* in the menu to darken it). Phones pause web apps when the screen locks, and the host's phone is the referee.
+
+**On a computer:** open the link in two windows (one private/incognito so they're separate players), turn on *Simulated GPS* in You → Settings, and play against yourself.
+
+---
+
+## What's in it
+
+| | |
+|---|---|
+| **Modes** | **Classic** (tagged runners are out and spectate live) · **Infection** (tagged runners switch sides) · **Surge** (the zone jumps to a smaller spot inside itself every few minutes) · **Undercover** (secret agents tag from close range; the crew do quests at map spots, call huddles and vote agents out) |
+| **The hunt** | Head start countdown, pings with "how old" labels, endgame rush (pings every minute in the last 5), live view of your own team, spectators see everyone |
+| **Zone** | Circle or hand-drawn shape (up to 24 corners, 6 km), fixed or shrinking (start, interval, final size, ends in the middle or somewhere random), preview of the next zone, GPS-drift tolerance at the edge, out-of-zone warning → exposed live to taggers → caught |
+| **Tagging** | Runner confirms on their own phone, or tagger types the runner's 3-digit code (3 wrong tries and it locks for a moment), or either. Host can rule a runner tagged or undo a tag |
+| **Quest drops** | Optional power-ups that land in the zone: stand on one for 5 s. Runners: Ghost (skip a ping), Decoy (fake ping), Radar (see taggers for 20 s). Taggers: Scan (instant ping), Sonar (distance to nearest runner) |
+| **Radio** | Team-only channels, quick chips, hold-to-talk voice clips (host chooses off / taggers / everyone), profanity filter |
+| **Safety** | SOS button on the map: call 999/112, your coordinates and Plus Code, and "alert everyone" which pauses the round and shows your location to all. Safety promise and 13+ check at sign-up. Host pause / resume / end |
+| **Host tools** | Presets, round length, ping interval, head start, number of taggers (or auto), team assignment, kick, add up to 12 bots, host-plays or referee-only |
+| **After the round** | Winner and standings, your stats (time free, tags, distance, top speed, points), a shareable round card image with your route, history with route sketches |
+| **Ranks** | Monthly season points (balanced across roles), a crew board of people you've played with, 13 badges |
+| **Also** | Practice vs bots, simulated GPS joystick, compass heading-up map, day/night map (automatic from sunset), metric or imperial, invite QR codes, "Plan a game" calendar invites, installable app with offline shell |
+
+## How it works (short version)
+
+- **No server, no accounts.** The host's phone runs the game rules (the referee). Phones talk through public [Nostr](https://nostr.com) relays using short-lived messages. Everything private is encrypted end to end: relays only ever see random ids and ciphertext.
+- **Location is shared only during a round**, only with the players the rules allow (your own team live, taggers see runners only in pings or when exposed), and is never stored anywhere but the phones in that game. Your history stays on your phone.
+- **The map** is OpenStreetMap data served by [OpenFreeMap](https://openfreemap.org) (free, no keys), drawn with Tag Quest's own minimal style and limited to the UK.
+
+More detail: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
+
+## Known limits of the web version
+
+- The screen must stay on and Tag Quest must stay open (web apps can't run in the background). The host's phone matters most: if it sleeps, the game waits for it.
+- iPhones don't vibrate for web apps (sounds still play). The torch and compass need permission and aren't on every phone.
+- Public relays are shared infrastructure: each game uses four of them at once for resilience. Up to 60 players per game.
+
+## Development
+
+```bash
+npm install
+npm run dev          # app on http://localhost:5173
+npm run dev:relay    # optional local relay on ws://localhost:7447 (open the app with ?relays=ws://localhost:7447)
+npm test             # 54 unit + multiplayer tests (engine rules, encrypted relay games)
+npm run build        # typecheck + production build in dist/
+npm run e2e          # browser tests: real Chromium phones play full games (screenshots in e2e/out/)
+npm run test:live    # checks the real public relays and map tiles (needs internet)
+npm run deploy       # publish dist/ to GitHub Pages (CI does this on every push to main)
+```
+
+URL switches for testing: `?sim=1` (simulated GPS), `?relays=wss://a,wss://b` (custom relays), `?tiles=<TileJSON URL>` (custom map tiles).
+
+Code map: `src/engine` (pure game rules, shared by everything and fully tested), `src/net` (encryption, relays, host and player sessions), `src/client` (Preact UI, map, device features), `e2e` (browser tests with a synthetic map), `tools` (local relay, icon renderer, deploy).
+
+## Credits
+
+Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL), tiles by [OpenFreeMap](https://openfreemap.org) using the [OpenMapTiles](https://openmaptiles.org) schema. Rendering by [MapLibre GL JS](https://maplibre.org). Fonts: Unbounded and Inter (SIL Open Font License). Tag Quest's name, logo, style and code are original.

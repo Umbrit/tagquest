@@ -5,6 +5,7 @@ import { HostSession, loadSavedHost, type SavedHost } from '../net/host';
 import { RelayClientSession, JOIN_SAVE_KEY, type SavedJoin } from '../net/client';
 import type { SessionBase } from '../net/session';
 import { makeCode, AVATARS, PLAYER_COLOURS } from '../engine/words';
+import { signedDistance } from '../engine/zone';
 import { randomId } from '../net/crypto';
 import { relayOverride } from './config';
 import { locator } from './device/locator';
@@ -174,8 +175,13 @@ class AppStore {
     this.endSession(false);
     const fix = locator.fix;
     const base = { ...defaultSettings(), ...(this.prefs.lastSettings || {}), ...(settings || {}) } as Settings;
-    if (fix && base.zone.kind === 'circle') base.zone = { ...base.zone, c: { lat: fix.lat, lng: fix.lng } };
-    if (fix && base.zone.kind === 'poly') base.zone = { kind: 'circle', c: { lat: fix.lat, lng: fix.lng }, r: 400 };
+    // Last game's zone comes along only if it's near where the host is now; otherwise a circle around them.
+    if (fix && base.zone.kind !== 'none') {
+      const here = { lat: fix.lat, lng: fix.lng };
+      const sd = signedDistance(base.zone, here);
+      if (base.zone.kind === 'circle' && sd > 0) base.zone = { ...base.zone, c: here };
+      else if (base.zone.kind === 'poly' && sd > 2000) base.zone = { kind: 'circle', c: here, r: 400 };
+    }
     base.units = this.prefs.units;
     base.practice = !online;
     const code = makeCode(() => {

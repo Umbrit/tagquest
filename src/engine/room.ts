@@ -1038,6 +1038,8 @@ export class GameRoom {
         const at = this.s.nextPingG;
         this.doPing(now);
         this.scheduleNextPing(at);
+        // If the referee was asleep through several pings, send one ping now, not a burst.
+        for (let i = 0; i < 500 && this.s.nextPingG != null && g >= this.s.nextPingG; i++) this.scheduleNextPing(this.s.nextPingG);
       }
       this.checkZone(now, g);
       this.checkDrops(now, g);

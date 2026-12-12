@@ -145,6 +145,21 @@ describe('a classic round', () => {
     expect(room.viewFor('p1', t).you.lastPing?.n).toBe(2);
   });
 
+  it('sends one ping, not a burst, after the referee sleeps through several', () => {
+    const { room } = startClassic({ pingMin: 1, roundMin: 30 });
+    let t = run(room, T0, 2 * MIN + 1000);
+    expect(room.s.pingCount).toBe(1);
+    // the host's phone sleeps for 5 minutes, then ticks once
+    t += 5 * MIN;
+    room.tick(t);
+    expect(room.s.pingCount).toBe(2);
+    t = run(room, t, 5000);
+    expect(room.s.pingCount).toBe(2);
+    // and the schedule carries on every minute from the original cadence
+    t = run(room, t, MIN);
+    expect(room.s.pingCount).toBe(3);
+  });
+
   it('credits a self-reported tag to the nearest tagger and ends with a sweep', () => {
     const { room } = startClassic();
     let t = run(room, T0, 2 * MIN + 1000);

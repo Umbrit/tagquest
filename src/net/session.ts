@@ -1,6 +1,6 @@
 // What the UI talks to. A session is one phone's seat in one game, whatever carries the data:
-// HostSession (this phone runs the referee), RelayClientSession (joined over relays),
-// WsClientSession (joined through a Tag Quest server).
+// HostSession (this phone runs the referee, also used offline for practice) or
+// RelayClientSession (joined someone else's game over encrypted relay messages).
 import type { Command, CommandResult, Fix, LivePos, PlayerView } from '../engine/types';
 
 export type ConnState = 'connecting' | 'online' | 'waiting-host' | 'offline' | 'error' | 'closed';
@@ -53,7 +53,7 @@ export function defaultStore(): KeyStore {
 }
 
 export abstract class SessionBase {
-  abstract readonly kind: 'host' | 'relay' | 'server' | 'practice';
+  abstract readonly kind: 'host' | 'relay' | 'practice';
   code: string;
   pid: string;
   view: PlayerView | null = null;

@@ -10,7 +10,6 @@ export const MAX_POLY_SPAN_M = 6000;
 export const MAX_POLY_POINTS = 24;
 export const MIN_PLAYERS = 2; // two phones make a playable round (1 tagger + 1 runner)
 export const MAX_PLAYERS_RELAY = 60;
-export const MAX_PLAYERS_SERVER = 400;
 
 export const DEFAULT_CENTRE = { lat: 51.5079, lng: -0.1281 }; // Trafalgar Square, London
 
@@ -46,6 +45,12 @@ export interface Preset {
 }
 
 export const PRESETS: Preset[] = [
+  {
+    id: 'quick',
+    name: 'Quick test',
+    blurb: '10 min · ping every 1 · 150 m',
+    patch: { roundMin: 10, pingMin: 1, headStartMin: 1, radius: 150, zoneBehaviour: 'shrink', shrink: { startMin: 4, everyMin: 2, finalPct: 50, endSpot: 'centre' } },
+  },
   {
     id: 'sprint',
     name: 'Sprint',
