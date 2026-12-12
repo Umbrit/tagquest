@@ -85,7 +85,8 @@ try {
     sh(`am start -W -n ${PKG}/com.umbrit.tagquest.MainActivity`);
     const wv = await device.webView({ pkg: PKG }, { timeout: 60_000 });
     const page = await wv.page();
-    await page.waitForFunction(() => !!window.__tq, null, { timeout: 60_000 });
+    // If the first load fails (the emulator's network still waking up), the app's offline page retries by itself.
+    await waitFor(() => page.evaluate(() => !!window.__tq), { timeout: 120_000, every: 1000, msg: `the site loads in the app (at ${page.url()})` });
     page.on('pageerror', (e) => errors.push(`[app] pageerror: ${e.message}`));
     app = {
       name: 'App',

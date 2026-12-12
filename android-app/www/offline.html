@@ -21,9 +21,13 @@
 <script>
   // Shown by the app when the game site can't be reached. The app always runs the live site, so it's never out of date.
   var SITE = 'https://umbrit.github.io/tagquest/';
+  var app = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.TagQuest;
+  if (app) app.info().then(function (i) { if (i && i.site) SITE = i.site; }).catch(function () {});
   function retry() { location.replace(SITE); }
   document.getElementById('retry').onclick = retry;
   window.addEventListener('online', retry);
+  // Try again by itself every few seconds while the phone has a connection.
+  setInterval(function () { if (navigator.onLine !== false) retry(); }, 6000);
 </script>
 </body>
 </html>

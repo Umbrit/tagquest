@@ -95,6 +95,7 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
         PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
         r.put("batteryUnrestricted", pm != null && pm.isIgnoringBatteryOptimizations(c.getPackageName()));
         r.put("visible", TagQuestWebView.isReallyVisible());
+        r.put("site", getBridge().getServerUrl());
         call.resolve(r);
     }
 
