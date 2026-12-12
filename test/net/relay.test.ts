@@ -122,8 +122,12 @@ describe('serverless multiplayer over relays', () => {
 
       // Tag by code from a remote phone.
       const code = cal.view!.you.tagCode!;
-      const wrong = await ben.send({ t: 'tagCode', code: code === '111' ? '222' : '111' });
+      // Codes are random, so a fixed guess can be another runner's real code: pick one no runner has.
+      const taken = new Set([host, cal, dee].map((c) => c.view!.you.tagCode));
+      const wrongCode = ['111', '222', '333', '444'].find((c) => !taken.has(c))!;
+      const wrong = await ben.send({ t: 'tagCode', code: wrongCode });
       expect(wrong.ok).toBe(false);
+      expect(wrong.error).toBe('bad-code');
       const tagged = await ben.send({ t: 'tagCode', code });
       expect(tagged.ok).toBe(true);
       await until('cal is out', () => cal.view?.you.status === 'caught');
