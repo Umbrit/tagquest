@@ -274,6 +274,20 @@ describe('a classic round', () => {
     expect(room.player('host')!.tags).toBe(0);
   });
 
+  it('lets the host settle a dispute by marking a runner as tagged', () => {
+    const { room } = startClassic();
+    const t = run(room, T0, 2 * MIN + 1000);
+    expect(room.apply('p1', { t: 'hostTag', pid: 'p2' }, t).ok).toBe(false); // host only
+    const r = room.apply('host', { t: 'hostTag', pid: 'p2' }, t);
+    expect(r.ok).toBe(true);
+    expect(room.player('p2')!.status).toBe('caught');
+    expect(room.player('p2')!.caughtHow).toBe('host');
+    expect(room.player('host')!.tags).toBe(0); // no tag credit for a ruling
+    expect(room.apply('host', { t: 'hostTag', pid: 'p2' }, t).ok).toBe(false); // already out
+    expect(room.apply('host', { t: 'undoTag', pid: 'p2' }, t).ok).toBe(true);
+    expect(room.player('p2')!.status).toBe('free');
+  });
+
   it('keeps chat on team channels and filters it', () => {
     const { room } = startClassic();
     const t = run(room, T0, 2 * MIN + 1000);

@@ -1,0 +1,880 @@
+// The round: full-screen map with the referee's clock, pings, zone and the player's actions.
+import type { JSX } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import type { FeedItem, PlayerView, PowerId, PublicPlayer } from '../../engine/types';
+import type { SessionBase } from '../../net/session';
+import { POWER_INFO } from '../../engine/room';
+import { signedDistance, isInside } from '../../engine/zone';
+import { bearing, formatDistance, haversine, plusCode } from '../../engine/geo';
+import { QUICK_CHIPS } from '../../engine/words';
+import { app } from '../state';
+import { act } from '../ui/actions';
+import { Avatar, Btn, HoldButton, Icon, Sheet, fmtClock, useTicker } from '../ui/kit';
+import { MapView, type MapApi } from '../map/MapView';
+import { dropsFC, maskFC, pingsFC, playersFC, questsFC, trailFC, zoneFC } from '../map/geojson';
+import { mapTheme, playerName, roleOf, teamColour, useLocator } from '../hooks';
+import { startCompass, stopCompass, cue } from '../device/feedback';
+import { VoiceRecorder, voiceSupported } from '../device/voice';
+import { Joystick } from '../ui/Joystick';
+import { RulesSheet } from './RulesSheet';
+import { HuddleOverlay } from './Huddle';
+import { ConnChip } from './Lobby';
+
+type SheetId = null | 'help' | 'menu' | 'players' | 'code' | 'agent' | 'powers' | 'rules' | 'leave' | 'end';
+
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const dir = (deg: number) => COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+
+interface Props {
+  s: SessionBase;
+  v: PlayerView;
+  trail: { lat: number; lng: number }[];
+  unread: number;
+  radioOpen: boolean;
+  setRadioOpen: (o: boolean) => void;
+}
+
+export function Round({ s, v, trail, unread, radioOpen, setRadioOpen }: Props) {
+  useTicker(500);
+  const loc = useLocator();
+  const fix = loc.fix;
+  const theme = mapTheme(fix);
+  const api = useRef<MapApi | null>(null);
+  const [ready, setReady] = useState(false);
+  const [follow, setFollow] = useState(false);
+  const [sheet, setSheet] = useState<SheetId>(null);
+  const [pocket, setPocket] = useState(false);
+  const [headingUp, setHeadingUp] = useState(false);
+  const [compassDeg, setCompassDeg] = useState<number | null>(null);
+  const lastPingSeen = useRef(v.timers.pingN);
+
+  const g = s.gameNow();
+  const now = s.refNow();
+  const role = roleOf(v);
+  const y = v.you;
+  const isHost = v.hostId === v.me;
+  const set = v.settings;
+  const undercover = set.mode === 'undercover';
+  const alive = y.status === 'free' && !!y.team;
+  const myColour = teamColour(role.key === 'runner' || role.key === 'crew' || role.key === 'agent' ? 'runner' : role.key === 'tagger' ? 'tagger' : null, theme);
+
+  // ---------- map ----------
+  useEffect(() => {
+    const m = api.current;
+    if (!m) return;
+    m.setData('tq-zone', zoneFC(v.zone.cur));
+    m.setData('tq-mask', maskFC(v.zone.cur));
+    m.setData('tq-next', zoneFC(v.zone.next?.shape));
+    m.setData('tq-drops', dropsFC(v.drops.filter((d) => d.for === 'any' || d.for === y.team)));
+    m.setData('tq-quests', questsFC(v.quests));
+  }, [ready, v.rev, theme]);
+
+  const secondTick = Math.floor(Date.now() / 1000);
+  useEffect(() => {
+    const m = api.current;
+    if (!m) return;
+    m.setData('tq-pings', pingsFC(v.pings, v.players, now));
+    m.setData('tq-players', playersFC(s.livePositions(), v.players, v.me, now));
+    m.setData('tq-trail', trailFC([{ pts: trail, color: myColour }]));
+  }, [ready, v.rev, secondTick, theme]);
+
+  useEffect(() => {
+    const m = api.current;
+    if (!m || !fix) return;
+    const hdg = compassDeg ?? loc.heading;
+    m.setSelf({ lat: fix.lat, lng: fix.lng, acc: fix.acc, heading: hdg, color: myColour, stale: Date.now() - fix.t > 30_000 });
+    if (follow) m.map.easeTo({ center: [fix.lng, fix.lat], duration: 700, bearing: headingUp && hdg != null ? hdg : m.map.getBearing() });
+  }, [ready, fix?.t, fix?.lat, follow, compassDeg, headingUp, myColour]);
+
+  useEffect(() => {
+    if (!ready || !api.current) return;
+    if (v.zone.cur.kind !== 'none') api.current.fitShape(v.zone.cur, 70);
+    else if (fix) api.current.flyTo(fix, 16);
+  }, [ready]);
+
+  // Flash the map when a ping lands (taggers and spectators see where runners were).
+  useEffect(() => {
+    if (v.timers.pingN > lastPingSeen.current) {
+      lastPingSeen.current = v.timers.pingN;
+      document.body.classList.add('ping-flash');
+      setTimeout(() => document.body.classList.remove('ping-flash'), 900);
+    }
+  }, [v.timers.pingN]);
+
+  useEffect(() => {
+    document.body.classList.add('in-round');
+    return () => {
+      document.body.classList.remove('in-round');
+      stopCompass();
+    };
+  }, []);
+
+  const toggleCompass = async () => {
+    if (headingUp) {
+      setHeadingUp(false);
+      stopCompass();
+      setCompassDeg(null);
+      api.current?.setBearing(0);
+      return;
+    }
+    const ok = await startCompass((d) => setCompassDeg(Math.round(d)));
+    if (!ok) {
+      app.toast('Compass not available on this phone. North is up.', 'info');
+      api.current?.setBearing(0);
+      return;
+    }
+    setHeadingUp(true);
+    setFollow(true);
+  };
+
+  // ---------- numbers for the top card ----------
+  const phaseLabel = v.paused ? 'PAUSED' : v.phase === 'headstart' ? 'HEAD START' : v.phase === 'huddle' ? 'HUDDLE' : 'HUNT';
+  const clockMs = v.phase === 'headstart' ? (v.timers.headEndG ?? 0) - g : (v.timers.roundEndG ?? 0) - g;
+  const pingIn = v.timers.nextPingG != null && set.pingMin > 0 && !undercover ? v.timers.nextPingG - g : null;
+  const zoneIn = v.zone.next ? v.zone.next.atG - g : null;
+  const sd = fix && v.zone.cur.kind !== 'none' ? signedDistance(v.zone.cur, fix) : null;
+  const outsideNext = fix && v.zone.next ? !isInside(v.zone.next.shape, fix, fix.acc) : false;
+  const latestPings = latestPerRunner(v);
+  const nearestPing =
+    fix && (role.key === 'tagger' || role.key === 'spectator' || role.key === 'out') && latestPings.length
+      ? latestPings.map((p) => ({ p, d: haversine(fix, p.at) })).sort((a, b) => a.d - b.d)[0]
+      : null;
+  const units = set.units;
+
+  return (
+    <div class={`round role-${role.key} ${v.paused ? 'is-paused' : ''}`}>
+      <MapView
+        theme={theme}
+        center={v.zone.cur.kind === 'circle' ? v.zone.cur.c : fix ?? undefined}
+        zoom={15}
+        onReady={(a) => {
+          api.current = a;
+          setReady(true);
+        }}
+        onMoveStart={() => setFollow(false)}
+      />
+
+      {/* ---------- top card ---------- */}
+      <div class="hud">
+        <div class="hud-main">
+          <div class="hud-left">
+            <span class={`phase-pill ph-${v.paused ? 'paused' : v.phase}`}>{phaseLabel}</span>
+            <span class={`role-chip rc-${role.key}`}>{role.label}</span>
+          </div>
+          <div class={`hud-clock ${clockMs < 60_000 && v.phase === 'hunt' ? 'urgent' : ''}`} aria-label="Time left">
+            {fmtClock(clockMs)}
+          </div>
+        </div>
+        <div class="hud-row">
+          {pingIn != null && v.phase !== 'huddle' && (
+            <span class={`hud-stat ${pingIn < 15_000 ? 'soon' : ''}`}>
+              <Icon name="radar" size={15} /> {v.phase === 'headstart' ? 'First ping' : 'Ping'} {fmtClock(pingIn)}
+            </span>
+          )}
+          {zoneIn != null && (
+            <span class={`hud-stat ${zoneIn < 30_000 ? 'soon' : ''}`}>
+              <Icon name="zone" size={15} /> {v.zone.next!.kind === 'surge' ? 'Surge' : 'Shrink'} {fmtClock(zoneIn)}
+            </span>
+          )}
+          {!undercover && (
+            <span class="hud-stat">
+              <Icon name="run" size={15} /> {v.counts.runnersFree}/{v.counts.runnersTotal}
+            </span>
+          )}
+          {!undercover && (
+            <span class="hud-stat">
+              <Icon name="tag" size={15} /> {v.counts.taggers}
+            </span>
+          )}
+          {undercover && (
+            <span class="hud-stat">
+              <Icon name="flag" size={15} /> Quests {v.counts.questsDone}/{v.counts.questsTotal}
+            </span>
+          )}
+          {undercover && (
+            <span class="hud-stat">
+              <Icon name="people" size={15} /> {v.counts.runnersFree} in
+            </span>
+          )}
+        </div>
+        {(sd != null || nearestPing || y.lastPing) && (
+          <div class="hud-row hud-sub">
+            {sd != null && alive && (
+              <span class={sd > 0 ? 'bad' : sd > -25 ? 'warn' : ''}>{sd > 0 ? `Outside the zone by ${formatDistance(sd, units)}` : `${formatDistance(-sd, units)} to the zone edge`}</span>
+            )}
+            {outsideNext && alive && <span class="warn">Get inside the dashed line</span>}
+            {nearestPing && (
+              <span>
+                Nearest ping {formatDistance(nearestPing.d, units)} {dir(bearing(fix!, nearestPing.p.at))}
+              </span>
+            )}
+            {role.key === 'runner' && y.lastPing && <span>You were pinged {fmtClock(now - y.lastPing.fixT)} ago</span>}
+          </div>
+        )}
+      </div>
+
+      {/* ---------- banners ---------- */}
+      <div class="banners">
+        {(s.status.state === 'waiting-host' || s.status.state === 'offline' || s.status.state === 'connecting') && (
+          <div class="banner b-warn">
+            <Icon name="radio" size={18} /> {s.status.detail ?? 'Reconnecting…'}
+          </div>
+        )}
+        {v.paused && v.paused.reason === 'help' && (
+          <div class="banner b-urgent">
+            <Icon name="help" size={18} /> {v.paused.by === v.me ? 'Help is on. Everyone can see where you are.' : `${playerName(v, v.paused.by)} needs help. Round paused.`}
+          </div>
+        )}
+        {v.paused && v.paused.reason === 'host' && (
+          <div class="banner b-info">
+            <Icon name="pause" size={18} /> Paused by the host. Stay where you are.
+          </div>
+        )}
+        {y.outOfZone && alive && (
+          <div class="banner b-urgent">
+            <Icon name="warn" size={18} />
+            {y.exposed ? 'EXPOSED: taggers can see you live.' : 'OUTSIDE THE ZONE! Get back in.'}
+            {y.outOfZone.exposeG != null && !y.exposed && <b> Exposed in {fmtClock(y.outOfZone.exposeG - g)}</b>}
+            {y.outOfZone.catchG != null && <b> Out in {fmtClock(y.outOfZone.catchG - g)}</b>}
+          </div>
+        )}
+        {(role.key === 'out' || role.key === 'ghost' || role.key === 'spectator') && (
+          <div class="banner b-info">
+            <Icon name="eye" size={18} /> {role.sub}
+          </div>
+        )}
+        {y.effects.radarUntilG != null && y.effects.radarUntilG > g && (
+          <div class="banner b-good">
+            <Icon name="radar" size={18} /> Radar: taggers visible for {fmtClock(y.effects.radarUntilG - g)}
+          </div>
+        )}
+        {y.sonarM != null && (
+          <div class="banner b-good">
+            <Icon name="sonar" size={18} /> Sonar: nearest runner about {formatDistance(y.sonarM, units)} away
+          </div>
+        )}
+        {(y.effects.ghostNext || y.effects.decoyNext) && (
+          <div class="banner b-good">
+            <Icon name={y.effects.ghostNext ? 'ghost' : 'decoy'} size={18} /> {y.effects.ghostNext ? 'Ghost ready: your next ping is skipped.' : 'Decoy ready: your next ping is fake.'}
+          </div>
+        )}
+        {(!fix || Date.now() - fix.t > 30_000) && alive && (
+          <div class="banner b-warn">
+            <Icon name="locate" size={18} /> {loc.permission === 'denied' ? 'Location is blocked. Allow it in your browser settings.' : 'No fresh GPS fix. Keep Tag Quest open, with the screen on.'}
+          </div>
+        )}
+      </div>
+
+      {/* ---------- floating map buttons ---------- */}
+      <div class="fab-col">
+        <button class="fab fab-sos" aria-label="Get help" onClick={() => setSheet('help')}>
+          SOS
+        </button>
+        <button class={`fab ${follow ? 'on' : ''}`} aria-label="Follow me" onClick={() => (fix ? (setFollow(true), api.current?.flyTo(fix, 16.5)) : app.toast('Waiting for GPS…'))}>
+          <Icon name="locate" />
+        </button>
+        <button class="fab" aria-label="Show the zone" onClick={() => (setFollow(false), api.current?.fitShape(v.zone.cur, 70))}>
+          <Icon name="zone" />
+        </button>
+        <button class={`fab ${headingUp ? 'on' : ''}`} aria-label="Compass" onClick={toggleCompass}>
+          <Icon name="compass" />
+        </button>
+      </div>
+
+      {loc.simulated && <Joystick />}
+
+      {/* ---------- bottom dock ---------- */}
+      <div class="dock">
+        <Extras s={s} v={v} g={g} fix={fix} onPowers={() => setSheet('powers')} />
+        <div class="dock-row">
+          <button class="dock-btn" onClick={() => setRadioOpen(true)} aria-label="Radio">
+            <Icon name="radio" />
+            <span>Radio</span>
+            {unread > 0 && <span class="badge">{unread > 9 ? '9+' : unread}</span>}
+          </button>
+          <div class="dock-main">
+            <MainAction s={s} v={v} g={g} openCode={() => setSheet('code')} openAgent={() => setSheet('agent')} />
+          </div>
+          <button class="dock-btn" onClick={() => setSheet('menu')} aria-label="Menu">
+            <Icon name="dots" />
+            <span>Menu</span>
+          </button>
+        </div>
+      </div>
+
+      {radioOpen && <RadioSheet s={s} v={v} onClose={() => setRadioOpen(false)} />}
+      {sheet === 'help' && <HelpSheet s={s} v={v} onClose={() => setSheet(null)} />}
+      {sheet === 'code' && <CodeSheet s={s} v={v} g={g} onClose={() => setSheet(null)} />}
+      {sheet === 'agent' && <AgentSheet s={s} v={v} g={g} onClose={() => setSheet(null)} />}
+      {sheet === 'powers' && <PowersSheet s={s} v={v} onClose={() => setSheet(null)} />}
+      {sheet === 'players' && <PlayersSheet s={s} v={v} onClose={() => setSheet(null)} />}
+      {sheet === 'rules' && <RulesSheet settings={set} canEdit={false} onPatch={() => {}} onClose={() => setSheet(null)} />}
+      {sheet === 'menu' && (
+        <Sheet title="Menu" onClose={() => setSheet(null)}>
+          <div class="menu-list">
+            <button class="menu-item" onClick={() => setSheet('players')}>
+              <Icon name="people" /> Players
+            </button>
+            <button class="menu-item" onClick={() => setSheet('rules')}>
+              <Icon name="info" /> Rules
+            </button>
+            <button
+              class="menu-item"
+              onClick={() => {
+                setSheet(null);
+                setPocket(true);
+              }}
+            >
+              <Icon name="pocket" /> Pocket mode <small>Dark screen, alerts still buzz</small>
+            </button>
+            <button class="menu-item" onClick={() => app.setPrefs({ mapTheme: theme === 'day' ? 'night' : 'day' })}>
+              <Icon name={theme === 'day' ? 'moon' : 'sun'} /> {theme === 'day' ? 'Night map' : 'Day map'}
+            </button>
+            <button class="menu-item" onClick={() => setSheet('help')}>
+              <Icon name="help" /> Get help
+            </button>
+            {undercover && alive && y.huddlesLeft > 0 && v.phase === 'hunt' && (
+              <HoldButton
+                kind="tagger"
+                icon="people"
+                onHold={() => {
+                  void act(s, { t: 'huddle' }, false);
+                  setSheet(null);
+                }}
+              >
+                Hold to call a huddle ({y.huddlesLeft} left)
+              </HoldButton>
+            )}
+            {isHost && !v.paused && v.phase !== 'huddle' && (
+              <button
+                class="menu-item"
+                onClick={() => {
+                  void act(s, { t: 'pause' }, false);
+                  setSheet(null);
+                }}
+              >
+                <Icon name="pause" /> Pause round
+              </button>
+            )}
+            {isHost && v.paused && v.paused.reason !== 'huddle' && (
+              <button
+                class="menu-item"
+                onClick={() => {
+                  void act(s, { t: 'resume' }, false);
+                  setSheet(null);
+                }}
+              >
+                <Icon name="play" /> Resume round
+              </button>
+            )}
+            {isHost && (
+              <HoldButton
+                icon="stop"
+                onHold={() => {
+                  void act(s, { t: 'end' }, false);
+                  setSheet(null);
+                }}
+              >
+                Hold to end the round
+              </HoldButton>
+            )}
+            <HoldButton kind="ghost" icon="back" onHold={() => app.endSession(true)}>
+              {isHost ? 'Hold to end the game for everyone' : 'Hold to leave the game'}
+            </HoldButton>
+          </div>
+          <div class="menu-foot">
+            <ConnChip s={s} /> <span class="muted small">Code {v.code}</span>
+          </div>
+        </Sheet>
+      )}
+
+      {v.phase === 'huddle' && v.huddle && <HuddleOverlay s={s} v={v} />}
+
+      {pocket && (
+        <div class="pocket" onDblClick={() => setPocket(false)}>
+          <div class="pocket-clock">{fmtClock(clockMs)}</div>
+          {pingIn != null && <div class="pocket-sub">Ping in {fmtClock(pingIn)}</div>}
+          <div class="pocket-sub">{role.label}</div>
+          <HoldButton kind="ghost" ms={700} onHold={() => setPocket(false)}>
+            Hold to wake
+          </HoldButton>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function latestPerRunner(v: PlayerView) {
+  const best = new Map<string, PlayerView['pings'][number]>();
+  for (const p of v.pings) {
+    const b = best.get(p.pid);
+    if (!b || p.n > b.n) best.set(p.pid, p);
+  }
+  return [...best.values()].filter((p) => v.players.find((x) => x.id === p.pid)?.status === 'free');
+}
+
+// ---------- the main button ----------
+function MainAction({ s, v, g, openCode, openAgent }: { s: SessionBase; v: PlayerView; g: number; openCode: () => void; openAgent: () => void }) {
+  const role = roleOf(v);
+  const y = v.you;
+  const rule = v.settings.tagRule;
+  if (role.key === 'runner') {
+    if (rule === 'code') return <div class="tagcode-big">Tag code <b>{y.tagCode}</b></div>;
+    return (
+      <HoldButton icon="tag" onHold={() => void act(s, { t: 'tagged' }, false)} disabled={v.phase !== 'hunt' || !!v.paused}>
+        {v.phase === 'headstart' ? 'Head start: hide!' : 'Hold if you got tagged'}
+      </HoldButton>
+    );
+  }
+  if (role.key === 'tagger') {
+    if (rule === 'confirm') return <div class="dock-note">Tag a runner. They confirm it on their phone.</div>;
+    return (
+      <Btn kind="tagger" icon="tag" onClick={openCode} disabled={v.phase !== 'hunt'}>
+        {v.phase === 'headstart' ? 'Wait for the hunt' : 'Enter tag code'}
+      </Btn>
+    );
+  }
+  if (role.key === 'agent') {
+    const cdLeft = y.canTagG != null ? y.canTagG - g : 0;
+    return (
+      <Btn kind="tagger" icon="tag" onClick={openAgent} disabled={v.phase !== 'hunt' || cdLeft > 0}>
+        {cdLeft > 0 ? `Tag ready in ${fmtClock(cdLeft)}` : 'Secret tag'}
+      </Btn>
+    );
+  }
+  if (role.key === 'crew' || role.key === 'ghost') {
+    return (
+      <div class="dock-note">
+        Quests {v.counts.questsDone}/{v.counts.questsTotal}. Stand on a quest spot for 10 s.
+      </div>
+    );
+  }
+  return <div class="dock-note">{role.key === 'out' ? "You're out. Watching live." : 'Spectating live.'}</div>;
+}
+
+// ---------- extra row: tag code, quests, drops, powers ----------
+function Extras({ s, v, g, fix, onPowers }: { s: SessionBase; v: PlayerView; g: number; fix: { lat: number; lng: number } | null; onPowers: () => void }) {
+  const y = v.you;
+  const role = roleOf(v);
+  const units = v.settings.units;
+  const items: JSX.Element[] = [];
+  if (role.key === 'runner' && v.settings.tagRule === 'both' && y.tagCode)
+    items.push(
+      <span class="xchip">
+        Tag code <b>{y.tagCode}</b>
+      </span>,
+    );
+  if ((role.key === 'crew' || role.key === 'ghost' || role.key === 'agent') && fix) {
+    const open = v.quests.filter((q) => !q.done);
+    const near = open.map((q) => ({ q, d: haversine(fix, q.at) })).sort((a, b) => a.d - b.d)[0];
+    if (near) {
+      const working = near.q.workBy === v.me && near.q.workSince != null;
+      const pct = working ? Math.min(100, ((g - near.q.workSince!) / 10_000) * 100) : 0;
+      items.push(
+        <span class="xchip quest">
+          <Icon name="flag" size={14} /> {near.q.name} · {formatDistance(near.d, units)} {dir(bearing(fix, near.q.at))}
+          {working && <span class="xbar" style={{ width: `${pct}%` }} />}
+        </span>,
+      );
+    }
+  }
+  if (fix && v.drops.length && y.status === 'free') {
+    const mine = v.drops.filter((d) => d.for === 'any' || d.for === y.team);
+    const near = mine.map((d) => ({ d, m: haversine(fix, d.at) })).sort((a, b) => a.m - b.m)[0];
+    if (near) {
+      const claiming = near.d.claimBy === v.me && near.d.claimSince != null;
+      const pct = claiming ? Math.min(100, ((g - near.d.claimSince!) / 5000) * 100) : 0;
+      items.push(
+        <span class="xchip drop">
+          <Icon name="star" size={14} /> Drop {formatDistance(near.m, units)} {dir(bearing(fix, near.d.at))}
+          {claiming && <span class="xbar" style={{ width: `${pct}%` }} />}
+        </span>,
+      );
+    }
+  }
+  if (y.powers.length)
+    items.push(
+      <button class="xchip power" onClick={onPowers}>
+        {y.powers.map((p) => (
+          <Icon name={p} size={16} />
+        ))}{' '}
+        Use power
+      </button>,
+    );
+  if (!items.length) return null;
+  return <div class="extras">{items}</div>;
+}
+
+// ---------- sheets ----------
+function CodeSheet({ s, v, g, onClose }: { s: SessionBase; v: PlayerView; g: number; onClose: () => void }) {
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const locked = v.you.codeLockG != null && v.you.codeLockG > g;
+  const submit = async (c: string) => {
+    setBusy(true);
+    const r = await act(s, { t: 'tagCode', code: c });
+    setBusy(false);
+    if (r.ok) {
+      cue('tag');
+      onClose();
+    } else setCode('');
+  };
+  const press = (d: string) => {
+    if (busy || locked) return;
+    const n = (code + d).slice(0, 3);
+    setCode(n);
+    if (n.length === 3) void submit(n);
+  };
+  return (
+    <Sheet title="Enter the runner's tag code" onClose={onClose}>
+      <div class="code-entry">
+        <div class="code-slots" aria-live="polite">
+          {[0, 1, 2].map((i) => (
+            <span class={`slot ${code[i] ? 'filled' : ''}`}>{code[i] ?? ''}</span>
+          ))}
+        </div>
+        {locked && <p class="form-error">Too many wrong codes. Try again in {fmtClock(v.you.codeLockG! - g)}.</p>}
+        <div class="keypad">
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'].map((k) =>
+            k === '' ? (
+              <span />
+            ) : (
+              <button class="key" disabled={busy || locked} onClick={() => (k === '⌫' ? setCode(code.slice(0, -1)) : press(k))}>
+                {k}
+              </button>
+            ),
+          )}
+        </div>
+        <p class="muted small">Ask the runner you caught to show you the code on their screen.</p>
+      </div>
+    </Sheet>
+  );
+}
+
+function AgentSheet({ s, v, g, onClose }: { s: SessionBase; v: PlayerView; g: number; onClose: () => void }) {
+  const loc = useLocator();
+  const fix = loc.fix;
+  const live = s.livePositions();
+  const range = v.settings.undercover.tagRangeM;
+  const targets = v.players
+    .filter((p) => p.id !== v.me && p.status === 'free' && !p.agent && p.team)
+    .map((p) => {
+      const l = live.find((x) => x.pid === p.id);
+      return { p, d: l && fix ? haversine(fix, l) : Infinity };
+    })
+    .sort((a, b) => a.d - b.d);
+  const cd = v.you.canTagG != null ? v.you.canTagG - g : 0;
+  return (
+    <Sheet title="Secret tag" onClose={onClose}>
+      <p class="muted small">Get within {range} m. Pick who you tagged. Nobody sees who did it.</p>
+      <ul class="pick-list">
+        {targets.map(({ p, d }) => (
+          <li>
+            <button
+              class="pick"
+              disabled={cd > 0 || d > range * 2.5}
+              onClick={async () => {
+                const r = await act(s, { t: 'utag', target: p.id }, false);
+                if (r.ok) onClose();
+              }}
+            >
+              <Avatar emoji={p.emoji} color={p.color} size={34} />
+              <span class="grow">{p.name}</span>
+              <span class={d <= range ? 'good' : 'muted'}>{isFinite(d) ? formatDistance(d, v.settings.units) : '—'}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Sheet>
+  );
+}
+
+function PowersSheet({ s, v, onClose }: { s: SessionBase; v: PlayerView; onClose: () => void }) {
+  return (
+    <Sheet title="Your powers" onClose={onClose}>
+      <ul class="pick-list">
+        {v.you.powers.map((p: PowerId) => (
+          <li>
+            <div class="power-row">
+              <span class="power-ic">
+                <Icon name={p} size={26} />
+              </span>
+              <span class="grow">
+                <b>{POWER_INFO[p].name}</b>
+                <small>{POWER_INFO[p].desc}</small>
+              </span>
+              <Btn
+                kind={v.you.team === 'tagger' ? 'tagger' : 'runner'}
+                onClick={async () => {
+                  const r = await act(s, { t: 'power', power: p }, false);
+                  if (r.ok) onClose();
+                }}
+              >
+                Use
+              </Btn>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {!v.you.powers.length && <p class="muted">No powers yet. Grab quest drops to get one.</p>}
+    </Sheet>
+  );
+}
+
+function PlayersSheet({ s, v, onClose }: { s: SessionBase; v: PlayerView; onClose: () => void }) {
+  const isHost = v.hostId === v.me;
+  const [sel, setSel] = useState<string | null>(null);
+  const groups: { title: string; list: PublicPlayer[] }[] = v.settings.mode === 'undercover'
+    ? [
+        { title: 'Still in', list: v.players.filter((p) => p.status === 'free' && p.team) },
+        { title: 'Out', list: v.players.filter((p) => p.status !== 'free' || !p.team) },
+      ]
+    : [
+        { title: 'Runners', list: v.players.filter((p) => p.team === 'runner') },
+        { title: 'Taggers', list: v.players.filter((p) => p.team === 'tagger') },
+        { title: 'Watching', list: v.players.filter((p) => !p.team) },
+      ];
+  const selected = v.players.find((p) => p.id === sel);
+  return (
+    <Sheet title="Players" onClose={onClose} tall>
+      {groups
+        .filter((gp) => gp.list.length)
+        .map((gp) => (
+          <>
+            <h4>
+              {gp.title} · {gp.list.length}
+            </h4>
+            <ul class="player-list">
+              {gp.list.map((p) => (
+                <li>
+                  <button class="player-row" disabled={!isHost || p.id === v.me} onClick={() => setSel(p.id)}>
+                    <Avatar emoji={p.emoji} color={p.color} size={34} ring={p.help ? '#FF2D2D' : undefined} />
+                    <span class="pr-name">
+                      {p.name}
+                      {p.id === v.me && <small> (you)</small>}
+                      {p.isHost && <Icon name="crown" size={14} class="crown" />}
+                    </span>
+                    <span class="pr-side">
+                      {p.tags > 0 && <span class="pill">{p.tags} tag{p.tags === 1 ? '' : 's'}</span>}
+                      <span class={`pill st-${p.status}`}>{p.status === 'free' ? (p.help ? 'Needs help' : 'In') : p.status === 'caught' ? 'Out' : p.status === 'ghost' ? 'Ghost' : 'Left'}</span>
+                      {!p.isBot && <span class={`conn-dot ${p.connected ? 'on' : ''}`} />}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ))}
+      {selected && isHost && (
+        <div class="host-actions">
+          <div class="field-label">Host: {selected.name}</div>
+          <div class="row gap wrap">
+            {selected.status === 'free' && selected.team === 'runner' && v.settings.mode !== 'undercover' && (
+              <Btn
+                kind="tagger"
+                onClick={() => {
+                  void act(s, { t: 'hostTag', pid: selected.id });
+                  setSel(null);
+                }}
+              >
+                Mark as tagged
+              </Btn>
+            )}
+            {(selected.status === 'caught' || selected.status === 'ghost' || (v.settings.mode === 'infection' && selected.team === 'tagger')) && (
+              <Btn
+                kind="ghost"
+                onClick={() => {
+                  void act(s, { t: 'undoTag', pid: selected.id });
+                  setSel(null);
+                }}
+              >
+                Undo tag
+              </Btn>
+            )}
+            {!selected.isBot && (
+              <HoldButton
+                onHold={() => {
+                  void act(s, { t: 'kick', pid: selected.id }, `${selected.name} was removed`);
+                  setSel(null);
+                }}
+              >
+                Hold to remove
+              </HoldButton>
+            )}
+          </div>
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+function HelpSheet({ s, v, onClose }: { s: SessionBase; v: PlayerView; onClose: () => void }) {
+  const loc = useLocator();
+  const f = loc.fix;
+  const on = v.you.help;
+  const coords = f ? `${f.lat.toFixed(5)}, ${f.lng.toFixed(5)}` : 'No location yet';
+  return (
+    <Sheet title="Get help" onClose={onClose} class="help-sheet">
+      <p>
+        <b>In danger or hurt?</b> Call the emergency services first.
+      </p>
+      <div class="row gap">
+        <a class="btn btn-danger btn-big grow" href="tel:999">
+          <Icon name="phone" /> Call 999
+        </a>
+        <a class="btn btn-ghost btn-big" href="tel:112">
+          112
+        </a>
+      </div>
+      <div class="where">
+        <div class="field-label">Your location</div>
+        <div class="where-coords">{coords}</div>
+        {f && <div class="muted small">Plus Code {plusCode(f.lat, f.lng)} · ±{Math.round(f.acc)} m</div>}
+        {f && (
+          <Btn
+            kind="quiet"
+            icon="copy"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(`${coords} (Plus Code ${plusCode(f.lat, f.lng)})`);
+                app.toast('Location copied', 'good', 1800);
+              } catch {}
+            }}
+          >
+            Copy
+          </Btn>
+        )}
+      </div>
+      {v.phase !== 'over' && (
+        <>
+          {!on ? (
+            <HoldButton icon="help" onHold={() => void act(s, { t: 'help', on: true }, 'Everyone has been alerted. The round is paused.')}>
+              Hold to alert everyone and pause
+            </HoldButton>
+          ) : (
+            <Btn kind="primary" big block icon="check" onClick={() => void act(s, { t: 'help', on: false }, false)}>
+              I'm OK now
+            </Btn>
+          )}
+          <p class="muted small">Alerting pauses the round for everyone and shows your location to every player until you say you're OK.</p>
+        </>
+      )}
+      <ul class="safety-list">
+        <li>Never run into roads. Stop and look at every crossing.</li>
+        <li>Stay out of private property, building sites, railways and water.</li>
+        <li>Play in daylight or well-lit areas, and stick together after dark.</li>
+      </ul>
+    </Sheet>
+  );
+}
+
+function RadioSheet({ s, v, onClose }: { s: SessionBase; v: PlayerView; onClose: () => void }) {
+  const [text, setText] = useState('');
+  const [rec, setRec] = useState<VoiceRecorder | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const role = roleOf(v);
+  const chipsKey = role.key === 'tagger' || role.key === 'agent' ? 'tagger' : role.key === 'runner' || role.key === 'crew' ? 'runner' : 'spec';
+  const chips = QUICK_CHIPS[chipsKey];
+  const undercover = v.settings.mode === 'undercover';
+  const channel = !v.you.team || v.you.status === 'caught' ? 'Spectators' : undercover ? 'Everyone' : v.you.team === 'tagger' ? 'Taggers only' : 'Runners only';
+  const voiceOk = voiceSupported() && v.you.status === 'free' && (v.settings.voice === 'all' || (v.settings.voice === 'taggers' && v.you.team === 'tagger'));
+
+  useEffect(() => {
+    list.current?.scrollTo({ top: list.current.scrollHeight });
+  }, [v.feed.length]);
+
+  const send = async (t: string) => {
+    const clean = t.trim();
+    if (!clean) return;
+    const r = await act(s, { t: 'radio', text: clean }, false);
+    if (r.ok) setText('');
+  };
+
+  const startRec = async () => {
+    const r = new VoiceRecorder();
+    const ok = await r.start(() => void stopRec(r));
+    if (!ok) {
+      app.toast('Microphone not available. Allow it in your browser settings.', 'bad');
+      return;
+    }
+    setRec(r);
+  };
+  const stopRec = async (r = rec) => {
+    if (!r) return;
+    setRec(null);
+    const clip = await r.stop();
+    if (clip) {
+      s.sendVoice(clip);
+      app.toast('Voice clip sent', 'good', 1500);
+    }
+  };
+
+  return (
+    <Sheet title={`Radio · ${channel}`} onClose={onClose} tall class="radio-sheet">
+      <div class="radio-log" ref={list}>
+        {v.feed.length === 0 && <p class="muted">Nothing yet. Messages here only go to your channel.</p>}
+        {v.feed.map((f: FeedItem) => (f.kind === 'chat' ? <ChatLine v={v} f={f} /> : <LogLine f={f} />))}
+      </div>
+      <div class="chips">
+        {chips.map((c) => (
+          <button class="chip chip-quick" onClick={() => void send(c)}>
+            {c}
+          </button>
+        ))}
+      </div>
+      <form
+        class="radio-input"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send(text);
+        }}
+      >
+        <input value={text} maxLength={200} placeholder="Message your channel" onInput={(e) => setText((e.target as HTMLInputElement).value)} enterKeyHint="send" />
+        {voiceOk && (
+          <button
+            type="button"
+            class={`icon-btn solid mic ${rec ? 'rec' : ''}`}
+            aria-label="Hold to talk"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              void startRec();
+            }}
+            onPointerUp={() => void stopRec()}
+            onPointerLeave={() => rec && void stopRec()}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            <Icon name="mic" />
+          </button>
+        )}
+        <button type="submit" class="icon-btn solid" aria-label="Send" disabled={!text.trim()}>
+          <Icon name="send" />
+        </button>
+      </form>
+    </Sheet>
+  );
+}
+
+function ChatLine({ v, f }: { v: PlayerView; f: FeedItem }) {
+  const p = v.players.find((x) => x.id === f.from);
+  const mine = f.from === v.me;
+  return (
+    <div class={`chat ${mine ? 'mine' : ''}`}>
+      {!mine && <Avatar emoji={p?.emoji ?? '🙂'} color={p?.color ?? '#3D7BFF'} size={28} />}
+      <div class="bubble">
+        {!mine && <b>{p?.name ?? 'Someone'}</b>}
+        <span>{f.text}</span>
+      </div>
+      <time>{f.g >= 0 ? fmtClock(f.g) : ''}</time>
+    </div>
+  );
+}
+
+function LogLine({ f }: { f: FeedItem }) {
+  return (
+    <div class={`log tone-${f.tone ?? 'info'}`}>
+      <time>{f.g >= 0 ? fmtClock(f.g) : '·'}</time>
+      <span>{f.text}</span>
+    </div>
+  );
+}
+

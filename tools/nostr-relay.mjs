@@ -3,9 +3,11 @@
 //   node tools/nostr-relay.mjs [port]
 import { WebSocketServer } from 'ws';
 
-export function startRelay({ port = 7447, latencyMs = 0, dropRate = 0, rateLimitPerMin = 0, log = false } = {}) {
+export function startRelay({ port = 7447, latencyMs = 0, dropRate = 0, rateLimitPerMin = 0, log = false, capture = false } = {}) {
   const wss = new WebSocketServer({ port });
   const clients = new Set();
+  /** Raw event contents seen (when capture is on), for privacy checks in tests. */
+  const captured = [];
   const stats = { events: 0, delivered: 0, dropped: 0, limited: 0, bytes: 0, maxEvent: 0, connections: 0 };
 
   const matches = (f, ev) => {
@@ -51,6 +53,7 @@ export function startRelay({ port = 7447, latencyMs = 0, dropRate = 0, rateLimit
           c.sent.push(now);
         }
         stats.events++;
+        if (capture) captured.push(JSON.stringify(ev));
         const size = JSON.stringify(ev).length;
         stats.bytes += size;
         stats.maxEvent = Math.max(stats.maxEvent, size);
@@ -83,6 +86,7 @@ export function startRelay({ port = 7447, latencyMs = 0, dropRate = 0, rateLimit
     url: `ws://127.0.0.1:${port}`,
     stats,
     clients,
+    captured,
     /** Drop every connection (simulates a relay blip). */
     kickAll() {
       for (const c of clients) c.ws.terminate();

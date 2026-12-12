@@ -447,6 +447,11 @@ export class HostSession extends SessionBase {
     return this.pool?.relays() ?? [];
   }
 
+  /** Save the game right now (before the page unloads). */
+  saveNow() {
+    if (!this.closed) this.persist(Date.now(), true);
+  }
+
   /** Stop hosting. Tells every phone the game is over and forgets the saved game. */
   close(reason = 'closed') {
     if (this.closed) return;

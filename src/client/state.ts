@@ -1,0 +1,323 @@
+// App-wide state: profile, preferences, round history and the current game session.
+import { useEffect, useReducer } from 'preact/hooks';
+import type { LatLng, PlayerView, Settings, Team } from '../engine/types';
+import { HostSession, loadSavedHost, type SavedHost } from '../net/host';
+import { RelayClientSession, JOIN_SAVE_KEY, type SavedJoin } from '../net/client';
+import type { SessionBase } from '../net/session';
+import { makeCode, AVATARS, PLAYER_COLOURS } from '../engine/words';
+import { randomId } from '../net/crypto';
+import { relayOverride } from './config';
+import { locator } from './device/locator';
+import { setFeedbackPrefs } from './device/feedback';
+import { defaultSettings } from '../engine/settings';
+
+export interface Profile {
+  name: string;
+  emoji: string;
+  color: string;
+}
+
+export interface Prefs {
+  units: 'metric' | 'imperial';
+  mapTheme: 'auto' | 'day' | 'night';
+  sound: boolean;
+  vibrate: boolean;
+  keepAwake: boolean;
+  simGps: boolean;
+  onboarded: boolean;
+  ageOk: boolean;
+  ranksOn: boolean;
+  lastSettings?: Partial<Settings>;
+  presets: { name: string; settings: Partial<Settings> }[];
+  pid?: string;
+}
+
+export interface RoundRecord {
+  id: string;
+  code: string;
+  round: number;
+  endedAt: number;
+  mode: Settings['mode'];
+  team: Team;
+  startTeam: Team;
+  won: boolean | null;
+  winner: string;
+  reason: string;
+  points: number;
+  counted: boolean;
+  tags: number;
+  survivedMs: number;
+  distanceM: number;
+  topSpeed: number;
+  players: number;
+  place: number;
+  practice: boolean;
+  agent?: boolean;
+  trail: LatLng[];
+  playedWith: { name: string; emoji: string; color: string; seasonPts?: number }[];
+}
+
+export interface Toast {
+  id: number;
+  text: string;
+  tone?: 'good' | 'bad' | 'info' | 'urgent';
+}
+
+const LS = {
+  get<T>(k: string, fallback: T): T {
+    try {
+      const raw = localStorage.getItem(k);
+      return raw ? (JSON.parse(raw) as T) : fallback;
+    } catch {
+      return fallback;
+    }
+  },
+  set(k: string, v: unknown) {
+    try {
+      localStorage.setItem(k, JSON.stringify(v));
+    } catch {}
+  },
+};
+
+function defaultPrefs(): Prefs {
+  return { units: 'metric', mapTheme: 'auto', sound: true, vibrate: true, keepAwake: true, simGps: false, onboarded: false, ageOk: false, ranksOn: true, presets: [] };
+}
+
+export function seasonKey(t = Date.now()): string {
+  const d = new Date(t);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+export function seasonEnds(t = Date.now()): number {
+  const d = new Date(t);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+}
+
+class AppStore {
+  profile: Profile | null = LS.get<Profile | null>('tq.profile', null);
+  prefs: Prefs = { ...defaultPrefs(), ...LS.get<Partial<Prefs>>('tq.prefs', {}) };
+  history: RoundRecord[] = LS.get<RoundRecord[]>('tq.history', []);
+  session: SessionBase | null = null;
+  toasts: Toast[] = [];
+  /** Code from an invite link waiting to be joined. */
+  pendingJoin: string | null = null;
+  private listeners = new Set<() => void>();
+  private unsubSession: (() => void) | null = null;
+  private recorded = new Set<string>();
+  private toastSeq = 0;
+
+  constructor() {
+    if (!this.prefs.pid) {
+      this.prefs.pid = 'u' + randomId(9);
+      LS.set('tq.prefs', this.prefs);
+    }
+    setFeedbackPrefs(this.prefs.sound, this.prefs.vibrate);
+    if (this.prefs.simGps) locator.setSimulated(true);
+  }
+
+  subscribe(fn: () => void) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+  emit() {
+    for (const fn of this.listeners) fn();
+  }
+
+  setProfile(p: Profile) {
+    this.profile = p;
+    LS.set('tq.profile', p);
+    this.emit();
+    const s = this.session;
+    if (s && s.view?.phase === 'lobby') void s.send({ t: 'profile', ...p });
+  }
+
+  setPrefs(patch: Partial<Prefs>) {
+    this.prefs = { ...this.prefs, ...patch };
+    LS.set('tq.prefs', this.prefs);
+    setFeedbackPrefs(this.prefs.sound, this.prefs.vibrate);
+    if (patch.simGps != null) locator.setSimulated(patch.simGps);
+    this.emit();
+  }
+
+  toast(text: string, tone: Toast['tone'] = 'info', ms = 4200) {
+    const id = ++this.toastSeq;
+    this.toasts = [...this.toasts.slice(-2), { id, text, tone }];
+    this.emit();
+    setTimeout(() => {
+      this.toasts = this.toasts.filter((t) => t.id !== id);
+      this.emit();
+    }, ms);
+  }
+
+  // ---------- season ----------
+  seasonRounds(key = seasonKey()) {
+    return this.history.filter((r) => r.counted && seasonKey(r.endedAt) === key);
+  }
+  seasonPoints(key = seasonKey()) {
+    return this.seasonRounds(key).reduce((s, r) => s + r.points, 0);
+  }
+
+  // ---------- sessions ----------
+  private attach(s: SessionBase) {
+    this.unsubSession?.();
+    this.session = s;
+    try {
+      sessionStorage.setItem('tq.active', s.code);
+    } catch {}
+    this.unsubSession = s.subscribe(() => {
+      this.maybeRecord(s);
+      this.emit();
+    });
+    this.emit();
+  }
+
+  private profileOrDefault(): Profile {
+    return this.profile ?? { name: 'Player', emoji: AVATARS[0], color: PLAYER_COLOURS[0] };
+  }
+
+  async host(online: boolean, settings?: Partial<Settings>): Promise<HostSession> {
+    this.endSession(false);
+    const fix = locator.fix;
+    const base = { ...defaultSettings(), ...(this.prefs.lastSettings || {}), ...(settings || {}) } as Settings;
+    if (fix && base.zone.kind === 'circle') base.zone = { ...base.zone, c: { lat: fix.lat, lng: fix.lng } };
+    if (fix && base.zone.kind === 'poly') base.zone = { kind: 'circle', c: { lat: fix.lat, lng: fix.lng }, r: 400 };
+    base.units = this.prefs.units;
+    base.practice = !online;
+    const code = makeCode(() => {
+      const a = new Uint32Array(1);
+      crypto.getRandomValues(a);
+      return a[0] / 2 ** 32;
+    });
+    const s = await HostSession.create({
+      code,
+      pid: this.prefs.pid!,
+      profile: this.profileOrDefault(),
+      settings: base,
+      online,
+      relays: relayOverride(),
+      seasonPts: this.prefs.ranksOn ? this.seasonPoints() : undefined,
+    });
+    this.attach(s);
+    return s;
+  }
+
+  async resumeHost(saved: SavedHost): Promise<HostSession> {
+    this.endSession(false);
+    const s = await HostSession.create({ code: saved.code, pid: saved.pid, profile: this.profileOrDefault(), online: saved.online, saved, relays: relayOverride() });
+    this.attach(s);
+    return s;
+  }
+
+  async join(code: string): Promise<RelayClientSession> {
+    this.endSession(false);
+    const s = await RelayClientSession.join({ code, profile: this.profileOrDefault(), seasonPts: this.prefs.ranksOn ? this.seasonPoints() : undefined, relays: relayOverride() });
+    this.attach(s);
+    return s;
+  }
+
+  savedHost(): SavedHost | null {
+    const s = loadSavedHost();
+    if (!s || s.room.phase === 'over' || (this.session && this.session.code === s.code)) return null;
+    return s;
+  }
+
+  savedJoin(): SavedJoin | null {
+    const s = LS.get<SavedJoin | null>(JOIN_SAVE_KEY, null);
+    if (!s || Date.now() - s.savedAt > 6 * 3600_000) return null;
+    if (this.session && this.session.code === s.code) return null;
+    return s;
+  }
+
+  forgetSaved() {
+    try {
+      localStorage.removeItem('tq.host');
+      localStorage.removeItem(JOIN_SAVE_KEY);
+    } catch {}
+    this.emit();
+  }
+
+  /** Leave the current game. Hosts end it for everyone. */
+  endSession(tellOthers = true) {
+    const s = this.session;
+    if (!s) return;
+    this.unsubSession?.();
+    this.unsubSession = null;
+    this.session = null;
+    try {
+      sessionStorage.removeItem('tq.active');
+    } catch {}
+    if (s instanceof HostSession) {
+      if (tellOthers) s.close('host left');
+      else s.suspend();
+    } else if (s instanceof RelayClientSession) {
+      if (tellOthers) void s.leave();
+      else s.close();
+    } else s.close();
+    this.emit();
+  }
+
+  // ---------- history ----------
+  private maybeRecord(s: SessionBase) {
+    const v = s.view;
+    if (!v || v.phase !== 'over' || !v.result) return;
+    const key = `${v.code}:${v.round}:${v.result.endedAt}`;
+    if (this.recorded.has(key) || this.history.some((h) => h.id === key)) return;
+    this.recorded.add(key);
+    const me = v.result.standings.find((x) => x.pid === v.me);
+    if (!me) return;
+    const won = winnerIsMine(v, me.team, me.startTeam, me.undercover);
+    const trailSrc = s instanceof HostSession ? s.room.player(v.me)?.trail ?? [] : [];
+    const step = Math.max(1, Math.ceil(trailSrc.length / 200));
+    const rec: RoundRecord = {
+      id: key,
+      code: v.code,
+      round: v.round,
+      endedAt: v.result.endedAt,
+      mode: v.settings.mode,
+      team: me.team,
+      startTeam: me.startTeam,
+      won,
+      winner: v.result.winner,
+      reason: v.result.reason,
+      points: me.points,
+      counted: v.result.counted,
+      tags: me.tags,
+      survivedMs: me.survivedMs,
+      distanceM: me.distanceM,
+      topSpeed: me.topSpeed,
+      players: v.result.standings.length,
+      place: v.result.standings.findIndex((x) => x.pid === v.me) + 1,
+      practice: v.settings.practice,
+      agent: me.undercover,
+      trail: trailSrc.filter((_, i) => i % step === 0).map((p) => ({ lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6) })),
+      playedWith: v.players.filter((p) => p.id !== v.me && !p.isBot).map((p) => ({ name: p.name, emoji: p.emoji, color: p.color, seasonPts: p.seasonPts })),
+    };
+    this.history = [rec, ...this.history].slice(0, 200);
+    LS.set('tq.history', this.history);
+  }
+
+  /** Attach a trail recorded on this phone to the latest round (players record their own). */
+  attachTrail(id: string, trail: LatLng[]) {
+    const r = this.history.find((h) => h.id === id);
+    if (!r || r.trail.length) return;
+    r.trail = trail;
+    LS.set('tq.history', this.history);
+  }
+}
+
+export function winnerIsMine(v: PlayerView, team: Team, startTeam: Team, agent?: boolean): boolean | null {
+  const w = v.result?.winner;
+  if (!w || w === 'none') return null;
+  if (v.settings.mode === 'undercover') return agent ? w === 'agents' : w === 'crew';
+  if (v.settings.mode === 'infection') return startTeam === 'runner' && team === 'runner' ? w === 'runner' : w === 'tagger';
+  return w === team;
+}
+
+export const app = new AppStore();
+
+/** Re-render when the app store (or the current session) changes. */
+export function useApp(): AppStore {
+  const [, force] = useReducer((x: number) => x + 1, 0);
+  useEffect(() => app.subscribe(() => force(0)), []);
+  return app;
+}

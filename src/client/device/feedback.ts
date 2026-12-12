@@ -1,0 +1,177 @@
+// Sounds, vibration, screen wake lock, torch and compass: the "phone referee" senses.
+
+let ctx: AudioContext | null = null;
+let soundOn = true;
+let vibrateOn = true;
+
+export function setFeedbackPrefs(sound: boolean, vibrate: boolean) {
+  soundOn = sound;
+  vibrateOn = vibrate;
+}
+
+/** Call from a tap so browsers allow audio later. */
+export function unlockAudio() {
+  try {
+    if (!ctx) ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+    if (ctx.state === 'suspended') void ctx.resume();
+  } catch {}
+}
+
+function tone(freq: number, start: number, dur: number, type: OscillatorType = 'sine', gain = 0.18) {
+  if (!ctx) return;
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, ctx.currentTime + start);
+  g.gain.setValueAtTime(0.0001, ctx.currentTime + start);
+  g.gain.exponentialRampToValueAtTime(gain, ctx.currentTime + start + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + start + dur);
+  o.connect(g).connect(ctx.destination);
+  o.start(ctx.currentTime + start);
+  o.stop(ctx.currentTime + start + dur + 0.05);
+}
+
+export type Cue = 'ping' | 'pinged' | 'tag' | 'zone' | 'start' | 'good' | 'urgent' | 'tick' | 'msg';
+
+const PATTERNS: Record<Cue, { v: number[]; play: () => void }> = {
+  ping: { v: [80, 60, 80], play: () => (tone(880, 0, 0.12), tone(1320, 0.14, 0.18)) },
+  pinged: { v: [200, 80, 200, 80, 200], play: () => (tone(660, 0, 0.12, 'square', 0.1), tone(660, 0.18, 0.12, 'square', 0.1), tone(990, 0.36, 0.2, 'square', 0.1)) },
+  tag: { v: [400, 100, 400], play: () => (tone(220, 0, 0.3, 'sawtooth', 0.12), tone(165, 0.3, 0.4, 'sawtooth', 0.12)) },
+  zone: { v: [150, 80, 150, 80, 150], play: () => (tone(740, 0, 0.1, 'triangle'), tone(740, 0.15, 0.1, 'triangle'), tone(740, 0.3, 0.1, 'triangle')) },
+  start: { v: [100, 50, 100, 50, 300], play: () => (tone(523, 0, 0.12), tone(659, 0.12, 0.12), tone(784, 0.24, 0.12), tone(1047, 0.36, 0.3)) },
+  good: { v: [60, 40, 60], play: () => (tone(784, 0, 0.1), tone(1047, 0.1, 0.2)) },
+  urgent: { v: [300, 100, 300, 100, 300], play: () => (tone(988, 0, 0.15, 'square', 0.1), tone(784, 0.18, 0.15, 'square', 0.1), tone(988, 0.36, 0.15, 'square', 0.1)) },
+  tick: { v: [30], play: () => tone(1200, 0, 0.05, 'sine', 0.08) },
+  msg: { v: [40], play: () => tone(1046, 0, 0.08, 'sine', 0.1) },
+};
+
+export function cue(c: Cue) {
+  const p = PATTERNS[c];
+  if (vibrateOn && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(p.v);
+    } catch {}
+  }
+  if (soundOn) {
+    try {
+      unlockAudio();
+      p.play();
+    } catch {}
+  }
+}
+
+// ---------- wake lock ----------
+let wakeLock: any = null;
+let wantAwake = false;
+
+async function acquire() {
+  try {
+    if (!wantAwake || document.visibilityState !== 'visible') return;
+    if (wakeLock) return;
+    wakeLock = await (navigator as any).wakeLock?.request('screen');
+    wakeLock?.addEventListener?.('release', () => {
+      wakeLock = null;
+    });
+  } catch {
+    wakeLock = null;
+  }
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void acquire();
+  });
+}
+
+export function keepAwake(on: boolean) {
+  wantAwake = on;
+  if (on) void acquire();
+  else if (wakeLock) {
+    try {
+      wakeLock.release();
+    } catch {}
+    wakeLock = null;
+  }
+}
+
+export function wakeLockSupported() {
+  return typeof navigator !== 'undefined' && 'wakeLock' in navigator;
+}
+
+// ---------- torch ----------
+let torchTrack: MediaStreamTrack | null = null;
+
+/** Turn the camera torch on or off. Returns false where the browser can't (e.g. iPhone Safari). */
+export async function setTorch(on: boolean): Promise<boolean> {
+  try {
+    if (!on) {
+      torchTrack?.stop();
+      torchTrack = null;
+      return true;
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    const track = stream.getVideoTracks()[0];
+    const caps: any = (track as any).getCapabilities?.() ?? {};
+    if (!caps.torch) {
+      track.stop();
+      return false;
+    }
+    await track.applyConstraints({ advanced: [{ torch: true } as any] });
+    torchTrack = track;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ---------- compass ----------
+type HeadingFn = (deg: number) => void;
+let headingHandler: ((e: any) => void) | null = null;
+
+export async function startCompass(fn: HeadingFn): Promise<boolean> {
+  stopCompass();
+  const D: any = (window as any).DeviceOrientationEvent;
+  if (!D) return false;
+  try {
+    if (typeof D.requestPermission === 'function') {
+      const r = await D.requestPermission();
+      if (r !== 'granted') return false;
+    }
+  } catch {
+    return false;
+  }
+  headingHandler = (e: any) => {
+    let h: number | null = null;
+    if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;
+    else if (e.absolute && typeof e.alpha === 'number') h = 360 - e.alpha;
+    if (h != null && isFinite(h)) fn(h);
+  };
+  window.addEventListener('deviceorientationabsolute', headingHandler as any);
+  window.addEventListener('deviceorientation', headingHandler as any);
+  return true;
+}
+
+export function stopCompass() {
+  if (!headingHandler) return;
+  window.removeEventListener('deviceorientationabsolute', headingHandler as any);
+  window.removeEventListener('deviceorientation', headingHandler as any);
+  headingHandler = null;
+}
+
+// ---------- sharing ----------
+export async function shareOrCopy(data: { title?: string; text?: string; url?: string; files?: File[] }): Promise<'shared' | 'copied' | 'failed'> {
+  try {
+    if (navigator.share && (!data.files || (navigator as any).canShare?.({ files: data.files }))) {
+      await navigator.share(data);
+      return 'shared';
+    }
+  } catch (e: any) {
+    if (e?.name === 'AbortError') return 'failed';
+  }
+  try {
+    await navigator.clipboard.writeText([data.text, data.url].filter(Boolean).join(' '));
+    return 'copied';
+  } catch {
+    return 'failed';
+  }
+}

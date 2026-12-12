@@ -427,6 +427,16 @@ export class GameRoom {
         if (e) return e;
         return this.undoTag(cmd.pid, now);
       }
+      case 'hostTag': {
+        const e = needHost();
+        if (e) return e;
+        if (this.undercover) return { ok: false, error: 'mode', msg: 'In Undercover, settle it with a huddle vote.' };
+        if (this.s.phase !== 'hunt' && this.s.phase !== 'headstart') return { ok: false, error: 'not-hunt', msg: 'The round is not running.' };
+        const r = this.s.players[cmd.pid];
+        if (!r || r.status !== 'free' || r.team !== 'runner') return { ok: false, error: 'bad-target', msg: 'Only free runners can be marked as tagged.' };
+        this.catch(r, undefined, 'host', now);
+        return { ok: true, msg: `${r.name} marked as tagged.` };
+      }
       case 'radio':
         return this.radio(p, cmd.text, now);
       case 'help':
@@ -754,12 +764,12 @@ export class GameRoom {
         this.addFeed({ kind: 'tag', to: 'all', text: `${r.name} has been tagged. Somebody here is not who they seem.`, alert: true, tone: 'bad' }, now);
         if (by) this.addFeed({ kind: 'tag', to: by.id, text: `You secretly tagged ${r.name}.`, alert: true, tone: 'good' }, now);
       }
-    } else if (mode === 'infection' && how !== 'host') {
+    } else if (mode === 'infection') {
       r.team = 'tagger';
       r.status = 'free';
       r.powers = [];
       r.effects = {};
-      const why = how === 'zone' ? `${r.name} stayed outside the zone and got infected` : `${byName} infected ${r.name}`;
+      const why = how === 'zone' ? `${r.name} stayed outside the zone and got infected` : how === 'host' ? `The host marked ${r.name} as tagged` : `${byName} infected ${r.name}`;
       this.addFeed({ kind: 'tag', to: 'all', text: `${why}. They are tagging now!`, alert: true, tone: 'bad' }, now);
       this.addFeed({ kind: 'tag', to: r.id, text: "You've been infected! You're a tagger now. Go get them.", alert: true, tone: 'urgent' }, now);
     } else {

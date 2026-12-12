@@ -441,6 +441,7 @@ export type Command =
   | { t: 'tagCode'; code: string }
   | { t: 'utag'; target: string }
   | { t: 'undoTag'; pid: string }
+  | { t: 'hostTag'; pid: string }
   | { t: 'radio'; text: string }
   | { t: 'help'; on: boolean }
   | { t: 'huddle' }
