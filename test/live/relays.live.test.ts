@@ -9,6 +9,7 @@ import { RelayClientSession } from '../../src/net/client';
 import { MemoryStore } from '../../src/net/session';
 import { roomTopic, randomId } from '../../src/net/crypto';
 import { offset } from '../../src/engine/geo';
+import { GLYPHS_URL, TILE_SOURCE_URL } from '../../src/client/map/style';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const C = { lat: 51.5073, lng: -0.1657 };
@@ -45,6 +46,33 @@ async function checkRelay(url: string): Promise<{ url: string; ok: boolean; ms?:
     b.close();
   }
 }
+
+describe('live map tiles', () => {
+  it('serves the vector tiles, layers and fonts the Tag Quest map style uses', async () => {
+    const tj = await (await fetch(TILE_SOURCE_URL)).json();
+    const layers = (tj.vector_layers ?? []).map((l: { id: string }) => l.id);
+    const needed = ['transportation', 'transportation_name', 'building', 'water', 'waterway', 'landcover', 'landuse', 'park', 'place', 'water_name'];
+    const missing = needed.filter((l) => !layers.includes(l));
+    note(`tiles: ${tj.tiles?.[0]} (maxzoom ${tj.maxzoom}); missing layers: ${missing.join(', ') || 'none'}`);
+    expect(missing).toEqual([]);
+    // a z14 tile over Hyde Park, London
+    const z = 14,
+      n = 2 ** z;
+    const x = Math.floor(((C.lng + 180) / 360) * n);
+    const y = Math.floor(((1 - Math.log(Math.tan((C.lat * Math.PI) / 180) + 1 / Math.cos((C.lat * Math.PI) / 180)) / Math.PI) / 2) * n);
+    const tileUrl = String(tj.tiles[0]).replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
+    const tile = await fetch(tileUrl);
+    const bytes = (await tile.arrayBuffer()).byteLength;
+    note(`London z14 tile: HTTP ${tile.status}, ${bytes} bytes, CORS ${tile.headers.get('access-control-allow-origin')}`);
+    expect(tile.status).toBe(200);
+    expect(bytes).toBeGreaterThan(1000);
+    for (const font of ['Noto Sans Regular', 'Noto Sans Bold']) {
+      const g = await fetch(GLYPHS_URL.replace('{fontstack}', encodeURIComponent(font)).replace('{range}', '0-255'));
+      note(`glyphs ${font}: HTTP ${g.status}`);
+      expect(g.status).toBe(200);
+    }
+  }, 60_000);
+});
 
 describe('live public relays', () => {
   it('pass Tag Quest events on most relays', async () => {
