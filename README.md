@@ -1,5 +1,7 @@
 # Tag Quest
 
+<p align="center"><img src="public/icons/og.jpg" width="720" alt="Tag Quest: TAG QUEST with the Q drawn as a scope, over the line Real-world tag, refereed by your phone"></p>
+
 **Real-world tag, refereed by your phone.** One person hosts, friends join with a 6-letter code, and the phone runs the game: the head start, the clock, location pings, a shrinking zone, tags, team radio and the scoreboard. Runners hide; taggers hunt using pings that show where runners *were*.
 
 **Play it:** <https://umbrit.github.io/tagquest/> (works in Chrome on Android and Safari on iPhone; add it to your home screen for a full-screen app).
@@ -75,8 +77,19 @@ npm run deploy       # publish dist/ to GitHub Pages (CI does this on every push
 
 URL switches for testing: `?sim=1` (simulated GPS), `?relays=wss://a,wss://b` (custom relays), `?tiles=<TileJSON URL>` (custom map tiles).
 
-Code map: `src/engine` (pure game rules, shared by everything and fully tested), `src/net` (encryption, relays, host and player sessions), `src/client` (Preact UI, map, device features), `e2e` (browser tests with a synthetic map), `tools` (local relay, icon renderer, deploy).
+Code map: `src/engine` (pure game rules, shared by everything and fully tested), `src/net` (encryption, relays, host and player sessions), `src/client` (Preact UI, map, device features), `e2e` (browser tests with a synthetic map), `tools` (local relay, logo builder and icon renderer, deploy).
+
+## Logos
+
+Two logos, both in `src/client/brand/` (made by `tools/brand/logos.mjs`; run `npm run icons` after changing it, which also renders the PNG icons and the share image):
+
+| Logo | Use it for |
+| --- | --- |
+| <img src="src/client/brand/crest.svg" width="180" alt="The crest logo"><br>**Crest** (`crest.svg`, `icon.svg` on its tile, `favicon.svg` for browser tabs) | The main logo: square and portrait spots. App and home-screen icon, welcome screen, round cards, profile pictures. |
+| <img src="public/icons/og.jpg" width="260" alt="The banner logo"><br>**Banner** (`banner.svg`, `banner-compact.svg` without the HIDE • HUNT • TAG line) | Landscape and wide spots. Headers, link previews, posters and banners, wide screens. |
+
+The logos are drawn for dark backgrounds (navy `#071233` or the app's blues). Their lettering is stored as shapes, so they need no fonts.
 
 ## Credits
 
-Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL), tiles by [OpenFreeMap](https://openfreemap.org) using the [OpenMapTiles](https://openmaptiles.org) schema. Rendering by [MapLibre GL JS](https://maplibre.org). Fonts: Unbounded and Inter (SIL Open Font License). Tag Quest's name, logo, style and code are original.
+Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL), tiles by [OpenFreeMap](https://openfreemap.org) using the [OpenMapTiles](https://openmaptiles.org) schema. Rendering by [MapLibre GL JS](https://maplibre.org). Fonts: Unbounded and Inter (SIL Open Font License). Logo lettering drawn from Russo One, Saira Condensed, Black Ops One and Bebas Neue (SIL Open Font License). Tag Quest's name, logos, style and code are original.

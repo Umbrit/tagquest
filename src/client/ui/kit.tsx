@@ -1,4 +1,9 @@
 // Small UI kit: icons, logo, buttons, sheets, steppers, avatars.
+import crestUrl from '../brand/crest.svg';
+import iconUrl from '../brand/icon.svg';
+import bannerUrl from '../brand/banner.svg';
+import bannerCompactUrl from '../brand/banner-compact.svg';
+import { LOGO_SIZE } from '../brand/sizes';
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
@@ -77,39 +82,26 @@ export function Icon({ name, size = 22, class: cls, fill }: { name: string; size
   );
 }
 
-/** The mark as a standalone SVG string (round cards, icons). */
-export const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4D86FF"/><stop offset="1" stop-color="#1133C4"/></linearGradient></defs><rect width="512" height="512" rx="116" fill="url(#g)"/><path d="M318 150a118 118 0 0 1 70 70" stroke="#8FE3FF" stroke-width="30" fill="none" stroke-linecap="round"/><path d="M332 82a186 186 0 0 1 124 124" stroke="#8FE3FF" stroke-width="30" fill="none" stroke-linecap="round" opacity="0.55"/><path d="M222 108c-68 0-122 53-122 120 0 86 122 182 122 182s122-96 122-182c0-67-54-120-122-120z" fill="#fff"/><circle cx="222" cy="226" r="46" fill="#1E4FE0"/><path d="M150 436h144" stroke="#8FE3FF" stroke-width="26" stroke-linecap="round" opacity="0.9"/></svg>`;
+/** Logo files (made by tools/brand/logos.mjs), for code that draws them itself, such as round cards. */
+export const LOGO_URL = { crest: crestUrl, icon: iconUrl, banner: bannerUrl, bannerCompact: bannerCompactUrl } as const;
+export { LOGO_SIZE };
 
-/** The Tag Quest mark: a location pin sending out a ping. */
-export function LogoMark({ size = 56 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 512 512" aria-hidden="true">
-      <defs>
-        <linearGradient id="tqg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#4D86FF" />
-          <stop offset="1" stop-color="#1133C4" />
-        </linearGradient>
-      </defs>
-      <rect width="512" height="512" rx="116" fill="url(#tqg)" />
-      <path d="M318 150a118 118 0 0 1 70 70" stroke="#8FE3FF" stroke-width="30" fill="none" stroke-linecap="round" />
-      <path d="M332 82a186 186 0 0 1 124 124" stroke="#8FE3FF" stroke-width="30" fill="none" stroke-linecap="round" opacity="0.55" />
-      <path d="M222 108c-68 0-122 53-122 120 0 86 122 182 122 182s122-96 122-182c0-67-54-120-122-120z" fill="#fff" />
-      <circle cx="222" cy="226" r="46" fill="#1E4FE0" />
-      <path d="M150 436h144" stroke="#8FE3FF" stroke-width="26" stroke-linecap="round" opacity="0.9" />
-    </svg>
-  );
+const tall = (width: number, s: { w: number; h: number }) => Math.round((width * s.h) / s.w);
+
+/** The app icon: the crest on its blue tile. Decorative, so screen readers skip it. */
+export function AppIcon({ size = 56 }: { size?: number }) {
+  return <img class="app-icon" src={iconUrl} width={size} height={size} alt="" aria-hidden="true" draggable={false} />;
 }
 
-export function Wordmark({ size = 'lg' }: { size?: 'sm' | 'lg' }) {
-  return (
-    <div class={`wordmark wm-${size}`}>
-      <LogoMark size={size === 'lg' ? 64 : 34} />
-      <div class="wm-text">
-        <span class="wm-tag">TAG</span>
-        <span class="wm-quest">QUEST</span>
-      </div>
-    </div>
-  );
+/** The main logo, for square and portrait spots: the winged crest with TAG QUEST on its banner. */
+export function CrestLogo({ width = 280, alt = 'Tag Quest', class: cls }: { width?: number; alt?: string; class?: string }) {
+  return <img class={`crest-logo ${cls ?? ''}`} src={crestUrl} width={width} height={tall(width, LOGO_SIZE.crest)} alt={alt} draggable={false} />;
+}
+
+/** The banner logo, for landscape and wide spots: TAG QUEST with the Q as a scope. full adds the HIDE • HUNT • TAG line. */
+export function BannerLogo({ width = 220, full = false, alt = 'Tag Quest', class: cls }: { width?: number; full?: boolean; alt?: string; class?: string }) {
+  const size = full ? LOGO_SIZE.banner : LOGO_SIZE.bannerCompact;
+  return <img class={`banner-logo ${cls ?? ''}`} src={full ? bannerUrl : bannerCompactUrl} width={width} height={tall(width, size)} alt={alt} draggable={false} />;
 }
 
 type BtnProps = JSX.HTMLAttributes<HTMLButtonElement> & {

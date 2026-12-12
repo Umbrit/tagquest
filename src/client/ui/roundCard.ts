@@ -2,7 +2,7 @@
 import type { LatLng, Mode } from '../../engine/types';
 import { formatDistance, formatSpeed } from '../../engine/geo';
 import { modeName } from '../../engine/settings';
-import { LOGO_SVG, fmtClock } from './kit';
+import { LOGO_SIZE, LOGO_URL, fmtClock } from './kit';
 
 export interface CardData {
   headline: string;
@@ -70,15 +70,16 @@ export async function makeRoundCard(d: CardData): Promise<Blob | null> {
     ctx.stroke();
   }
 
+  // The crest logo, top left (it carries the name on its banner).
   try {
-    const logo = await loadImage('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(LOGO_SVG));
-    ctx.drawImage(logo, 72, 72, 96, 96);
-  } catch {}
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = `800 44px ${display}`;
-  ctx.fillText('TAG', 188, 116);
-  ctx.fillStyle = '#8FE3FF';
-  ctx.fillText('QUEST', 188, 164);
+    const logo = await loadImage(LOGO_URL.crest);
+    const lw = 236;
+    ctx.drawImage(logo, 60, 52, lw, Math.round((lw * LOGO_SIZE.crest.h) / LOGO_SIZE.crest.w));
+  } catch {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `800 44px ${display}`;
+    ctx.fillText('TAG QUEST', 72, 140);
+  }
 
   ctx.textAlign = 'right';
   ctx.fillStyle = 'rgba(234,241,255,0.75)';
@@ -170,7 +171,13 @@ export async function makeRoundCard(d: CardData): Promise<Blob | null> {
     ctx.font = `600 28px ${body}`;
     ctx.fillText(label.toUpperCase(), x, 1110);
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = `800 46px ${display}`;
+    // Long values (like "15.1 km/h") shrink to fit their column instead of running into the next one.
+    let vs = 46;
+    ctx.font = `800 ${vs}px ${display}`;
+    while (ctx.measureText(val).width > sw - 22 && vs > 26) {
+      vs -= 2;
+      ctx.font = `800 ${vs}px ${display}`;
+    }
     ctx.fillText(val, x, 1172);
   });
 

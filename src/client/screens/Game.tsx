@@ -9,7 +9,7 @@ import { cue, keepAwake, type Cue } from '../device/feedback';
 import { playClip } from '../device/voice';
 import { haversine } from '../../engine/geo';
 import { formatCode } from '../../engine/words';
-import { Btn, Icon, LogoMark } from '../ui/kit';
+import { AppIcon, Btn, Icon } from '../ui/kit';
 import { Lobby } from './Lobby';
 import { Round } from './Round';
 import { Over } from './Over';
@@ -135,7 +135,7 @@ export function Game({ s }: { s: SessionBase }) {
   if (st === 'closed' && (!v || v.phase !== 'over')) {
     return (
       <div class="screen center-screen">
-        <LogoMark size={72} />
+        <AppIcon size={72} />
         <h2>Game over</h2>
         <p class="muted">{s.status.detail ?? 'This game has ended.'}</p>
         <Btn big onClick={() => app.endSession(false)}>
@@ -150,7 +150,7 @@ export function Game({ s }: { s: SessionBase }) {
     return (
       <div class="screen center-screen">
         <div class={`finder ${failed ? 'is-failed' : ''}`}>
-          <LogoMark size={84} />
+          <AppIcon size={84} />
           {!failed && <span class="finder-ring" />}
         </div>
         <div class="code-big">{formatCode(s.code)}</div>

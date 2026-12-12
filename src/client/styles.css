@@ -164,27 +164,23 @@ input::placeholder {
   display: inline-block;
   vertical-align: middle;
 }
-.wordmark {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+.app-icon,
+.crest-logo,
+.banner-logo {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
-.wm-text {
-  display: flex;
-  flex-direction: column;
-  font-family: var(--display);
-  font-weight: 800;
-  line-height: 0.95;
-  letter-spacing: 0.02em;
+.app-icon {
+  border-radius: 23%;
+  box-shadow: 0 10px 28px rgba(4, 12, 40, 0.45);
 }
-.wm-lg .wm-text {
-  font-size: 1.55rem;
-}
-.wm-sm .wm-text {
-  font-size: 0.95rem;
-}
-.wm-quest {
-  color: var(--ice);
+.home-logo {
+  margin: 0;
+  line-height: 0;
 }
 
 /* ---------- buttons ---------- */
@@ -700,7 +696,7 @@ body.in-round .toast {
   border: 3px solid var(--sky);
   animation: ring 1.6s ease-out infinite;
 }
-.finder.is-failed svg {
+.finder.is-failed .app-icon {
   filter: grayscale(0.6) opacity(0.7);
 }
 @keyframes ring {
@@ -1198,31 +1194,53 @@ body.in-round .toast {
   align-items: center;
   text-align: center;
 }
-.ob-logo {
+.ob-brand {
   position: relative;
   display: grid;
   place-items: center;
-  width: 220px;
-  height: 200px;
+  margin: 2px 0 6px;
+  line-height: 0;
 }
-.ob-ring {
+.ob-brand::before {
+  content: '';
   position: absolute;
-  border-radius: 50%;
-  border: 2.5px solid rgba(143, 227, 255, 0.5);
-  animation: ring 2.4s ease-out infinite;
-  width: 200px;
-  height: 200px;
+  inset: -18% -8%;
+  background: radial-gradient(closest-side, rgba(92, 200, 255, 0.28), rgba(92, 200, 255, 0));
+  pointer-events: none;
 }
-.ob-ring.r2 {
-  animation-delay: 1.2s;
+.ob-crest {
+  position: relative;
+  width: min(300px, 78vw);
+  animation: ob-pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) both;
 }
-.ob-title {
-  font-size: 3rem;
-  line-height: 0.9;
-  margin: 4px 0;
+.ob-banner {
+  position: relative;
+  display: none;
+  width: min(440px, 62vw);
 }
-.ob-title span {
-  color: var(--ice);
+/* Wide, short screens (a phone on its side) get the banner logo. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .ob-crest {
+    display: none;
+  }
+  .ob-banner {
+    display: block;
+  }
+}
+@keyframes ob-pop {
+  from {
+    transform: scale(0.82);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ob-crest {
+    animation: none;
+  }
 }
 .ob-lead {
   color: var(--muted);

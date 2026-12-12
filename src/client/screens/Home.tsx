@@ -8,7 +8,7 @@ import { app, seasonEnds, seasonKey, useApp, type RoundRecord } from '../state';
 import { locator } from '../device/locator';
 import { unlockAudio } from '../device/feedback';
 import { relayOverride, setRelayOverride, APP_VERSION } from '../config';
-import { Avatar, Btn, HoldButton, Icon, Segmented, Sheet, Toggle, Wordmark, fmtClock } from '../ui/kit';
+import { Avatar, BannerLogo, Btn, HoldButton, Icon, Segmented, Sheet, Toggle, fmtClock } from '../ui/kit';
 import { ProfileEditor, profileValid } from '../ui/ProfileEditor';
 import { TrailSketch } from '../ui/TrailSketch';
 import { HowToSheet } from './HowTo';
@@ -83,7 +83,9 @@ function PlayTab() {
   return (
     <div class="tab-page">
       <header class="home-head">
-        <Wordmark />
+        <h1 class="home-logo">
+          <BannerLogo width={214} />
+        </h1>
         <Avatar emoji={p.emoji} color={p.color} size={42} />
       </header>
       <p class="tagline">Real-world tag, refereed by your phone.</p>

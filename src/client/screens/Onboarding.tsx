@@ -4,7 +4,7 @@ import { AVATARS, PLAYER_COLOURS } from '../../engine/words';
 import { app, type Profile } from '../state';
 import { locator } from '../device/locator';
 import { unlockAudio } from '../device/feedback';
-import { Btn, Icon, LogoMark, Toggle } from '../ui/kit';
+import { BannerLogo, Btn, CrestLogo, Icon, Toggle } from '../ui/kit';
 import { ProfileEditor, profileValid } from '../ui/ProfileEditor';
 
 export function Onboarding() {
@@ -30,15 +30,9 @@ export function Onboarding() {
 
       {step === 0 && (
         <div class="ob-page ob-welcome">
-          <div class="ob-logo">
-            <LogoMark size={120} />
-            <span class="ob-ring r1" />
-            <span class="ob-ring r2" />
-          </div>
-          <h1 class="ob-title">
-            TAG
-            <br />
-            <span>QUEST</span>
+          <h1 class="ob-brand">
+            <CrestLogo width={300} class="ob-crest" />
+            <BannerLogo width={440} full class="ob-banner" />
           </h1>
           <p class="ob-lead">Real-world tag, refereed by your phone. Runners hide, taggers hunt, and the map gives everyone away a little at a time.</p>
           <ul class="ob-points">

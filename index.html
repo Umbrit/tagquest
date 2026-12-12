@@ -6,25 +6,34 @@
     <meta name="theme-color" content="#0B1F5C" />
     <meta name="color-scheme" content="dark" />
     <meta name="description" content="Tag Quest: real-world tag, refereed by your phone. Host a game, share the code, and hunt or hide across a live map." />
+    <meta property="og:type" content="website" />
     <meta property="og:title" content="Tag Quest" />
     <meta property="og:description" content="Real-world tag, refereed by your phone." />
-    <meta property="og:image" content="./icons/og.jpg" />
+    <!-- Link previews need full addresses: change these if the site moves. -->
+    <meta property="og:url" content="https://umbrit.github.io/tagquest/" />
+    <meta property="og:image" content="https://umbrit.github.io/tagquest/icons/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Tag Quest: the words TAG QUEST with the Q drawn as a scope" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Tag Quest" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="./icons/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="./icons/favicon-32.png" type="image/png" sizes="32x32" />
     <link rel="icon" href="./icons/icon-192.png" type="image/png" sizes="192x192" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <title>Tag Quest</title>
     <style>
       html,body{background:#071233;margin:0;height:100%}
-      #boot{position:fixed;inset:0;display:grid;place-items:center;color:#8FE3FF;font:700 14px system-ui,sans-serif;letter-spacing:.14em}
+      #boot{position:fixed;inset:0;display:grid;place-items:center;align-content:center;gap:16px;color:#8FE3FF;font:700 14px system-ui,sans-serif;letter-spacing:.14em}
+      #boot img{border-radius:23%;box-shadow:0 10px 28px rgba(4,12,40,.45)}
     </style>
   </head>
   <body>
-    <div id="app"><div id="boot">TAG QUEST</div></div>
+    <div id="app"><div id="boot"><img src="./icons/icon-192.png" width="96" height="96" alt="" />TAG QUEST</div></div>
     <noscript>Tag Quest needs JavaScript to run.</noscript>
     <script type="module" src="/src/client/main.tsx"></script>
   </body>
