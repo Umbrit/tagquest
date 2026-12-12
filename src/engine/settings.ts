@@ -1,0 +1,178 @@
+// House rules: defaults, presets, allowed steps and validation.
+import type { Mode, Settings, ZoneShape } from './types';
+import { polygonSelfIntersects, polygonSpan } from './geo';
+
+export const ROUND_STEPS = [10, 12, 15, 20, 25, 30, 40, 45, 60, 75, 90, 120, 180];
+export const PING_STEPS = [0, 1, 2, 3, 4, 5, 7, 10, 15, 20, 30];
+export const HEAD_STEPS = [0, 1, 2, 3, 4, 5, 7, 10, 15];
+export const RADIUS_STEPS = [100, 150, 200, 250, 300, 400, 500, 650, 800, 1000, 1250, 1500, 2000, 3000];
+export const MAX_POLY_SPAN_M = 6000;
+export const MAX_POLY_POINTS = 24;
+export const MIN_PLAYERS = 2; // two phones make a playable round (1 tagger + 1 runner)
+export const MAX_PLAYERS_RELAY = 60;
+export const MAX_PLAYERS_SERVER = 400;
+
+export const DEFAULT_CENTRE = { lat: 51.5079, lng: -0.1281 }; // Trafalgar Square, London
+
+export function defaultSettings(): Settings {
+  return {
+    mode: 'classic',
+    roundMin: 30,
+    pingMin: 4,
+    headStartMin: 2,
+    zone: { kind: 'circle', c: { ...DEFAULT_CENTRE }, r: 400 },
+    zoneBehaviour: 'shrink',
+    shrink: { startMin: 10, everyMin: 4, finalPct: 40, endSpot: 'centre' },
+    surge: { everyMin: 5, keepPct: 65 },
+    taggers: 0,
+    tagRule: 'both',
+    outExposeSec: 30,
+    outCatchSec: 120,
+    endgameRush: true,
+    drops: false,
+    voice: 'taggers',
+    hostPlays: true,
+    undercover: { agents: 0, quests: 5, huddles: 1, tagCooldownSec: 60, tagRangeM: 25, voteSec: 60 },
+    practice: false,
+    units: 'metric',
+  };
+}
+
+export interface Preset {
+  id: string;
+  name: string;
+  blurb: string;
+  patch: Partial<Settings> & { radius?: number };
+}
+
+export const PRESETS: Preset[] = [
+  {
+    id: 'sprint',
+    name: 'Sprint',
+    blurb: '15 min · ping every 2 · small zone',
+    patch: { roundMin: 15, pingMin: 2, headStartMin: 1, radius: 250, zoneBehaviour: 'shrink', shrink: { startMin: 5, everyMin: 2, finalPct: 45, endSpot: 'centre' } },
+  },
+  {
+    id: 'standard',
+    name: 'Standard',
+    blurb: '30 min · ping every 4 · 400 m',
+    patch: { roundMin: 30, pingMin: 4, headStartMin: 2, radius: 400, zoneBehaviour: 'shrink', shrink: { startMin: 10, everyMin: 4, finalPct: 40, endSpot: 'centre' } },
+  },
+  {
+    id: 'park',
+    name: 'Big park',
+    blurb: '60 min · ping every 5 · 800 m',
+    patch: { roundMin: 60, pingMin: 5, headStartMin: 3, radius: 800, zoneBehaviour: 'shrink', shrink: { startMin: 20, everyMin: 5, finalPct: 35, endSpot: 'centre' } },
+  },
+  {
+    id: 'citywide',
+    name: 'Citywide',
+    blurb: '90 min · ping every 7 · 1.5 km',
+    patch: { roundMin: 90, pingMin: 7, headStartMin: 5, radius: 1500, zoneBehaviour: 'shrink', shrink: { startMin: 30, everyMin: 7, finalPct: 30, endSpot: 'random' } },
+  },
+];
+
+export function applyPreset(s: Settings, p: Preset): Settings {
+  const { radius, ...rest } = p.patch;
+  const next: Settings = { ...s, ...rest, shrink: { ...s.shrink, ...(rest.shrink || {}) } } as Settings;
+  if (radius && next.zone.kind === 'circle') next.zone = { ...next.zone, r: radius };
+  return next;
+}
+
+export const MODES: { id: Mode; name: string; tagline: string; rules: string }[] = [
+  {
+    id: 'classic',
+    name: 'Classic',
+    tagline: 'Taggers hunt. Runners survive.',
+    rules: 'Tagged runners are out and watch the rest live. Taggers win by catching every runner. Runners win if anyone is still free at the end.',
+  },
+  {
+    id: 'infection',
+    name: 'Infection',
+    tagline: 'Every tag grows the hunt.',
+    rules: 'Tagged runners switch sides and start tagging. The last runners standing win when time runs out.',
+  },
+  {
+    id: 'surge',
+    name: 'Surge',
+    tagline: 'The zone jumps without mercy.',
+    rules: 'Every few minutes the zone surges to a smaller spot somewhere inside it. Get there or get exposed.',
+  },
+  {
+    id: 'undercover',
+    name: 'Undercover',
+    tagline: 'One of you is secretly a tagger.',
+    rules: 'Everyone looks like a runner. Agents tag in secret from close range. The crew finish quests at spots on the map, call huddles and vote agents out.',
+  },
+];
+
+export function modeName(m: Mode): string {
+  return MODES.find((x) => x.id === m)?.name ?? m;
+}
+
+function clampStep(v: number, steps: number[]): number {
+  if (!Number.isFinite(v)) return steps[0];
+  let best = steps[0];
+  for (const s of steps) if (Math.abs(s - v) < Math.abs(best - v)) best = s;
+  return best;
+}
+
+const clamp = (v: number, lo: number, hi: number) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo);
+
+export function validZone(z: ZoneShape): string | null {
+  if (z.kind === 'none') return null;
+  if (z.kind === 'circle') {
+    if (!isFinite(z.c.lat) || !isFinite(z.c.lng)) return 'Zone centre is missing';
+    if (z.r < 50 || z.r > 5000) return 'Zone radius must be between 50 m and 5 km';
+    return null;
+  }
+  if (z.pts.length < 3) return 'Draw at least 3 corners';
+  if (z.pts.length > MAX_POLY_POINTS) return `Use at most ${MAX_POLY_POINTS} corners`;
+  if (polygonSpan(z.pts) > MAX_POLY_SPAN_M) return 'Drawn zones can be up to 6 km across';
+  if (polygonSelfIntersects(z.pts)) return 'Zone edges cross each other';
+  return null;
+}
+
+/** Merge a patch into settings, clamping every value to an allowed range. */
+export function mergeSettings(cur: Settings, patch: Partial<Settings>): Settings {
+  const n: Settings = {
+    ...cur,
+    ...patch,
+    shrink: { ...cur.shrink, ...(patch.shrink || {}) },
+    surge: { ...cur.surge, ...(patch.surge || {}) },
+    undercover: { ...cur.undercover, ...(patch.undercover || {}) },
+  };
+  if (!['classic', 'infection', 'surge', 'undercover'].includes(n.mode)) n.mode = 'classic';
+  n.roundMin = clamp(Math.round(n.roundMin), 5, 240);
+  n.pingMin = n.pingMin <= 0 ? 0 : clamp(n.pingMin, 0.5, 60);
+  n.headStartMin = clamp(n.headStartMin, 0, 30);
+  n.taggers = clamp(Math.round(n.taggers), 0, 50);
+  n.outExposeSec = clamp(Math.round(n.outExposeSec), 0, 600);
+  n.outCatchSec = clamp(Math.round(n.outCatchSec), 0, 1800);
+  if (!['confirm', 'code', 'both'].includes(n.tagRule)) n.tagRule = 'both';
+  if (!['off', 'taggers', 'all'].includes(n.voice)) n.voice = 'taggers';
+  if (!['fixed', 'shrink'].includes(n.zoneBehaviour)) n.zoneBehaviour = 'fixed';
+  n.shrink.startMin = clamp(n.shrink.startMin, 0, 240);
+  n.shrink.everyMin = clamp(n.shrink.everyMin, 1, 60);
+  n.shrink.finalPct = clamp(Math.round(n.shrink.finalPct), 10, 90);
+  if (!['centre', 'random', 'placed'].includes(n.shrink.endSpot)) n.shrink.endSpot = 'centre';
+  n.surge.everyMin = clamp(n.surge.everyMin, 1, 30);
+  n.surge.keepPct = clamp(Math.round(n.surge.keepPct), 40, 85);
+  const u = n.undercover;
+  u.agents = clamp(Math.round(u.agents), 0, 10);
+  u.quests = clamp(Math.round(u.quests), 1, 12);
+  u.huddles = clamp(Math.round(u.huddles), 0, 5);
+  u.tagCooldownSec = clamp(Math.round(u.tagCooldownSec), 10, 600);
+  u.tagRangeM = clamp(Math.round(u.tagRangeM), 5, 60);
+  u.voteSec = clamp(Math.round(u.voteSec), 20, 180);
+  if (n.zone.kind === 'circle') n.zone = { kind: 'circle', c: { lat: +n.zone.c.lat, lng: +n.zone.c.lng }, r: clamp(n.zone.r, 50, 5000) };
+  if (n.zone.kind === 'poly') n.zone = { kind: 'poly', pts: n.zone.pts.slice(0, MAX_POLY_POINTS).map((p) => ({ lat: +p.lat, lng: +p.lng })) };
+  n.units = n.units === 'imperial' ? 'imperial' : 'metric';
+  n.endgameRush = !!n.endgameRush;
+  n.drops = !!n.drops;
+  n.hostPlays = n.hostPlays !== false;
+  n.practice = !!n.practice;
+  return n;
+}
+
+export { clampStep };

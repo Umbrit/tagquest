@@ -1,0 +1,510 @@
+import { describe, expect, it } from 'vitest';
+import { GameRoom, MIN } from '../../src/engine/room';
+import { offset, haversine } from '../../src/engine/geo';
+import type { Settings, Fix, PowerId } from '../../src/engine/types';
+
+const C = { lat: 51.5073, lng: -0.1657 }; // Hyde Park
+const T0 = Date.UTC(2026, 11, 12, 18, 0, 0);
+
+function fixAt(dist: number, brg: number, t: number, acc = 5): Fix {
+  const p = offset(C, dist, brg);
+  return { lat: p.lat, lng: p.lng, acc, t };
+}
+
+function makeRoom(patch: Partial<Settings> = {}, n = 4, seed = 1234) {
+  const room = new GameRoom({
+    code: 'TESTQ7',
+    hostId: 'host',
+    host: { name: 'Host', emoji: '🦊', color: '#3D7BFF' },
+    now: T0,
+    seed,
+    settings: { zone: { kind: 'circle', c: C, r: 400 }, roundMin: 20, pingMin: 4, headStartMin: 2, zoneBehaviour: 'fixed', ...patch },
+  });
+  const ids = ['host'];
+  for (let i = 1; i < n; i++) {
+    const id = `p${i}`;
+    expect(room.join(id, { name: `Player ${i}`, emoji: '🐸', color: '#16C47F' }, T0).ok).toBe(true);
+    ids.push(id);
+  }
+  for (const id of ids) room.updateFix(id, fixAt(10 * ids.indexOf(id), 90, T0), T0);
+  return { room, ids };
+}
+
+/** Advance the clock in 1 s steps, keeping everyone's fix fresh at their current spot. */
+function run(room: GameRoom, from: number, ms: number, step = 1000, keepFresh = true) {
+  let t = from;
+  const end = from + ms;
+  while (t < end) {
+    t = Math.min(end, t + step);
+    if (keepFresh)
+      for (const p of room.players()) if (p.fix && !p.isBot && p.status !== 'left') room.updateFix(p.id, { ...p.fix, t }, t);
+    room.tick(t);
+  }
+  return t;
+}
+
+describe('lobby', () => {
+  it('lets players join, set prefs and the host change rules', () => {
+    const { room } = makeRoom();
+    expect(room.players().length).toBe(4);
+    expect(room.apply('p1', { t: 'pref', pref: 'tagger' }, T0).ok).toBe(true);
+    expect(room.apply('p1', { t: 'settings', patch: { roundMin: 45 } }, T0).ok).toBe(false);
+    expect(room.apply('host', { t: 'settings', patch: { roundMin: 45 } }, T0).ok).toBe(true);
+    expect(room.settings.roundMin).toBe(45);
+    const bad = room.apply('host', { t: 'settings', patch: { zone: { kind: 'poly', pts: [C] } } }, T0);
+    expect(bad.ok).toBe(false);
+    expect(bad.msg).toMatch(/corners/);
+  });
+  it('removes and bans kicked players', () => {
+    const { room } = makeRoom();
+    expect(room.apply('host', { t: 'kick', pid: 'p2' }, T0).ok).toBe(true);
+    expect(room.player('p2')).toBeUndefined();
+    expect(room.join('p2', { name: 'Back', emoji: '🐸', color: '#000000' }, T0).ok).toBe(false);
+    expect(room.apply('host', { t: 'kick', pid: 'host' }, T0).ok).toBe(false);
+  });
+  it('needs at least two players to start', () => {
+    const room = new GameRoom({ code: 'AAAAAA', hostId: 'h', host: { name: 'H', emoji: 'x', color: '#000000' }, now: T0, settings: { zone: { kind: 'circle', c: C, r: 300 } } });
+    const r = room.apply('h', { t: 'start' }, T0);
+    expect(r.ok).toBe(false);
+    expect(r.msg).toMatch(/at least 2/);
+    expect(room.apply('h', { t: 'addBot' }, T0).ok).toBe(true);
+    expect(room.apply('h', { t: 'start' }, T0).ok).toBe(true);
+  });
+  it('rejects too many players and filters names', () => {
+    const room = new GameRoom({ code: 'AAAAAA', hostId: 'h', host: { name: 'H', emoji: 'x', color: '#000000' }, now: T0, maxPlayers: 3 });
+    expect(room.join('a', { name: 'sh1thead', emoji: 'x', color: '#000000' }, T0).ok).toBe(true);
+    expect(room.player('a')!.name).toBe('Player');
+    expect(room.join('b', { name: 'B', emoji: 'x', color: '#000000' }, T0).ok).toBe(true);
+    expect(room.join('c', { name: 'C', emoji: 'x', color: '#000000' }, T0).ok).toBe(false);
+  });
+});
+
+describe('teams', () => {
+  it('auto-picks a sensible number of taggers and honours host choices', () => {
+    for (const [n, expected] of [
+      [2, 1],
+      [4, 1],
+      [6, 2],
+      [8, 2],
+      [12, 3],
+    ] as const) {
+      const { room } = makeRoom({}, n, n * 7);
+      expect(room.apply('host', { t: 'start' }, T0).ok).toBe(true);
+      const taggers = room.players().filter((p) => p.team === 'tagger').length;
+      expect(taggers).toBe(expected);
+      expect(room.players().filter((p) => p.team === 'runner').length).toBe(n - expected);
+    }
+    const { room } = makeRoom({ taggers: 2 }, 5);
+    room.apply('host', { t: 'assign', pid: 'p3', team: 'tagger' }, T0);
+    room.apply('host', { t: 'start' }, T0);
+    expect(room.player('p3')!.team).toBe('tagger');
+    expect(room.players().filter((p) => p.team === 'tagger').length).toBe(2);
+  });
+  it('lets a non-playing host referee', () => {
+    const { room } = makeRoom({ hostPlays: false }, 4);
+    room.apply('host', { t: 'start' }, T0);
+    expect(room.player('host')!.team).toBeNull();
+    const v = room.viewFor('host', T0 + 1000);
+    expect(v.live.filter((l) => l.why === 'spectator').length).toBe(3);
+  });
+});
+
+describe('a classic round', () => {
+  function startClassic(patch: Partial<Settings> = {}) {
+    const { room, ids } = makeRoom(patch, 4);
+    room.apply('host', { t: 'assign', pid: 'host', team: 'tagger' }, T0);
+    room.apply('host', { t: 'assign', pid: 'p1', team: 'runner' }, T0);
+    room.apply('host', { t: 'assign', pid: 'p2', team: 'runner' }, T0);
+    room.apply('host', { t: 'assign', pid: 'p3', team: 'runner' }, T0);
+    expect(room.apply('host', { t: 'start' }, T0).ok).toBe(true);
+    return { room, ids };
+  }
+
+  it('runs head start, then the hunt, with pings on schedule', () => {
+    const { room } = startClassic();
+    expect(room.s.phase).toBe('headstart');
+    let t = run(room, T0, 2 * MIN - 1000);
+    expect(room.s.phase).toBe('headstart');
+    // runners spread out
+    room.updateFix('p1', fixAt(150, 0, t), t);
+    room.updateFix('p2', fixAt(200, 120, t), t);
+    room.updateFix('p3', fixAt(250, 240, t), t);
+    t = run(room, t, 1000);
+    expect(room.s.phase).toBe('hunt');
+    expect(room.s.pingCount).toBe(1);
+    const tv = room.viewFor('host', t);
+    expect(tv.pings.length).toBe(3);
+    expect(tv.live.map((l) => l.pid)).toEqual(['host']); // taggers never see runners live
+    const rv = room.viewFor('p1', t);
+    expect(rv.pings.length).toBe(0);
+    expect(rv.live.map((l) => l.pid).sort()).toEqual(['p1', 'p2', 'p3']); // runners see each other
+    expect(rv.feed.some((f) => /Ping 1/.test(f.text))).toBe(true);
+    expect(tv.feed.some((f) => /3 runners just lit up/.test(f.text))).toBe(true);
+    t = run(room, t, 4 * MIN);
+    expect(room.s.pingCount).toBe(2);
+    expect(room.viewFor('p1', t).you.lastPing?.n).toBe(2);
+  });
+
+  it('credits a self-reported tag to the nearest tagger and ends with a sweep', () => {
+    const { room } = startClassic();
+    let t = run(room, T0, 2 * MIN + 1000);
+    room.updateFix('host', fixAt(100, 0, t), t);
+    room.updateFix('p1', fixAt(105, 0, t), t);
+    expect(room.apply('p1', { t: 'tagged' }, t).ok).toBe(true);
+    expect(room.player('p1')!.status).toBe('caught');
+    expect(room.player('p1')!.caughtBy).toBe('host');
+    expect(room.player('host')!.tags).toBe(1);
+    // caught runner spectates everything
+    const sv = room.viewFor('p1', t);
+    expect(sv.live.length).toBe(4);
+    // tag code
+    const code = room.player('p2')!.tagCode;
+    expect(room.apply('host', { t: 'tagCode', code: '000' }, t).ok).toBe(false);
+    expect(room.apply('host', { t: 'tagCode', code }, t).ok).toBe(true);
+    expect(room.player('p2')!.caughtHow).toBe('code');
+    room.apply('p3', { t: 'tagged' }, t);
+    expect(room.s.phase).toBe('over');
+    expect(room.s.result!.winner).toBe('tagger');
+    expect(room.s.result!.reason).toBe('sweep');
+    expect(room.s.result!.standings[0].pid).toBe('host');
+    expect(room.s.result!.standings[0].points).toBe(3 * 3 + 8);
+  });
+
+  it('locks tag codes after three misses', () => {
+    const { room } = startClassic();
+    const t = run(room, T0, 2 * MIN + 1000);
+    for (let i = 0; i < 3; i++) room.apply('host', { t: 'tagCode', code: '1' }, t);
+    const code = room.player('p2')!.tagCode;
+    const r = room.apply('host', { t: 'tagCode', code }, t);
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('locked');
+    expect(room.apply('host', { t: 'tagCode', code }, t + 61_000).ok).toBe(true);
+  });
+
+  it('refuses tags during the head start', () => {
+    const { room } = startClassic();
+    const r = room.apply('p1', { t: 'tagged' }, T0 + 1000);
+    expect(r.ok).toBe(false);
+  });
+
+  it('runners win when time runs out', () => {
+    const { room } = startClassic({ roundMin: 10 });
+    const t = run(room, T0, 12 * MIN + 2000);
+    expect(room.s.phase).toBe('over');
+    expect(room.s.result!.winner).toBe('runner');
+    const st = room.s.result!.standings.find((s) => s.pid === 'p1')!;
+    expect(st.survivedMs).toBe(10 * MIN);
+    expect(st.points).toBe(4 + 8);
+    expect(t).toBeGreaterThan(T0);
+  });
+
+  it('exposes then catches runners outside the zone', () => {
+    const { room } = startClassic({ outExposeSec: 30, outCatchSec: 120 });
+    let t = run(room, T0, 2 * MIN + 1000);
+    room.updateFix('p1', fixAt(520, 90, t), t);
+    t = run(room, t, 1000);
+    expect(room.player('p1')!.outSinceG).toBeDefined();
+    expect(room.viewFor('p1', t).you.outOfZone).toBeDefined();
+    t = run(room, t, 30_000);
+    expect(room.player('p1')!.exposed).toBe(true);
+    expect(room.viewFor('host', t).live.some((l) => l.pid === 'p1' && l.why === 'exposed')).toBe(true);
+    // back in
+    room.updateFix('p1', fixAt(100, 90, t), t);
+    t = run(room, t, 1000);
+    expect(room.player('p1')!.exposed).toBe(false);
+    expect(room.player('p1')!.outSinceG).toBeUndefined();
+    // out again for 2 minutes = caught
+    room.updateFix('p1', fixAt(600, 90, t), t);
+    t = run(room, t, 121_000);
+    expect(room.player('p1')!.status).toBe('caught');
+    expect(room.player('p1')!.caughtHow).toBe('zone');
+  });
+
+  it('forgives GPS drift on the edge', () => {
+    const { room } = startClassic();
+    let t = run(room, T0, 2 * MIN + 1000);
+    room.updateFix('p1', { ...fixAt(415, 90, t), acc: 20 }, t);
+    t = run(room, t, 5000);
+    expect(room.player('p1')!.outSinceG).toBeUndefined();
+  });
+
+  it('pauses for help and freezes the clock', () => {
+    const { room } = startClassic();
+    let t = run(room, T0, 3 * MIN);
+    const g0 = room.gameNow(t);
+    expect(room.apply('p2', { t: 'help', on: true }, t).ok).toBe(true);
+    expect(room.s.paused?.reason).toBe('help');
+    expect(room.viewFor('host', t).live.some((l) => l.pid === 'p2' && l.why === 'help')).toBe(true);
+    t = run(room, t, 5 * MIN);
+    expect(room.gameNow(t)).toBe(g0);
+    expect(room.s.pingCount).toBe(1);
+    room.apply('p2', { t: 'help', on: false }, t);
+    expect(room.s.paused).toBeUndefined();
+    t = run(room, t, 10_000);
+    expect(room.gameNow(t)).toBe(g0 + 10_000);
+  });
+
+  it('lets the host pause, resume, end and go back to the lobby', () => {
+    const { room } = startClassic();
+    let t = run(room, T0, 60_000);
+    expect(room.apply('p1', { t: 'pause' }, t).ok).toBe(false);
+    expect(room.apply('host', { t: 'pause' }, t).ok).toBe(true);
+    t = run(room, t, 60_000);
+    expect(room.gameNow(t)).toBe(60_000);
+    room.apply('host', { t: 'resume' }, t);
+    t = run(room, t, 1000);
+    expect(room.gameNow(t)).toBe(61_000);
+    room.apply('host', { t: 'end' }, t);
+    expect(room.s.phase).toBe('over');
+    expect(room.s.result!.reason).toBe('host');
+    expect(room.apply('host', { t: 'lobby' }, t).ok).toBe(true);
+    expect(room.s.phase).toBe('lobby');
+    expect(room.players().every((p) => p.team === null)).toBe(true);
+    expect(room.apply('host', { t: 'start' }, t).ok).toBe(true);
+    expect(room.s.round).toBe(2);
+  });
+
+  it('hosts can undo a disputed tag', () => {
+    const { room } = startClassic();
+    const t = run(room, T0, 2 * MIN + 1000);
+    room.apply('p1', { t: 'tagged' }, t);
+    expect(room.player('host')!.tags).toBe(1);
+    expect(room.apply('host', { t: 'undoTag', pid: 'p1' }, t).ok).toBe(true);
+    expect(room.player('p1')!.status).toBe('free');
+    expect(room.player('host')!.tags).toBe(0);
+  });
+
+  it('keeps chat on team channels and filters it', () => {
+    const { room } = startClassic();
+    const t = run(room, T0, 2 * MIN + 1000);
+    room.apply('p1', { t: 'radio', text: 'Cover the canal, shit' }, t);
+    const rv = room.viewFor('p2', t);
+    const tv = room.viewFor('host', t);
+    expect(rv.feed.some((f) => f.kind === 'chat' && f.text === 'Cover the canal, s***')).toBe(true);
+    expect(tv.feed.some((f) => f.kind === 'chat')).toBe(false);
+  });
+
+  it('speeds pings up in the endgame', () => {
+    const { room } = startClassic({ roundMin: 12, pingMin: 5, endgameRush: true });
+    run(room, T0, 14 * MIN);
+    // pings at 2:00 (hunt start), 7:00, then every minute in the last 5 min (9..13)
+    expect(room.s.pingCount).toBeGreaterThanOrEqual(6);
+  });
+});
+
+describe('infection', () => {
+  it('turns tagged runners into taggers and still lets runners win on time', () => {
+    const { room } = makeRoom({ mode: 'infection', roundMin: 10 }, 5);
+    for (const id of ['p1', 'p2', 'p3', 'p4']) room.apply('host', { t: 'assign', pid: id, team: 'runner' }, T0);
+    room.apply('host', { t: 'assign', pid: 'host', team: 'tagger' }, T0);
+    room.apply('host', { t: 'start' }, T0);
+    let t = run(room, T0, 2 * MIN + 1000);
+    room.apply('p1', { t: 'tagged' }, t);
+    expect(room.player('p1')!.team).toBe('tagger');
+    expect(room.player('p1')!.status).toBe('free');
+    expect(room.audiences('p1')).toEqual({ pub: 'T', read: ['T'] });
+    const code = room.player('p2')!.tagCode;
+    expect(room.apply('p1', { t: 'tagCode', code }, t).ok).toBe(true);
+    expect(room.player('p2')!.team).toBe('tagger');
+    t = run(room, t, 10 * MIN);
+    expect(room.s.result!.winner).toBe('runner');
+    const p1 = room.s.result!.standings.find((s) => s.pid === 'p1')!;
+    expect(p1.tags).toBe(1);
+    expect(p1.startTeam).toBe('runner');
+  });
+});
+
+describe('undercover', () => {
+  function startUC(n = 5, seed = 9) {
+    const { room } = makeRoom({ mode: 'undercover', roundMin: 20, headStartMin: 0, undercover: { agents: 1, quests: 3, huddles: 1, tagCooldownSec: 60, tagRangeM: 25, voteSec: 60 } }, n, seed);
+    expect(room.apply('host', { t: 'start' }, T0).ok).toBe(true);
+    return room;
+  }
+  it('picks secret agents that only other agents can see', () => {
+    const room = startUC(6);
+    const agents = room.players().filter((p) => p.agent);
+    expect(agents.length).toBe(1);
+    const crew = room.players().find((p) => !p.agent)!;
+    const v = room.viewFor(crew.id, T0 + 1000);
+    expect(v.players.every((p) => p.agent === undefined)).toBe(true);
+    expect(v.players.every((p) => p.team === 'runner')).toBe(true);
+    expect(v.you.tagCode).toBeUndefined();
+    const av = room.viewFor(agents[0].id, T0 + 1000);
+    expect(av.players.find((p) => p.id === agents[0].id)!.agent).toBe(true);
+    expect(room.s.quests.length).toBe(3);
+  });
+  it('verifies agent tags by distance and cooldown', () => {
+    const room = startUC(5);
+    const agent = room.players().find((p) => p.agent)!;
+    const [v1, v2] = room.players().filter((p) => !p.agent);
+    let t = T0 + 40_000;
+    room.updateFix(agent.id, fixAt(0, 0, t), t);
+    room.updateFix(v1.id, fixAt(100, 0, t), t);
+    let r = room.apply(agent.id, { t: 'utag', target: v1.id }, t);
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('too-far');
+    room.updateFix(v1.id, fixAt(15, 0, t), t);
+    r = room.apply(agent.id, { t: 'utag', target: v1.id }, t);
+    expect(r.ok).toBe(true);
+    expect(room.player(v1.id)!.status).toBe('ghost');
+    room.updateFix(v2.id, fixAt(10, 180, t), t);
+    r = room.apply(agent.id, { t: 'utag', target: v2.id }, t + 5000);
+    expect(r.error).toBe('cooldown');
+    // crew cannot tag
+    expect(room.apply(v2.id, { t: 'utag', target: agent.id }, t).ok).toBe(false);
+    t += 1;
+  });
+  it('runs a huddle vote that can eject the agent', () => {
+    const room = startUC(5, 21);
+    const agent = room.players().find((p) => p.agent)!;
+    const caller = room.players().find((p) => !p.agent)!;
+    const t = T0 + 60_000;
+    expect(room.apply(caller.id, { t: 'huddle' }, t).ok).toBe(true);
+    expect(room.s.phase).toBe('huddle');
+    const g = room.gameNow(t);
+    for (const p of room.players()) if (p.status === 'free') room.apply(p.id, { t: 'vote', target: p.id === agent.id ? 'skip' : agent.id }, t + 1000);
+    expect(room.s.huddle?.result?.ejected).toBe(agent.id);
+    expect(room.s.huddle?.result?.wasAgent).toBe(true);
+    expect(room.s.phase).toBe('over');
+    expect(room.s.result!.winner).toBe('crew');
+    expect(room.gameNow(t + 30_000)).toBeGreaterThanOrEqual(g);
+  });
+  it('finishes when the crew complete every quest', () => {
+    const room = startUC(4, 33);
+    const crew = room.players().find((p) => !p.agent)!;
+    let t = T0 + 1000;
+    for (const q of room.s.quests) {
+      room.updateFix(crew.id, { lat: q.at.lat, lng: q.at.lng, acc: 5, t }, t);
+      t = run(room, t, 11_000);
+    }
+    expect(room.s.phase).toBe('over');
+    expect(room.s.result!.winner).toBe('crew');
+    expect(room.s.result!.reason).toBe('quests');
+  });
+  it('agents win on time if quests are not done', () => {
+    const room = startUC(4, 44);
+    run(room, T0, 21 * MIN);
+    expect(room.s.result!.winner).toBe('agents');
+  });
+});
+
+describe('surge mode', () => {
+  it('moves the zone and warns first', () => {
+    const { room } = makeRoom({ mode: 'surge', roundMin: 20, surge: { everyMin: 3, keepPct: 60 } }, 3);
+    room.apply('host', { t: 'start' }, T0);
+    const t = run(room, T0, 2 * MIN + 3 * MIN - 30_000);
+    const v = room.viewFor('p1', t);
+    expect(v.zone.next?.kind).toBe('surge');
+    expect(v.feed.some((f) => /Surge in/.test(f.text))).toBe(true);
+    const t2 = run(room, t, 31_000);
+    const v2 = room.viewFor('p1', t2);
+    expect(v2.zone.stage).toBe(1);
+    expect((v2.zone.cur as any).r).toBeCloseTo(240, 0);
+  });
+});
+
+describe('quest drops and powers', () => {
+  function startDrops() {
+    const { room } = makeRoom({ drops: true, roundMin: 30, pingMin: 3 }, 3, 77);
+    room.apply('host', { t: 'assign', pid: 'host', team: 'tagger' }, T0);
+    room.apply('host', { t: 'assign', pid: 'p1', team: 'runner' }, T0);
+    room.apply('host', { t: 'assign', pid: 'p2', team: 'runner' }, T0);
+    room.apply('host', { t: 'start' }, T0);
+    return room;
+  }
+  it('spawns drops that are claimed by standing on them', () => {
+    const room = startDrops();
+    let t = run(room, T0, 4 * MIN + 1000);
+    expect(room.s.drops.length).toBe(1);
+    const d = room.s.drops[0];
+    const who = d.for === 'tagger' ? 'host' : 'p1';
+    room.updateFix(who, { lat: d.at.lat, lng: d.at.lng, acc: 5, t }, t);
+    t = run(room, t, 6000);
+    expect(room.player(who)!.powers.length).toBe(1);
+    expect(room.s.drops.length).toBe(0);
+  });
+  it('ghost skips a ping, decoy fakes it, radar reveals taggers', () => {
+    const room = startDrops();
+    let t = run(room, T0, 2 * MIN + 1000); // ping 1 at hunt start
+    const p1 = room.player('p1')!;
+    const give = (power: PowerId) => p1.powers.push(power);
+    give('ghost');
+    expect(room.apply('p1', { t: 'power', power: 'ghost' }, t).ok).toBe(true);
+    t = run(room, t, 3 * MIN);
+    const lastP1 = room.s.pings.filter((m) => m.pid === 'p1').pop()!;
+    expect(lastP1.n).toBe(1);
+    give('decoy');
+    room.apply('p1', { t: 'power', power: 'decoy' }, t);
+    t = run(room, t, 3 * MIN);
+    const dec = room.s.pings.filter((m) => m.pid === 'p1').pop()!;
+    expect(dec.n).toBe(3);
+    expect(haversine(dec.at, p1.fix!)).toBeGreaterThan(80);
+    expect(room.viewFor('host', t).pings.every((m) => !m.decoy)).toBe(true);
+    give('radar');
+    room.apply('p1', { t: 'power', power: 'radar' }, t);
+    expect(room.viewFor('p1', t + 1000).live.some((l) => l.pid === 'host' && l.why === 'radar')).toBe(true);
+    expect(room.viewFor('p1', t + 25_000).live.some((l) => l.pid === 'host')).toBe(false);
+  });
+  it('scan pings now and sonar measures', () => {
+    const room = startDrops();
+    let t = run(room, T0, 2 * MIN + 1000);
+    const host = room.player('host')!;
+    host.powers.push('scan', 'sonar');
+    const before = room.s.pingCount;
+    room.apply('host', { t: 'power', power: 'scan' }, t);
+    expect(room.s.pingCount).toBe(before + 1);
+    room.apply('host', { t: 'power', power: 'sonar' }, t);
+    expect(room.viewFor('host', t + 1000).you.sonarM).toBeDefined();
+    t += 1;
+  });
+});
+
+describe('bots and persistence', () => {
+  it('plays a whole practice round with bots without errors', () => {
+    const room = new GameRoom({ code: 'BOTSAA', hostId: 'me', host: { name: 'Me', emoji: '🦊', color: '#3D7BFF' }, now: T0, seed: 5, settings: { zone: { kind: 'circle', c: C, r: 300 }, roundMin: 15, pingMin: 2, headStartMin: 1, practice: true } });
+    room.updateFix('me', fixAt(0, 0, T0), T0);
+    for (let i = 0; i < 5; i++) room.apply('me', { t: 'addBot' }, T0);
+    room.apply('me', { t: 'assign', pid: 'me', team: 'runner' }, T0);
+    expect(room.apply('me', { t: 'start' }, T0).ok).toBe(true);
+    run(room, T0, 17 * MIN, 1000);
+    expect(room.s.phase).toBe('over');
+    expect(room.s.result!.counted).toBe(false);
+    const bots = room.players().filter((p) => p.isBot);
+    expect(bots.some((b) => b.distanceM > 50)).toBe(true);
+  });
+  it('bot taggers catch a runner who stands still', () => {
+    const room = new GameRoom({ code: 'BOTSBB', hostId: 'me', host: { name: 'Me', emoji: '🦊', color: '#3D7BFF' }, now: T0, seed: 8, settings: { zone: { kind: 'circle', c: C, r: 200 }, roundMin: 30, pingMin: 1, headStartMin: 0 } });
+    room.updateFix('me', fixAt(50, 45, T0), T0);
+    room.apply('me', { t: 'addBot', team: 'tagger' }, T0);
+    room.apply('me', { t: 'assign', pid: 'me', team: 'runner' }, T0);
+    room.apply('me', { t: 'start' }, T0);
+    run(room, T0, 15 * MIN);
+    expect(room.player('me')!.status).toBe('caught');
+    expect(room.player('me')!.caughtHow).toBe('bot');
+  });
+  it('serialises and restores mid-round, then continues identically', () => {
+    const { room } = makeRoom({ drops: true }, 4, 99);
+    room.apply('host', { t: 'addBot' }, T0);
+    room.apply('host', { t: 'start' }, T0);
+    let t = run(room, T0, 5 * MIN);
+    const json = JSON.stringify(room.toJSON());
+    const copy = GameRoom.restore(JSON.parse(json));
+    const t2 = run(room, t, 3 * MIN);
+    run(copy, t, 3 * MIN);
+    expect(JSON.stringify(copy.viewFor('p1', t2))).toBe(JSON.stringify(room.viewFor('p1', t2)));
+    t = t2;
+  });
+  it('treats late joiners as spectators', () => {
+    const { room } = makeRoom({}, 3);
+    room.apply('host', { t: 'start' }, T0);
+    room.join('late', { name: 'Late', emoji: 'x', color: '#000000' }, T0 + 1000);
+    expect(room.player('late')!.team).toBeNull();
+    expect(room.audiences('late').read).toContain('R');
+  });
+  it('ends the round when the host leaves mid-round', () => {
+    const { room } = makeRoom({}, 3);
+    room.apply('host', { t: 'start' }, T0);
+    room.apply('host', { t: 'leave' }, T0 + 5000);
+    expect(room.s.phase).toBe('over');
+  });
+});

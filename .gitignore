@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-server/
+.e2e/
+*.log
+.DS_Store
+coverage/
+test-results/
+e2e/out/

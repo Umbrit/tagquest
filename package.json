@@ -1,0 +1,42 @@
+{
+  "name": "tagquest",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tag Quest: real-world GPS tag and hide-and-seek for your phone's browser.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dev": "vite",
+    "dev:relay": "node tools/nostr-relay.mjs",
+    "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "build:server": "esbuild src/server/index.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist-server/index.mjs --packages=external",
+    "preview": "vite preview",
+    "server": "node dist-server/index.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "e2e": "node e2e/run.mjs",
+    "icons": "node tools/make-icons.mjs"
+  },
+  "dependencies": {
+    "@noble/curves": "1.9.7",
+    "@noble/hashes": "1.8.2",
+    "maplibre-gl": "5.24.1",
+    "preact": "10.29.8",
+    "qrcode-generator": "2.0.4"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "2.10.6",
+    "@types/geojson": "7946.0.16",
+    "@types/node": "22.20.8",
+    "@types/ws": "8.18.2",
+    "esbuild": "0.25.12",
+    "geojson-vt": "4.0.3",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vitest": "3.2.7",
+    "vt-pbf": "3.1.3",
+    "ws": "8.23.2"
+  }
+}

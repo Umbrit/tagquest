@@ -1,0 +1,1516 @@
+// GameRoom: the referee. One instance per lobby, run by the host phone (relay mode) or the server.
+// Every rule lives here: lobby, roles, head start, pings, zone, tags, modes, huddles, drops, help.
+// It is deterministic given its inputs (commands, fixes, clock) and fully serialisable.
+import type {
+  CaughtHow,
+  Command,
+  CommandResult,
+  Drop,
+  FeedItem,
+  Fix,
+  LatLng,
+  LivePos,
+  PingMark,
+  PlayerState,
+  PlayerView,
+  PowerId,
+  Pref,
+  Profile,
+  PublicPlayer,
+  QuestSpot,
+  RoomState,
+  RoundResult,
+  Settings,
+  Standing,
+  Team,
+} from './types';
+import { Rng, randomSeed } from './rng';
+import { defaultSettings, mergeSettings, MAX_PLAYERS_RELAY, validZone } from './settings';
+import { buildZoneSchedule, isInside, randomPointInside, zoneAt, zoneLabel, zoneRadius } from './zone';
+import { haversine, offset, formatDistance } from './geo';
+import { BOT_NAMES, PLAYER_COLOURS, QUEST_NAMES, cleanName, cleanText } from './words';
+import { stepBots, botVotes } from './bots';
+
+export const MIN = 60_000;
+const FEED_KEEP = 300;
+const VIEW_FEED = 30;
+const PINGS_PER_RUNNER = 3;
+const FRESH_FIX_MS = 45_000;
+const DROP_RADIUS = 20;
+const DROP_HOLD_MS = 5_000;
+const QUEST_RADIUS = 20;
+const QUEST_HOLD_MS = 10_000;
+const MAX_POWERS = 2;
+const BOT_TAG_RANGE = 8;
+const HUMAN_TAGS_BOT_RANGE = 12;
+const HUDDLE_RESULT_MS = 8_000;
+
+export const RUNNER_POWERS: PowerId[] = ['ghost', 'decoy', 'radar'];
+export const TAGGER_POWERS: PowerId[] = ['scan', 'sonar'];
+
+export const POWER_INFO: Record<PowerId, { name: string; desc: string; team: Team }> = {
+  ghost: { name: 'Ghost', desc: 'Skip your next ping', team: 'runner' },
+  decoy: { name: 'Decoy', desc: 'Your next ping shows a fake spot nearby', team: 'runner' },
+  radar: { name: 'Radar', desc: 'See the taggers live for 20 seconds', team: 'runner' },
+  scan: { name: 'Scan', desc: 'Ping every runner right now', team: 'tagger' },
+  sonar: { name: 'Sonar', desc: 'Distance to the nearest runner for 30 seconds', team: 'tagger' },
+  freeze: { name: 'Freeze', desc: 'Unused', team: 'tagger' },
+};
+
+export interface RoomOptions {
+  code: string;
+  hostId: string;
+  host: Profile;
+  now: number;
+  seed?: number;
+  settings?: Partial<Settings>;
+  maxPlayers?: number;
+}
+
+export interface JoinOptions {
+  isBot?: boolean;
+  seasonPts?: number;
+}
+
+function blankPlayer(id: string, p: Profile, now: number, isBot: boolean): PlayerState {
+  return {
+    id,
+    name: p.name,
+    emoji: p.emoji,
+    color: p.color,
+    isBot,
+    joinedAt: now,
+    pref: 'random',
+    forced: null,
+    team: null,
+    startTeam: null,
+    status: 'free',
+    connected: true,
+    lastSeen: now,
+    trail: [],
+    exposed: false,
+    tags: 0,
+    tagCode: '',
+    distanceM: 0,
+    topSpeed: 0,
+    survivedMs: 0,
+    powers: [],
+    effects: {},
+    dropsClaimed: 0,
+    help: false,
+    agent: false,
+    questsDone: 0,
+    huddlesLeft: 0,
+  };
+}
+
+export class GameRoom {
+  s: RoomState;
+  maxPlayers: number;
+  private rng: Rng;
+
+  constructor(opts: RoomOptions) {
+    const settings = mergeSettings(defaultSettings(), opts.settings || {});
+    this.s = {
+      v: 1,
+      code: opts.code,
+      hostId: opts.hostId,
+      createdAt: opts.now,
+      phase: 'lobby',
+      settings,
+      players: {},
+      order: [],
+      banned: [],
+      pausedMs: 0,
+      round: 0,
+      zoneStages: [],
+      pings: [],
+      pingCount: 0,
+      drops: [],
+      quests: [],
+      feed: [],
+      feedSeq: 0,
+      rng: opts.seed ?? randomSeed(),
+      idSeq: 0,
+      rev: 1,
+    };
+    this.rng = new Rng(this.s.rng);
+    this.maxPlayers = opts.maxPlayers ?? MAX_PLAYERS_RELAY;
+    this.join(opts.hostId, opts.host, opts.now);
+  }
+
+  static restore(state: RoomState, maxPlayers = MAX_PLAYERS_RELAY): GameRoom {
+    const r = Object.create(GameRoom.prototype) as GameRoom;
+    r.s = state;
+    r.rng = new Rng(state.rng);
+    r.maxPlayers = maxPlayers;
+    return r;
+  }
+
+  toJSON(): RoomState {
+    this.s.rng = this.rng.state;
+    return this.s;
+  }
+
+  // ---------- helpers ----------
+  private touch() {
+    this.s.rev++;
+    this.s.rng = this.rng.state;
+  }
+  private nextId(prefix: string) {
+    this.s.idSeq++;
+    return `${prefix}${this.s.idSeq.toString(36)}`;
+  }
+  get settings() {
+    return this.s.settings;
+  }
+  get headMs() {
+    return Math.round(this.s.settings.headStartMin * MIN);
+  }
+  get roundMs() {
+    return Math.round(this.s.settings.roundMin * MIN);
+  }
+  get endG() {
+    return this.headMs + this.roundMs;
+  }
+  player(id: string): PlayerState | undefined {
+    return this.s.players[id];
+  }
+  players(): PlayerState[] {
+    return this.s.order.map((id) => this.s.players[id]).filter(Boolean);
+  }
+  isHost(id: string) {
+    return id === this.s.hostId;
+  }
+  get undercover() {
+    return this.s.settings.mode === 'undercover';
+  }
+  get playing() {
+    return this.s.phase === 'headstart' || this.s.phase === 'hunt' || this.s.phase === 'huddle';
+  }
+
+  /** Game clock: ms since the round started, minus pauses. -1 before the round starts. */
+  gameNow(now: number): number {
+    if (this.s.startedAt == null) return -1;
+    const extra = this.s.paused ? now - this.s.paused.sinceWall : 0;
+    return Math.max(0, now - this.s.startedAt - this.s.pausedMs - extra);
+  }
+
+  /** Free runners (crew in undercover: free non-agents). */
+  freeRunners(): PlayerState[] {
+    return this.players().filter((p) => p.team === 'runner' && p.status === 'free' && !p.agent);
+  }
+  activeTaggers(): PlayerState[] {
+    return this.players().filter((p) => p.team === 'tagger' && p.status === 'free');
+  }
+  freeAgents(): PlayerState[] {
+    return this.players().filter((p) => p.agent && p.status === 'free');
+  }
+  isSpectator(p: PlayerState): boolean {
+    if (!this.playing && this.s.phase !== 'over') return false;
+    return p.team === null || p.status === 'caught' || p.status === 'left' || p.status === 'ghost';
+  }
+
+  addFeed(item: Omit<FeedItem, 'id' | 't' | 'g'>, now: number) {
+    const f: FeedItem = { id: ++this.s.feedSeq, t: now, g: this.s.startedAt != null ? this.gameNow(now) : -1, ...item };
+    this.s.feed.push(f);
+    if (this.s.feed.length > FEED_KEEP) this.s.feed.splice(0, this.s.feed.length - FEED_KEEP);
+    this.touch();
+    return f;
+  }
+
+  // ---------- membership ----------
+  join(id: string, profile: Profile, now: number, opts: JoinOptions = {}): CommandResult {
+    if (this.s.banned.includes(id)) return { ok: false, error: 'removed', msg: 'The host removed you from this game.' };
+    const existing = this.s.players[id];
+    if (existing) {
+      if (existing.status === 'left' && this.playing) return { ok: false, error: 'left', msg: 'You left this round. Wait for the next one.' };
+      existing.connected = true;
+      existing.lastSeen = now;
+      if (profile?.name) {
+        existing.name = cleanName(profile.name, existing.name);
+        existing.emoji = profile.emoji || existing.emoji;
+        existing.color = profile.color || existing.color;
+      }
+      if (opts.seasonPts != null) existing.seasonPts = opts.seasonPts;
+      this.touch();
+      return { ok: true };
+    }
+    const count = this.players().filter((p) => p.status !== 'left').length;
+    if (count >= this.maxPlayers) return { ok: false, error: 'full', msg: 'This game is full.' };
+    const p = blankPlayer(id, { name: cleanName(profile.name), emoji: profile.emoji || '🦊', color: profile.color || PLAYER_COLOURS[count % PLAYER_COLOURS.length] }, now, !!opts.isBot);
+    p.seasonPts = opts.seasonPts;
+    if (this.playing) {
+      // Late joiners watch until the next round.
+      p.team = null;
+    }
+    this.s.players[id] = p;
+    this.s.order.push(id);
+    if (id !== this.s.hostId) this.addFeed({ kind: 'system', to: 'all', text: `${p.name} joined` + (this.playing ? ' (watching until the next round)' : '') }, now);
+    this.touch();
+    return { ok: true };
+  }
+
+  setConnected(id: string, connected: boolean, now: number) {
+    const p = this.s.players[id];
+    if (!p || p.connected === connected) return;
+    p.connected = connected;
+    p.lastSeen = now;
+    this.touch();
+  }
+
+  private removePlayer(id: string, now: number, kicked: boolean) {
+    const p = this.s.players[id];
+    if (!p) return;
+    if (this.s.phase === 'lobby' || this.s.phase === 'over') {
+      delete this.s.players[id];
+      this.s.order = this.s.order.filter((x) => x !== id);
+    } else {
+      p.status = 'left';
+      p.help = false;
+      p.exposed = false;
+    }
+    if (kicked) {
+      if (!p.isBot) this.s.banned.push(id);
+      this.addFeed({ kind: 'system', to: 'all', text: `${p.name} was removed by the host` }, now);
+    } else this.addFeed({ kind: 'system', to: 'all', text: `${p.name} left` }, now);
+    if (this.s.paused?.reason === 'help' && this.s.paused.by === id) this.resume(now);
+    if (this.playing) this.checkWin(now);
+    this.touch();
+  }
+
+  // ---------- location ----------
+  updateFix(id: string, fix: Fix, now: number) {
+    const p = this.s.players[id];
+    if (!p || p.status === 'left') return;
+    if (!isFinite(fix.lat) || !isFinite(fix.lng) || Math.abs(fix.lat) > 90 || Math.abs(fix.lng) > 180) return;
+    const f: Fix = { lat: fix.lat, lng: fix.lng, acc: Math.max(1, Math.min(5000, fix.acc || 50)), t: Math.min(now, fix.t || now) };
+    if (fix.spd != null && isFinite(fix.spd)) f.spd = fix.spd;
+    if (fix.hdg != null && isFinite(fix.hdg)) f.hdg = fix.hdg;
+    const prev = p.fix;
+    if (prev && f.t < prev.t) return; // out of order
+    p.fix = f;
+    p.lastSeen = now;
+    if (this.playing) {
+      const last = p.trail[p.trail.length - 1];
+      if (!last) p.trail.push(f);
+      else {
+        const d = haversine(last, f);
+        const dt = (f.t - last.t) / 1000;
+        if ((d >= 8 || dt >= 20) && f.acc <= 50) {
+          const v = dt > 0 ? d / dt : 0;
+          if (v <= 12) {
+            p.distanceM += d;
+            const sp = f.spd != null && f.spd <= 12 ? f.spd : dt >= 4 ? v : 0;
+            if (sp > p.topSpeed) p.topSpeed = sp;
+          }
+          p.trail.push(f);
+          if (p.trail.length > 3000) p.trail.splice(0, p.trail.length - 3000);
+        }
+      }
+    }
+    this.touch();
+  }
+
+  // ---------- commands ----------
+  apply(id: string, cmd: Command, now: number): CommandResult {
+    const p = this.s.players[id];
+    if (!p) return { ok: false, error: 'not-in-game' };
+    p.lastSeen = now;
+    const host = this.isHost(id);
+    const needHost = (): CommandResult | null => (host ? null : { ok: false, error: 'host-only', msg: 'Only the host can do that.' });
+    const inLobby = (): CommandResult | null => (this.s.phase === 'lobby' ? null : { ok: false, error: 'not-lobby', msg: 'Only in the lobby.' });
+    switch (cmd.t) {
+      case 'profile': {
+        p.name = cleanName(cmd.name, p.name);
+        p.emoji = (cmd.emoji || p.emoji).slice(0, 8);
+        p.color = /^#[0-9a-fA-F]{6}$/.test(cmd.color) ? cmd.color : p.color;
+        this.touch();
+        return { ok: true };
+      }
+      case 'seasonPts': {
+        p.seasonPts = Math.max(0, Math.min(100000, Math.round(cmd.pts || 0)));
+        this.touch();
+        return { ok: true };
+      }
+      case 'pref': {
+        const e = inLobby();
+        if (e) return e;
+        if (!['tagger', 'runner', 'random'].includes(cmd.pref)) return { ok: false, error: 'bad-pref' };
+        p.pref = cmd.pref as Pref;
+        this.touch();
+        return { ok: true };
+      }
+      case 'settings': {
+        const e = needHost() || inLobby();
+        if (e) return e;
+        const next = mergeSettings(this.s.settings, cmd.patch || {});
+        const zErr = validZone(next.zone);
+        if (zErr) return { ok: false, error: 'bad-zone', msg: zErr };
+        this.s.settings = next;
+        this.touch();
+        return { ok: true };
+      }
+      case 'assign': {
+        const e = needHost() || inLobby();
+        if (e) return e;
+        const t = this.s.players[cmd.pid];
+        if (!t) return { ok: false, error: 'no-player' };
+        t.forced = cmd.team === 'tagger' || cmd.team === 'runner' ? cmd.team : null;
+        this.touch();
+        return { ok: true };
+      }
+      case 'kick': {
+        const e = needHost();
+        if (e) return e;
+        if (cmd.pid === id) return { ok: false, error: 'self', msg: "You can't remove yourself." };
+        if (!this.s.players[cmd.pid]) return { ok: false, error: 'no-player' };
+        this.removePlayer(cmd.pid, now, true);
+        return { ok: true };
+      }
+      case 'addBot': {
+        const e = needHost() || inLobby();
+        if (e) return e;
+        return this.addBot(now, cmd.team);
+      }
+      case 'removeBot': {
+        const e = needHost() || inLobby();
+        if (e) return e;
+        const b = this.s.players[cmd.pid];
+        if (!b?.isBot) return { ok: false, error: 'not-bot' };
+        this.removePlayer(cmd.pid, now, false);
+        return { ok: true };
+      }
+      case 'start': {
+        const e = needHost() || inLobby();
+        if (e) return e;
+        return this.start(now);
+      }
+      case 'end': {
+        const e = needHost();
+        if (e) return e;
+        if (!this.playing) return { ok: false, error: 'not-playing' };
+        this.finish(now, 'none', 'host');
+        return { ok: true };
+      }
+      case 'pause': {
+        const e = needHost();
+        if (e) return e;
+        if (!this.playing || this.s.paused) return { ok: false, error: 'cannot-pause' };
+        this.s.paused = { reason: 'host', by: id, sinceWall: now };
+        this.addFeed({ kind: 'system', to: 'all', text: 'The host paused the round', alert: true, tone: 'info' }, now);
+        return { ok: true };
+      }
+      case 'resume': {
+        const e = needHost();
+        if (e) return e;
+        if (!this.s.paused || this.s.paused.reason === 'huddle') return { ok: false, error: 'not-paused' };
+        this.resume(now);
+        this.addFeed({ kind: 'system', to: 'all', text: 'Round resumed. Go!', alert: true, tone: 'info' }, now);
+        return { ok: true };
+      }
+      case 'lobby': {
+        const e = needHost();
+        if (e) return e;
+        if (this.s.phase !== 'over') return { ok: false, error: 'not-over' };
+        this.backToLobby(now);
+        return { ok: true };
+      }
+      case 'tagged':
+        return this.selfReportTag(p, now);
+      case 'tagCode':
+        return this.codeTag(p, cmd.code, now);
+      case 'utag':
+        return this.agentTag(p, cmd.target, now);
+      case 'undoTag': {
+        const e = needHost();
+        if (e) return e;
+        return this.undoTag(cmd.pid, now);
+      }
+      case 'radio':
+        return this.radio(p, cmd.text, now);
+      case 'help':
+        return this.help(p, !!cmd.on, now);
+      case 'huddle':
+        return this.callHuddle(p, now);
+      case 'vote':
+        return this.vote(p, cmd.target, now);
+      case 'power':
+        return this.usePower(p, cmd.power, now);
+      case 'leave': {
+        if (host && this.playing) {
+          this.finish(now, 'none', 'host');
+        }
+        this.removePlayer(id, now, false);
+        return { ok: true };
+      }
+      default:
+        return { ok: false, error: 'unknown-command' };
+    }
+  }
+
+  private addBot(now: number, team?: Pref): CommandResult {
+    const bots = this.players().filter((p) => p.isBot);
+    if (bots.length >= 12) return { ok: false, error: 'too-many-bots', msg: 'Up to 12 bots per game.' };
+    const used = new Set(bots.map((b) => b.name));
+    const name = BOT_NAMES.find((n) => !used.has(n)) ?? `Bot ${bots.length + 1}`;
+    const id = this.nextId('bot-');
+    const res = this.join(id, { name, emoji: '🤖', color: PLAYER_COLOURS[(bots.length + 3) % PLAYER_COLOURS.length] }, now, { isBot: true });
+    if (!res.ok) return res;
+    const b = this.s.players[id];
+    b.pref = team ?? 'random';
+    b.bot = { spd: this.rng.range(1.2, 2.2), nextG: 0 };
+    const c = this.s.settings.zone.kind === 'none' ? null : randomPointInside(this.s.settings.zone, this.rng, zoneRadius(this.s.settings.zone) * 0.6);
+    if (c) b.fix = { ...c, acc: 5, t: now };
+    this.touch();
+    return { ok: true };
+  }
+
+  // ---------- round lifecycle ----------
+  participants(): PlayerState[] {
+    return this.players().filter((p) => p.status !== 'left' && (p.connected || p.isBot) && (p.id !== this.s.hostId || this.s.settings.hostPlays));
+  }
+
+  start(now: number): CommandResult {
+    const s = this.s.settings;
+    const zErr = validZone(s.zone);
+    if (zErr) return { ok: false, error: 'bad-zone', msg: zErr };
+    const parts = this.participants();
+    const minPlayers = s.mode === 'undercover' ? 3 : 2;
+    if (parts.length < minPlayers) return { ok: false, error: 'not-enough', msg: `You need at least ${minPlayers} players (add bots to practise).` };
+
+    this.s.round++;
+    this.s.startedAt = now;
+    this.s.pausedMs = 0;
+    this.s.paused = undefined;
+    this.s.pings = [];
+    this.s.pingCount = 0;
+    this.s.lastPingG = undefined;
+    this.s.drops = [];
+    this.s.quests = [];
+    this.s.huddle = undefined;
+    this.s.result = undefined;
+    for (const p of this.players()) {
+      p.team = null;
+      p.startTeam = null;
+      p.status = p.status === 'left' ? 'left' : 'free';
+      p.trail = p.fix && (p.isBot || now - p.fix.t < 120_000) ? [{ ...p.fix, t: now }] : [];
+      p.outSinceG = undefined;
+      p.exposed = false;
+      p.caughtG = undefined;
+      p.caughtBy = undefined;
+      p.caughtHow = undefined;
+      p.tags = 0;
+      p.distanceM = 0;
+      p.topSpeed = 0;
+      p.survivedMs = 0;
+      p.powers = [];
+      p.effects = {};
+      p.dropsClaimed = 0;
+      p.help = false;
+      p.agent = false;
+      p.questsDone = 0;
+      p.huddlesLeft = s.undercover.huddles;
+      p.lastTagG = undefined;
+      p.codeMisses = [];
+    }
+
+    if (s.mode === 'undercover') this.assignUndercover(parts);
+    else this.assignTeams(parts);
+
+    // Unique 3-digit tag codes for runners.
+    const used = new Set<string>();
+    for (const p of parts) {
+      let code = '';
+      do code = String(this.rng.int(100, 999));
+      while (used.has(code));
+      used.add(code);
+      p.tagCode = code;
+    }
+
+    this.s.zoneStages = buildZoneSchedule({ settings: s, headMs: this.headMs, roundMs: this.roundMs, seed: Math.floor(this.rng.next() * 2 ** 31) });
+    if (s.mode === 'undercover') this.placeQuests();
+    if (s.drops && s.mode !== 'undercover') this.s.nextDropG = this.headMs + 2 * MIN;
+    else this.s.nextDropG = undefined;
+    this.s.nextPingG = s.pingMin > 0 && s.mode !== 'undercover' ? this.firstPingG() : undefined;
+
+    // Bots spread out from the zone centre.
+    for (const b of parts.filter((p) => p.isBot)) {
+      const c = s.zone.kind === 'none' ? b.fix : randomPointInside(s.zone, this.rng, zoneRadius(s.zone) * (b.team === 'tagger' ? 0.85 : 0.5));
+      if (c) b.fix = { lat: c.lat, lng: c.lng, acc: 5, t: now };
+      b.bot = { spd: this.rng.range(1.2, 2.2), nextG: 0, lastWall: now };
+      b.trail = b.fix ? [b.fix] : [];
+    }
+
+    this.s.phase = this.headMs > 0 ? 'headstart' : 'hunt';
+    const nT = parts.filter((p) => p.team === 'tagger').length;
+    const nR = parts.filter((p) => p.team === 'runner').length;
+    if (s.mode === 'undercover') {
+      this.addFeed({ kind: 'phase', to: 'all', text: `Round ${this.s.round}: Undercover. ${parts.length} players, ${s.undercover.quests} quests. Trust nobody.`, alert: true, tone: 'info' }, now);
+    } else {
+      this.addFeed({ kind: 'phase', to: 'all', text: `Round ${this.s.round}: ${nT} tagger${nT === 1 ? '' : 's'} vs ${nR} runner${nR === 1 ? '' : 's'}.` }, now);
+      if (this.headMs > 0) {
+        this.addFeed({ kind: 'phase', to: 'team:runner', text: `Head start! You have ${s.headStartMin} min to hide. Go!`, alert: true, tone: 'good' }, now);
+        this.addFeed({ kind: 'phase', to: 'team:tagger', text: `Runners have a ${s.headStartMin} min head start. Wait here, no peeking.`, alert: true, tone: 'info' }, now);
+      } else this.addFeed({ kind: 'phase', to: 'all', text: 'No head start. The hunt is on!', alert: true, tone: 'urgent' }, now);
+    }
+    this.touch();
+    return { ok: true };
+  }
+
+  private firstPingG(): number {
+    const every = this.s.settings.pingMin * MIN;
+    return this.headMs > 0 ? this.headMs : every;
+  }
+
+  private assignTeams(parts: PlayerState[]) {
+    const s = this.s.settings;
+    const n = parts.length;
+    const forcedT = parts.filter((p) => p.forced === 'tagger');
+    const forcedR = parts.filter((p) => p.forced === 'runner');
+    const free = parts.filter((p) => !p.forced);
+    const wantT = this.rng.shuffle(free.filter((p) => p.pref === 'tagger'));
+    const wantR = this.rng.shuffle(free.filter((p) => p.pref === 'runner'));
+    const rand = this.rng.shuffle(free.filter((p) => p.pref === 'random'));
+    const maxT = Math.max(1, n - Math.max(1, forcedR.length));
+    let nT: number;
+    if (s.taggers > 0) nT = Math.min(s.taggers, n - 1);
+    else {
+      const auto = Math.max(1, Math.min(Math.floor(n / 2), Math.round(n / 4)));
+      nT = Math.max(auto, Math.min(Math.floor(n / 2), forcedT.length + wantT.length));
+    }
+    nT = Math.max(1, Math.min(nT, maxT, n - 1));
+    const taggers: PlayerState[] = [...forcedT];
+    const pool = [...wantT, ...rand, ...wantR];
+    while (taggers.length < nT && pool.length) taggers.push(pool.shift()!);
+    const tSet = new Set(taggers.map((p) => p.id));
+    for (const p of parts) {
+      p.team = tSet.has(p.id) ? 'tagger' : 'runner';
+      p.startTeam = p.team;
+    }
+  }
+
+  private assignUndercover(parts: PlayerState[]) {
+    const u = this.s.settings.undercover;
+    const n = parts.length;
+    let nA = u.agents > 0 ? u.agents : Math.max(1, Math.floor(n / 5));
+    nA = Math.max(1, Math.min(nA, Math.floor((n - 1) / 2)));
+    const order = this.rng.shuffle([...parts]);
+    order.forEach((p, i) => {
+      p.team = 'runner';
+      p.startTeam = 'runner';
+      p.agent = i < nA;
+    });
+  }
+
+  private placeQuests() {
+    const z = this.s.settings.zone;
+    const count = this.s.settings.undercover.quests;
+    const names = this.rng.shuffle([...QUEST_NAMES]);
+    const spots: QuestSpot[] = [];
+    const r = zoneRadius(z);
+    const minGap = Math.min(80, (r * 2) / Math.sqrt(count + 1));
+    for (let i = 0; i < count; i++) {
+      let best: LatLng | null = null;
+      for (let tries = 0; tries < 60; tries++) {
+        const p = randomPointInside(z, this.rng, Math.min(25, r * 0.15));
+        if (!p) break;
+        if (spots.every((q) => haversine(q.at, p) >= minGap)) {
+          best = p;
+          break;
+        }
+        best = best ?? p;
+      }
+      if (!best) break;
+      spots.push({ id: this.nextId('q'), name: names[i % names.length], at: best, done: false });
+    }
+    this.s.quests = spots;
+  }
+
+  private resume(now: number) {
+    if (!this.s.paused) return;
+    this.s.pausedMs += now - this.s.paused.sinceWall;
+    this.s.paused = undefined;
+    this.touch();
+  }
+
+  private backToLobby(now: number) {
+    for (const id of [...this.s.order]) {
+      const p = this.s.players[id];
+      if (p.status === 'left') {
+        delete this.s.players[id];
+        this.s.order = this.s.order.filter((x) => x !== id);
+      }
+    }
+    for (const p of this.players()) {
+      p.team = null;
+      p.startTeam = null;
+      p.status = 'free';
+      p.trail = [];
+      p.exposed = false;
+      p.outSinceG = undefined;
+      p.help = false;
+      p.agent = false;
+      p.powers = [];
+      p.effects = {};
+    }
+    this.s.phase = 'lobby';
+    this.s.startedAt = undefined;
+    this.s.paused = undefined;
+    this.s.pausedMs = 0;
+    this.s.zoneStages = [];
+    this.s.pings = [];
+    this.s.drops = [];
+    this.s.quests = [];
+    this.s.huddle = undefined;
+    this.s.result = undefined;
+    this.addFeed({ kind: 'system', to: 'all', text: 'Back in the lobby. Same code, new round.' }, now);
+  }
+
+  // ---------- tagging ----------
+  private nearestTagger(fix: Fix | undefined, now: number): PlayerState | undefined {
+    if (!fix) return undefined;
+    let best: PlayerState | undefined;
+    let bestD = Infinity;
+    for (const t of this.activeTaggers()) {
+      if (!t.fix) continue;
+      const age = now - t.fix.t;
+      const d = haversine(t.fix, fix) + (age > 120_000 ? 500 : 0);
+      if (d < bestD) {
+        bestD = d;
+        best = t;
+      }
+    }
+    return best;
+  }
+
+  private selfReportTag(p: PlayerState, now: number): CommandResult {
+    if (this.undercover) return { ok: false, error: 'mode', msg: 'In Undercover, agents tag in secret.' };
+    if (this.s.phase === 'headstart') return { ok: false, error: 'headstart', msg: "Taggers can't tag during the head start." };
+    if (this.s.phase !== 'hunt' || this.s.paused) return { ok: false, error: 'not-hunt', msg: 'The round is not running.' };
+    if (p.team !== 'runner' || p.status !== 'free') return { ok: false, error: 'not-runner' };
+    const by = this.nearestTagger(p.fix, now);
+    this.catch(p, by, 'confirm', now);
+    return { ok: true };
+  }
+
+  private codeTag(p: PlayerState, code: string, now: number): CommandResult {
+    if (this.undercover) return { ok: false, error: 'mode' };
+    if (this.s.settings.tagRule === 'confirm') return { ok: false, error: 'rule', msg: 'Tag codes are off in this game. The runner confirms the tag.' };
+    if (this.s.phase !== 'hunt' || this.s.paused) return { ok: false, error: 'not-hunt', msg: 'The round is not running.' };
+    if (p.team !== 'tagger' || p.status !== 'free') return { ok: false, error: 'not-tagger' };
+    const g = this.gameNow(now);
+    p.codeMisses = (p.codeMisses || []).filter((m) => g - m < 60_000);
+    if (p.codeMisses.length >= 3) return { ok: false, error: 'locked', msg: 'Too many wrong codes. Wait a moment.' };
+    const clean = String(code || '').replace(/\D/g, '');
+    const target = this.freeRunners().find((r) => r.tagCode === clean);
+    if (!target) {
+      p.codeMisses.push(g);
+      this.touch();
+      return { ok: false, error: 'bad-code', msg: 'No free runner has that code.' };
+    }
+    this.catch(target, p, 'code', now);
+    return { ok: true, msg: `You tagged ${target.name}!` };
+  }
+
+  private agentTag(p: PlayerState, targetId: string, now: number): CommandResult {
+    if (!this.undercover) return { ok: false, error: 'mode' };
+    if (this.s.phase !== 'hunt' || this.s.paused) return { ok: false, error: 'not-hunt', msg: 'The round is not running.' };
+    if (!p.agent || p.status !== 'free') return { ok: false, error: 'not-agent' };
+    const g = this.gameNow(now);
+    const cd = this.s.settings.undercover.tagCooldownSec * 1000;
+    if (p.lastTagG != null && g - p.lastTagG < cd) return { ok: false, error: 'cooldown', msg: `Tag ready in ${Math.ceil((cd - (g - p.lastTagG)) / 1000)} s.` };
+    const t = this.s.players[targetId];
+    if (!t || t.agent || t.status !== 'free' || t.team === null) return { ok: false, error: 'bad-target', msg: "You can't tag them." };
+    if (!p.fix || !t.fix || now - p.fix.t > FRESH_FIX_MS || now - t.fix.t > FRESH_FIX_MS) return { ok: false, error: 'no-fix', msg: 'Waiting for a fresh location fix.' };
+    const range = this.s.settings.undercover.tagRangeM + Math.min(20, (p.fix.acc + t.fix.acc) / 2);
+    const d = haversine(p.fix, t.fix);
+    if (d > range) return { ok: false, error: 'too-far', msg: `Too far away (${Math.round(d)} m). Get within ${this.s.settings.undercover.tagRangeM} m.` };
+    p.lastTagG = g;
+    this.catch(t, p, 'agent', now);
+    return { ok: true, msg: `You secretly tagged ${t.name}.` };
+  }
+
+  /** Apply a catch: Classic/Surge = out, Infection = switch sides, Undercover = ghost. */
+  catch(r: PlayerState, by: PlayerState | undefined, how: CaughtHow, now: number) {
+    if (r.status !== 'free') return;
+    const g = this.gameNow(now);
+    r.caughtG = g;
+    r.caughtBy = by?.id;
+    r.caughtHow = how;
+    r.survivedMs = Math.max(0, g - this.headMs);
+    r.exposed = false;
+    r.outSinceG = undefined;
+    r.help = false;
+    if (by && how !== 'zone' && how !== 'host' && how !== 'vote') by.tags++;
+    const byName = by ? by.name : 'a tagger';
+    const mode = this.s.settings.mode;
+    if (mode === 'undercover') {
+      if (how === 'vote') {
+        r.status = 'caught';
+      } else {
+        r.status = 'ghost';
+        this.addFeed({ kind: 'tag', to: r.id, text: 'You were tagged by an undercover agent. You are a ghost now: stay quiet and keep doing quests.', alert: true, tone: 'bad' }, now);
+        this.addFeed({ kind: 'tag', to: 'all', text: `${r.name} has been tagged. Somebody here is not who they seem.`, alert: true, tone: 'bad' }, now);
+        if (by) this.addFeed({ kind: 'tag', to: by.id, text: `You secretly tagged ${r.name}.`, alert: true, tone: 'good' }, now);
+      }
+    } else if (mode === 'infection' && how !== 'host') {
+      r.team = 'tagger';
+      r.status = 'free';
+      r.powers = [];
+      r.effects = {};
+      const why = how === 'zone' ? `${r.name} stayed outside the zone and got infected` : `${byName} infected ${r.name}`;
+      this.addFeed({ kind: 'tag', to: 'all', text: `${why}. They are tagging now!`, alert: true, tone: 'bad' }, now);
+      this.addFeed({ kind: 'tag', to: r.id, text: "You've been infected! You're a tagger now. Go get them.", alert: true, tone: 'urgent' }, now);
+    } else {
+      r.status = 'caught';
+      const why = how === 'zone' ? `${r.name} stayed outside the zone too long and is out` : how === 'host' ? `The host marked ${r.name} as tagged` : `${byName} tagged ${r.name}!`;
+      this.addFeed({ kind: 'tag', to: 'all', text: why, alert: true, tone: 'bad' }, now);
+      this.addFeed({ kind: 'tag', to: r.id, text: "You've been tagged. You're out: watch the rest of the round live.", alert: true, tone: 'bad' }, now);
+    }
+    this.touch();
+    this.checkWin(now);
+  }
+
+  private undoTag(pid: string, now: number): CommandResult {
+    const r = this.s.players[pid];
+    if (!r || !this.playing) return { ok: false, error: 'bad' };
+    const wasCaught = r.status === 'caught' || r.status === 'ghost' || (this.s.settings.mode === 'infection' && r.startTeam === 'runner' && r.team === 'tagger');
+    if (!wasCaught || r.caughtG == null) return { ok: false, error: 'not-caught', msg: 'They were not tagged.' };
+    const by = r.caughtBy ? this.s.players[r.caughtBy] : undefined;
+    if (by && by.tags > 0 && r.caughtHow !== 'zone') by.tags--;
+    r.status = 'free';
+    if (r.startTeam) r.team = r.startTeam;
+    r.caughtG = undefined;
+    r.caughtBy = undefined;
+    r.caughtHow = undefined;
+    this.addFeed({ kind: 'tag', to: 'all', text: `The host undid the tag on ${r.name}. They're back in!`, alert: true, tone: 'info' }, now);
+    return { ok: true };
+  }
+
+  // ---------- radio ----------
+  channelFor(p: PlayerState): string {
+    if (!this.playing) return 'all';
+    if (this.isSpectator(p)) return 'spec';
+    if (this.undercover) return 'all';
+    return p.team === 'tagger' ? 'team:tagger' : 'team:runner';
+  }
+
+  private radio(p: PlayerState, text: string, now: number): CommandResult {
+    const clean = cleanText(String(text || '').replace(/[\u0000-\u001f]/g, ' ').trim()).slice(0, 200);
+    if (!clean) return { ok: false, error: 'empty' };
+    const g = this.gameNow(now);
+    const recent = this.s.feed.filter((f) => f.from === p.id && now - f.t < 10_000).length;
+    if (recent >= 6) return { ok: false, error: 'slow-down', msg: 'Slow down a little.' };
+    this.addFeed({ kind: 'chat', to: this.channelFor(p), from: p.id, text: clean }, now);
+    void g;
+    return { ok: true };
+  }
+
+  // ---------- help / safety ----------
+  private help(p: PlayerState, on: boolean, now: number): CommandResult {
+    if (on) {
+      if (p.help) return { ok: true };
+      p.help = true;
+      if (this.playing && !this.s.paused) this.s.paused = { reason: 'help', by: p.id, sinceWall: now };
+      this.addFeed({ kind: 'help', to: 'all', text: `${p.name} needs help. The round is paused and their location is showing for everyone.`, alert: true, tone: 'urgent' }, now);
+    } else {
+      if (!p.help) return { ok: true };
+      p.help = false;
+      this.addFeed({ kind: 'help', to: 'all', text: `${p.name} is OK.`, alert: true, tone: 'good' }, now);
+      if (this.s.paused?.reason === 'help' && !this.players().some((x) => x.help)) {
+        this.resume(now);
+        this.addFeed({ kind: 'system', to: 'all', text: 'Round resumed. Go!', alert: true, tone: 'info' }, now);
+      }
+    }
+    this.touch();
+    return { ok: true };
+  }
+
+  // ---------- undercover huddles ----------
+  private callHuddle(p: PlayerState, now: number): CommandResult {
+    if (!this.undercover) return { ok: false, error: 'mode' };
+    if (this.s.phase !== 'hunt' || this.s.paused) return { ok: false, error: 'not-hunt', msg: 'You can only call a huddle during the round.' };
+    if (p.status !== 'free') return { ok: false, error: 'not-alive', msg: 'Ghosts cannot call huddles.' };
+    if (p.huddlesLeft <= 0) return { ok: false, error: 'none-left', msg: 'You have no huddles left.' };
+    p.huddlesLeft--;
+    this.s.phase = 'huddle';
+    this.s.paused = { reason: 'huddle', by: p.id, sinceWall: now };
+    const voteMs = this.s.settings.undercover.voteSec * 1000;
+    this.s.huddle = { calledBy: p.id, reason: 'emergency', startedAt: now, endsAt: now + voteMs, votes: {} };
+    this.addFeed({ kind: 'huddle', to: 'all', text: `Huddle! ${p.name} called everyone in. Talk it over and vote.`, alert: true, tone: 'urgent' }, now);
+    botVotes(this, now, this.rng);
+    return { ok: true };
+  }
+
+  private vote(p: PlayerState, target: string, now: number): CommandResult {
+    const h = this.s.huddle;
+    if (this.s.phase !== 'huddle' || !h || h.result) return { ok: false, error: 'no-huddle' };
+    if (p.status !== 'free' || p.team === null) return { ok: false, error: 'not-alive', msg: 'Only players still in can vote.' };
+    if (target !== 'skip') {
+      const t = this.s.players[target];
+      if (!t || t.status !== 'free' || t.team === null) return { ok: false, error: 'bad-target' };
+    }
+    h.votes[p.id] = target;
+    this.touch();
+    const voters = this.players().filter((x) => x.status === 'free' && x.team !== null && (x.connected || x.isBot));
+    if (voters.every((v) => h.votes[v.id])) this.closeVote(now);
+    return { ok: true };
+  }
+
+  private closeVote(now: number) {
+    const h = this.s.huddle;
+    if (!h || h.result) return;
+    const tally: Record<string, number> = {};
+    for (const t of Object.values(h.votes)) tally[t] = (tally[t] || 0) + 1;
+    let top: string | null = null;
+    let topN = 0;
+    let tie = false;
+    for (const [t, n] of Object.entries(tally)) {
+      if (n > topN) {
+        top = t;
+        topN = n;
+        tie = false;
+      } else if (n === topN) tie = true;
+    }
+    let ejected: string | null = null;
+    if (top && top !== 'skip' && !tie) ejected = top;
+    const ej = ejected ? this.s.players[ejected] : undefined;
+    h.result = { ejected, wasAgent: ej ? ej.agent : undefined, tally };
+    h.resumeAt = now + HUDDLE_RESULT_MS;
+    if (ej) {
+      this.addFeed({ kind: 'huddle', to: 'all', text: `${ej.name} was voted out. They ${ej.agent ? 'WERE' : 'were NOT'} undercover.`, alert: true, tone: ej.agent ? 'good' : 'bad' }, now);
+      this.catch(ej, undefined, 'vote', now);
+    } else this.addFeed({ kind: 'huddle', to: 'all', text: tie ? 'Tied vote. Nobody was voted out.' : 'Skipped. Nobody was voted out.', alert: true, tone: 'info' }, now);
+    this.touch();
+  }
+
+  // ---------- powers ----------
+  private usePower(p: PlayerState, power: PowerId, now: number): CommandResult {
+    if (this.s.phase !== 'hunt' || this.s.paused) return { ok: false, error: 'not-hunt', msg: 'Powers work while the round is running.' };
+    const idx = p.powers.indexOf(power);
+    if (idx < 0) return { ok: false, error: 'no-power', msg: "You don't have that power." };
+    if (p.status !== 'free') return { ok: false, error: 'not-free' };
+    const g = this.gameNow(now);
+    p.powers.splice(idx, 1);
+    switch (power) {
+      case 'ghost':
+        p.effects.ghostNext = true;
+        this.addFeed({ kind: 'power', to: p.id, text: 'Ghost ready: your next ping will be skipped.', alert: true, tone: 'good' }, now);
+        break;
+      case 'decoy':
+        p.effects.decoyNext = true;
+        this.addFeed({ kind: 'power', to: p.id, text: 'Decoy set: your next ping shows a fake spot.', alert: true, tone: 'good' }, now);
+        break;
+      case 'radar':
+        p.effects.radarUntilG = g + 20_000;
+        this.addFeed({ kind: 'power', to: p.id, text: 'Radar on: taggers show on your map for 20 s.', alert: true, tone: 'good' }, now);
+        break;
+      case 'scan':
+        this.doPing(now, true, p);
+        break;
+      case 'sonar':
+        p.effects.sonarUntilG = g + 30_000;
+        this.addFeed({ kind: 'power', to: p.id, text: 'Sonar on: distance to the nearest runner for 30 s.', alert: true, tone: 'good' }, now);
+        break;
+      default:
+        return { ok: false, error: 'bad-power' };
+    }
+    this.touch();
+    return { ok: true };
+  }
+
+  // ---------- pings ----------
+  private doPing(now: number, scan = false, by?: PlayerState) {
+    const g = this.gameNow(now);
+    this.s.pingCount++;
+    const n = this.s.pingCount;
+    let lit = 0;
+    let hidden = 0;
+    for (const r of this.freeRunners()) {
+      if (!r.fix) continue;
+      if (!scan && r.effects.ghostNext) {
+        r.effects.ghostNext = false;
+        hidden++;
+        continue;
+      }
+      let at: LatLng = { lat: r.fix.lat, lng: r.fix.lng };
+      let decoy = false;
+      if (!scan && r.effects.decoyNext) {
+        r.effects.decoyNext = false;
+        at = offset(at, this.rng.range(90, 160), this.rng.range(0, 360));
+        decoy = true;
+      }
+      this.s.pings.push({ pid: r.id, at, acc: r.fix.acc, fixT: r.fix.t, pingG: g, n, decoy: decoy || undefined });
+      lit++;
+    }
+    // Keep only the last few pings per runner.
+    const counts: Record<string, number> = {};
+    for (let i = this.s.pings.length - 1; i >= 0; i--) {
+      const m = this.s.pings[i];
+      counts[m.pid] = (counts[m.pid] || 0) + 1;
+      if (counts[m.pid] > PINGS_PER_RUNNER) this.s.pings.splice(i, 1);
+    }
+    this.s.lastPingG = g;
+    const what = scan ? `${by?.name ?? 'A tagger'} used Scan!` : `Ping ${n}!`;
+    const tail = hidden ? ` ${hidden} went dark.` : '';
+    this.addFeed({ kind: 'ping', to: 'team:tagger', text: `${what} ${lit} runner${lit === 1 ? '' : 's'} just lit up on your map.${tail}`, alert: true, tone: 'info' }, now);
+    this.addFeed({ kind: 'ping', to: 'team:runner', text: scan ? 'Scan! The taggers just saw where you are. Move!' : `Ping ${n}! The taggers just saw where you were. Move!`, alert: true, tone: 'urgent' }, now);
+    this.addFeed({ kind: 'ping', to: 'spec', text: `${what} ${lit} runner${lit === 1 ? '' : 's'} lit up.` }, now);
+  }
+
+  private scheduleNextPing(fromG: number) {
+    const s = this.s.settings;
+    if (s.pingMin <= 0) {
+      this.s.nextPingG = undefined;
+      return;
+    }
+    let every = s.pingMin * MIN;
+    let next = fromG + every;
+    if (s.endgameRush && this.endG - next < 5 * MIN) {
+      every = Math.min(every, MIN);
+      next = Math.max(fromG + every, Math.min(next, this.endG - 5 * MIN));
+      if (next <= fromG) next = fromG + every;
+    }
+    this.s.nextPingG = next < this.endG - 5_000 ? next : undefined;
+  }
+
+  // ---------- the clock ----------
+  /** Advance timers. Call about once a second, and whenever something happens. */
+  tick(now: number) {
+    if (this.s.phase === 'huddle') {
+      const h = this.s.huddle;
+      if (h && !h.result && now >= h.endsAt) this.closeVote(now);
+      if (h?.result && h.resumeAt && now >= h.resumeAt) {
+        this.s.huddle = undefined;
+        if (this.s.phase === 'huddle') {
+          this.s.phase = 'hunt';
+          this.resume(now);
+          this.addFeed({ kind: 'huddle', to: 'all', text: 'Back to it. Huddle over.', alert: true, tone: 'info' }, now);
+        }
+      }
+      return;
+    }
+    if (!this.playing || this.s.paused) return;
+    const g = this.gameNow(now);
+
+    stepBots(this, now, g, this.rng);
+
+    if (this.s.phase === 'headstart' && g >= this.headMs) {
+      this.s.phase = 'hunt';
+      this.addFeed({ kind: 'phase', to: 'team:tagger', text: 'Head start is over. Go hunt!', alert: true, tone: 'urgent' }, now);
+      this.addFeed({ kind: 'phase', to: 'team:runner', text: 'Head start is over. The taggers are coming!', alert: true, tone: 'urgent' }, now);
+      this.addFeed({ kind: 'phase', to: 'spec', text: 'Head start over.' }, now);
+    }
+    if (this.s.phase !== 'hunt' && this.s.phase !== 'headstart') return;
+
+    // Zone stages
+    for (const st of this.s.zoneStages) {
+      if (!st.warned && g >= st.warnAt) {
+        st.warned = true;
+        const secs = Math.max(1, Math.round((st.at - g) / 1000));
+        const when = secs >= 60 ? `${Math.round(secs / 60)} min` : `${secs} s`;
+        const label = zoneLabel(st.shape, this.s.settings.units);
+        const text = st.kind === 'surge' ? `Surge in ${when}! The zone jumps to a new ${label} spot. It's marked on your map.` : `Zone shrinks in ${when}, down to ${label}. Get inside the new edge.`;
+        this.addFeed({ kind: 'zone', to: 'all', text, alert: true, tone: 'urgent' }, now);
+      }
+      if (!st.applied && g >= st.at) {
+        st.applied = true;
+        const label = zoneLabel(st.shape, this.s.settings.units);
+        this.addFeed({ kind: 'zone', to: 'all', text: st.kind === 'surge' ? `Surge! New zone: ${label}.` : `The zone shrank to ${label}.`, alert: true, tone: 'info' }, now);
+        this.touch();
+      }
+    }
+
+    if (this.s.phase === 'hunt') {
+      // Pings
+      if (this.s.nextPingG != null && g >= this.s.nextPingG) {
+        const at = this.s.nextPingG;
+        this.doPing(now);
+        this.scheduleNextPing(at);
+      }
+      this.checkZone(now, g);
+      this.checkDrops(now, g);
+      this.checkQuests(now, g);
+      this.checkBotTags(now);
+      // Sonar/radar expiry doesn't need events; views compute it.
+      if (g >= this.endG) {
+        this.timeUp(now);
+        return;
+      }
+    }
+  }
+
+  private checkZone(now: number, g: number) {
+    const s = this.s.settings;
+    if (s.zone.kind === 'none') return;
+    const { cur } = zoneAt(this.s.zoneStages, g);
+    for (const r of this.players()) {
+      if (r.status !== 'free' || r.team !== 'runner' || !r.fix) continue;
+      const inside = isInside(cur, r.fix, r.fix.acc);
+      if (inside) {
+        if (r.outSinceG != null) {
+          r.outSinceG = undefined;
+          if (r.exposed) this.addFeed({ kind: 'zone', to: 'team:tagger', text: `${r.name} is back inside the zone.` }, now);
+          r.exposed = false;
+          this.addFeed({ kind: 'zone', to: r.id, text: "You're back inside the zone.", alert: true, tone: 'good' }, now);
+        }
+        continue;
+      }
+      if (r.outSinceG == null) {
+        r.outSinceG = g;
+        const parts: string[] = [];
+        if (s.outExposeSec > 0) parts.push(`in ${s.outExposeSec} s taggers see you live`);
+        if (s.outCatchSec > 0) parts.push(`after ${Math.round(s.outCatchSec / 60) >= 1 ? Math.round(s.outCatchSec / 60) + ' min' : s.outCatchSec + ' s'} you're ${s.mode === 'infection' ? 'infected' : s.mode === 'undercover' ? 'a ghost' : 'out'}`);
+        this.addFeed({ kind: 'warn', to: r.id, text: `You're outside the zone! Get back in${parts.length ? ': ' + parts.join(', ') : ''}.`, alert: true, tone: 'urgent' }, now);
+        this.touch();
+        continue;
+      }
+      const outFor = g - r.outSinceG;
+      if (!r.exposed && s.outExposeSec > 0 && outFor >= s.outExposeSec * 1000 && !this.undercover) {
+        r.exposed = true;
+        this.addFeed({ kind: 'zone', to: 'team:tagger', text: `${r.name} is outside the zone: showing live on your map.`, alert: true, tone: 'info' }, now);
+        this.addFeed({ kind: 'warn', to: r.id, text: "You're exposed! Taggers can see you live until you're back inside.", alert: true, tone: 'urgent' }, now);
+        this.touch();
+      }
+      if (s.outCatchSec > 0 && outFor >= s.outCatchSec * 1000) {
+        this.catch(r, undefined, 'zone', now);
+      }
+    }
+  }
+
+  private checkDrops(now: number, g: number) {
+    const s = this.s.settings;
+    if (!s.drops || this.undercover || s.zone.kind === 'none') return;
+    // expire
+    const before = this.s.drops.length;
+    this.s.drops = this.s.drops.filter((d) => d.expiresAt > g);
+    if (this.s.drops.length !== before) this.touch();
+    // spawn
+    if (this.s.nextDropG != null && g >= this.s.nextDropG) {
+      const { cur } = zoneAt(this.s.zoneStages, g);
+      if (this.s.drops.length < 2) {
+        const at = randomPointInside(cur, this.rng, Math.min(30, zoneRadius(cur) * 0.2));
+        if (at) {
+          const forTeam: Drop['for'] = this.rng.pick(['runner', 'runner', 'tagger', 'any'] as const);
+          const pool = forTeam === 'tagger' ? TAGGER_POWERS : forTeam === 'runner' ? RUNNER_POWERS : [...RUNNER_POWERS, ...TAGGER_POWERS];
+          const d: Drop = { id: this.nextId('d'), at, for: forTeam, power: this.rng.pick(pool), spawnedAt: g, expiresAt: g + 3 * MIN };
+          this.s.drops.push(d);
+          const who = forTeam === 'any' ? 'anyone' : forTeam === 'runner' ? 'runners' : 'taggers';
+          this.addFeed({ kind: 'drop', to: 'all', text: `Quest drop landed! First of the ${who === 'anyone' ? 'players' : who} to stand on it for 5 s gets a power.`, alert: true, tone: 'info' }, now);
+        }
+      }
+      this.s.nextDropG = g + 3 * MIN;
+    }
+    // claims
+    for (const d of this.s.drops) {
+      const eligible = this.players().filter(
+        (p) => p.status === 'free' && p.team && (d.for === 'any' || d.for === p.team) && p.fix && now - p.fix.t < FRESH_FIX_MS && p.powers.length < MAX_POWERS,
+      );
+      const near = eligible
+        .map((p) => ({ p, dist: haversine(p.fix!, d.at) }))
+        .filter((x) => x.dist <= DROP_RADIUS + Math.min(15, x.p.fix!.acc))
+        .sort((a, b) => a.dist - b.dist);
+      const holder = d.claimBy ? near.find((x) => x.p.id === d.claimBy) : undefined;
+      if (!holder) {
+        if (near.length) {
+          d.claimBy = near[0].p.id;
+          d.claimSince = g;
+        } else {
+          d.claimBy = undefined;
+          d.claimSince = undefined;
+        }
+        this.touch();
+        continue;
+      }
+      if (d.claimSince != null && g - d.claimSince >= DROP_HOLD_MS) {
+        const p = holder.p;
+        const power: PowerId = d.for === 'any' ? this.rng.pick(p.team === 'tagger' ? TAGGER_POWERS : RUNNER_POWERS) : d.power;
+        p.powers.push(power);
+        p.dropsClaimed++;
+        d.expiresAt = -1;
+        this.addFeed({ kind: 'drop', to: p.id, text: `You got ${POWER_INFO[power].name}: ${POWER_INFO[power].desc}.`, alert: true, tone: 'good' }, now);
+        this.addFeed({ kind: 'drop', to: 'all', text: `${p.name} grabbed a quest drop.` }, now);
+      }
+    }
+    this.s.drops = this.s.drops.filter((d) => d.expiresAt > g);
+  }
+
+  private checkQuests(now: number, g: number) {
+    if (!this.undercover) return;
+    let changed = false;
+    for (const q of this.s.quests) {
+      if (q.done) continue;
+      const workers = this.players()
+        .filter((p) => (p.status === 'free' || p.status === 'ghost') && p.team !== null && !p.agent && p.fix && now - p.fix.t < FRESH_FIX_MS)
+        .map((p) => ({ p, dist: haversine(p.fix!, q.at) }))
+        .filter((x) => x.dist <= QUEST_RADIUS + Math.min(15, x.p.fix!.acc))
+        .sort((a, b) => a.dist - b.dist);
+      const cur = q.workBy ? workers.find((w) => w.p.id === q.workBy) : undefined;
+      if (!cur) {
+        const nextBy = workers[0]?.p.id;
+        if (nextBy !== q.workBy) {
+          q.workBy = nextBy;
+          q.workSince = nextBy ? g : undefined;
+          changed = true;
+        }
+        continue;
+      }
+      if (q.workSince != null && g - q.workSince >= QUEST_HOLD_MS) {
+        q.done = true;
+        q.doneBy = cur.p.id;
+        q.workBy = undefined;
+        cur.p.questsDone++;
+        const done = this.s.quests.filter((x) => x.done).length;
+        this.addFeed({ kind: 'quest', to: 'all', text: `Quest complete: ${q.name} (${done}/${this.s.quests.length}).`, alert: true, tone: 'good' }, now);
+        changed = true;
+      }
+    }
+    if (changed) this.touch();
+    if (this.s.quests.length && this.s.quests.every((q) => q.done)) this.finish(now, 'crew', 'quests');
+  }
+
+  private checkBotTags(now: number) {
+    if (this.undercover) return;
+    const runners = this.freeRunners();
+    for (const t of this.activeTaggers()) {
+      if (!t.fix || now - t.fix.t > FRESH_FIX_MS) continue;
+      for (const r of runners) {
+        if (r.status !== 'free' || !r.fix) continue;
+        if (!t.isBot && !r.isBot) continue;
+        const d = haversine(t.fix, r.fix);
+        if (t.isBot && d <= BOT_TAG_RANGE + Math.min(10, r.fix.acc / 2)) this.catch(r, t, 'bot', now);
+        else if (!t.isBot && r.isBot && d <= HUMAN_TAGS_BOT_RANGE + Math.min(15, t.fix.acc / 2)) this.catch(r, t, 'confirm', now);
+      }
+    }
+  }
+
+  private checkWin(now: number) {
+    if (!this.playing) return;
+    if (this.undercover) {
+      const agents = this.freeAgents().length;
+      const crew = this.freeRunners().length;
+      if (agents === 0) this.finish(now, 'crew', 'votes');
+      else if (crew === 0 || agents >= crew) this.finish(now, 'agents', 'agents');
+      return;
+    }
+    const runners = this.players().filter((p) => p.team === 'runner' && p.status === 'free');
+    const taggers = this.activeTaggers();
+    if (runners.length === 0) this.finish(now, 'tagger', 'sweep');
+    else if (taggers.length === 0) this.finish(now, 'runner', 'empty');
+  }
+
+  private timeUp(now: number) {
+    if (this.undercover) {
+      this.finish(now, 'agents', 'time');
+      return;
+    }
+    const free = this.freeRunners().length;
+    this.finish(now, free > 0 ? 'runner' : 'tagger', free > 0 ? 'time' : 'sweep');
+  }
+
+  finish(now: number, winner: RoundResult['winner'], reason: RoundResult['reason']) {
+    if (this.s.phase === 'over') return;
+    if (this.s.paused) this.resume(now);
+    const g = this.gameNow(now);
+    const huntMs = Math.max(0, g - this.headMs);
+    for (const p of this.players()) {
+      if (p.startTeam === 'runner' && p.status === 'free' && !p.agent && p.team === 'runner') p.survivedMs = huntMs;
+      p.help = false;
+      p.exposed = false;
+    }
+    const standings = this.computeStandings(winner, reason, huntMs);
+    const humans = this.players().filter((p) => !p.isBot && p.startTeam);
+    const counted = !this.s.settings.practice && humans.length >= 2 && huntMs >= 3 * MIN;
+    this.s.result = { winner, reason, endedG: g, endedAt: now, standings, counted };
+    this.s.phase = 'over';
+    const msg =
+      reason === 'host'
+        ? 'The host ended the round.'
+        : winner === 'runner'
+          ? reason === 'empty'
+            ? 'All taggers left. Runners win!'
+            : "Time! Runners win: somebody's still free."
+          : winner === 'tagger'
+            ? 'Clean sweep! Taggers caught everyone.'
+            : winner === 'crew'
+              ? reason === 'quests'
+                ? 'All quests done. The crew wins!'
+                : 'Every agent was caught. The crew wins!'
+              : winner === 'agents'
+                ? reason === 'time'
+                  ? 'Time! The quests were not finished. Agents win.'
+                  : 'The agents took over. Agents win!'
+                : 'Round over.';
+    this.addFeed({ kind: 'phase', to: 'all', text: msg, alert: true, tone: 'info' }, now);
+    this.touch();
+  }
+
+  computeStandings(winner: RoundResult['winner'], reason: RoundResult['reason'], huntMs: number): Standing[] {
+    const out: Standing[] = [];
+    const hostEnded = reason === 'host';
+    for (const p of this.players()) {
+      if (!p.startTeam) continue;
+      let pts = 0;
+      if (this.undercover) {
+        if (p.agent) {
+          pts += p.tags * 4;
+          if (winner === 'agents' && !hostEnded) pts += 8;
+        } else {
+          pts += p.questsDone * 2;
+          if (winner === 'crew' && !hostEnded) pts += 6;
+        }
+      } else {
+        if (p.startTeam === 'runner') {
+          const survived = p.caughtG != null ? Math.max(0, p.caughtG - this.headMs) : huntMs;
+          pts += Math.min(12, Math.floor(survived / (5 * MIN)) * 2);
+          if (p.team === 'runner' && p.status === 'free' && winner === 'runner' && reason === 'time') pts += 8;
+        } else if (winner === 'tagger' && reason === 'sweep' && !hostEnded) pts += 8;
+        pts += p.tags * 3;
+        pts += p.dropsClaimed;
+      }
+      out.push({
+        pid: p.id,
+        name: p.name,
+        emoji: p.emoji,
+        color: p.color,
+        team: p.team ?? p.startTeam,
+        startTeam: p.startTeam,
+        status: p.status,
+        tags: p.tags,
+        survivedMs: p.startTeam === 'runner' ? (p.caughtG != null ? Math.max(0, p.caughtG - this.headMs) : huntMs) : 0,
+        distanceM: Math.round(p.distanceM),
+        topSpeed: Math.round(p.topSpeed * 10) / 10,
+        points: pts,
+        caughtBy: p.caughtBy,
+        caughtHow: p.caughtHow,
+        undercover: this.undercover ? p.agent : undefined,
+        questsDone: this.undercover ? p.questsDone : undefined,
+        isBot: p.isBot,
+      });
+    }
+    out.sort((a, b) => b.points - a.points || b.tags - a.tags || b.survivedMs - a.survivedMs || a.name.localeCompare(b.name));
+    return out;
+  }
+
+  // ---------- visibility ----------
+  /** Which encrypted channel a player publishes live positions on, and which they can read. */
+  audiences(id: string): { pub: string | null; read: string[] } {
+    const p = this.s.players[id];
+    if (!p || !this.playing) return { pub: null, read: [] };
+    if (this.undercover) {
+      if (p.status === 'free' && p.team) return { pub: 'A', read: ['A'] };
+      return { pub: 'G', read: ['A', 'G'] };
+    }
+    if (this.isSpectator(p)) return { pub: 'S', read: ['R', 'T', 'S'] };
+    return p.team === 'tagger' ? { pub: 'T', read: ['T'] } : { pub: 'R', read: ['R'] };
+  }
+
+  private canSeeFeed(p: PlayerState, f: FeedItem, spectator: boolean): boolean {
+    if (f.to === 'all') return true;
+    if (f.to === p.id) return true;
+    if (f.to.includes(',')) return f.to.split(',').includes(p.id);
+    if (f.to === 'spec') return spectator;
+    if (f.to === 'agents') return p.agent || (spectator && this.undercover);
+    if (spectator) return false;
+    if (f.to === 'team:runner') return p.team === 'runner';
+    if (f.to === 'team:tagger') return p.team === 'tagger';
+    return false;
+  }
+
+  viewFor(id: string, now: number): PlayerView {
+    const me = this.s.players[id];
+    const s = this.s.settings;
+    const g = this.s.startedAt != null ? this.gameNow(now) : -1;
+    const spectator = !!me && this.isSpectator(me);
+    const over = this.s.phase === 'over';
+    const revealAll = over || spectator;
+
+    const players: PublicPlayer[] = this.players().map((p) => {
+      let team: Team | null = p.team;
+      let agent: boolean | undefined;
+      if (this.undercover && this.playing) {
+        team = p.team ? 'runner' : null;
+        if (revealAll || (me?.agent && p.agent)) agent = p.agent;
+      } else if (this.undercover && over) agent = p.agent;
+      return {
+        id: p.id,
+        name: p.name,
+        emoji: p.emoji,
+        color: p.color,
+        team,
+        pref: p.pref,
+        forced: p.forced,
+        status: p.status,
+        isHost: p.id === this.s.hostId,
+        isBot: p.isBot,
+        connected: p.connected || p.isBot,
+        tags: this.undercover && !revealAll ? 0 : p.tags,
+        help: p.help,
+        agent,
+        seasonPts: p.seasonPts,
+      };
+    });
+
+    // Live positions
+    const live: LivePos[] = [];
+    const push = (p: PlayerState, why: LivePos['why']) => {
+      if (!p.fix || p.status === 'left') return;
+      live.push({ pid: p.id, lat: p.fix.lat, lng: p.fix.lng, acc: p.fix.acc, t: p.fix.t, hdg: p.fix.hdg, why });
+    };
+    if (me && (this.playing || over)) {
+      for (const p of this.players()) {
+        if (p.id === id) {
+          push(p, 'self');
+          continue;
+        }
+        if (p.help) {
+          push(p, 'help');
+          continue;
+        }
+        if (over) continue;
+        if (spectator) {
+          if (p.status !== 'left') push(p, 'spectator');
+          continue;
+        }
+        if (this.undercover) {
+          if (p.status === 'free' && p.team) push(p, 'everyone');
+          continue;
+        }
+        if (p.status !== 'free') continue;
+        if (p.team === me.team) push(p, 'team');
+        else if (me.team === 'tagger' && p.team === 'runner' && p.exposed) push(p, 'exposed');
+        else if (me.team === 'runner' && p.team === 'tagger' && me.effects.radarUntilG != null && g < me.effects.radarUntilG) push(p, 'radar');
+      }
+    }
+
+    // Pings: taggers and spectators
+    let pings: PingMark[] = [];
+    if (me && !this.undercover && (me.team === 'tagger' || spectator || over)) {
+      const stillRelevant = new Set(this.players().filter((p) => p.team === 'runner' && p.status === 'free').map((p) => p.id));
+      pings = this.s.pings.filter((m) => over || spectator || stillRelevant.has(m.pid));
+      if (!spectator && !over) pings = pings.map((m) => ({ ...m, decoy: undefined }));
+    }
+
+    const zv = this.s.startedAt != null && this.s.zoneStages.length ? zoneAt(this.s.zoneStages, Math.max(0, g)) : { cur: s.zone, idx: 0, next: undefined };
+    const nextStage = zv.next && g >= zv.next.warnAt ? zv.next : undefined;
+
+    const feed = me ? this.s.feed.filter((f) => this.canSeeFeed(me, f, spectator)).slice(-VIEW_FEED) : [];
+
+    const runnersTotal = this.players().filter((p) => p.startTeam === 'runner' && !p.agent).length;
+    const runnersFree = this.freeRunners().length;
+
+    let lastPing: PingMark | undefined;
+    if (me && me.team === 'runner') for (const m of this.s.pings) if (m.pid === id) lastPing = m;
+
+    let sonarM: number | undefined;
+    if (me && me.effects.sonarUntilG != null && g < me.effects.sonarUntilG && me.fix) {
+      let best = Infinity;
+      for (const r of this.freeRunners()) if (r.fix) best = Math.min(best, haversine(me.fix, r.fix));
+      if (isFinite(best)) sonarM = Math.round(best / 10) * 10;
+    }
+
+    const codeMisses = (me?.codeMisses || []).filter((m) => g - m < 60_000);
+    const huddle = this.s.huddle
+      ? {
+          calledBy: this.s.huddle.calledBy,
+          reason: this.s.huddle.reason,
+          endsAt: this.s.huddle.endsAt,
+          voted: Object.keys(this.s.huddle.votes),
+          myVote: this.s.huddle.votes[id],
+          result: this.s.huddle.result,
+          resumeAt: this.s.huddle.resumeAt,
+        }
+      : undefined;
+
+    return {
+      v: 1,
+      code: this.s.code,
+      me: id,
+      hostId: this.s.hostId,
+      phase: this.s.phase,
+      round: this.s.round,
+      now,
+      game: g,
+      paused: this.s.paused,
+      settings: s,
+      players,
+      you: {
+        id,
+        team: me?.team ?? null,
+        status: me?.status ?? 'left',
+        pref: me?.pref ?? 'random',
+        tagCode: me && me.team === 'runner' && !this.undercover ? me.tagCode : undefined,
+        outOfZone:
+          me?.outSinceG != null
+            ? {
+                sinceG: me.outSinceG,
+                exposeG: s.outExposeSec > 0 && !this.undercover ? me.outSinceG + s.outExposeSec * 1000 : undefined,
+                catchG: s.outCatchSec > 0 ? me.outSinceG + s.outCatchSec * 1000 : undefined,
+              }
+            : undefined,
+        exposed: !!me?.exposed,
+        powers: me?.powers ?? [],
+        effects: me?.effects ?? {},
+        agent: !!me?.agent,
+        questsDone: me?.questsDone ?? 0,
+        huddlesLeft: me?.huddlesLeft ?? 0,
+        canTagG: me?.agent && me.lastTagG != null ? me.lastTagG + s.undercover.tagCooldownSec * 1000 : undefined,
+        lastPing,
+        help: !!me?.help,
+        survivedMs: me?.startTeam === 'runner' ? (me.caughtG != null ? Math.max(0, me.caughtG - this.headMs) : Math.max(0, g - this.headMs)) : 0,
+        distanceM: Math.round(me?.distanceM ?? 0),
+        tags: me?.tags ?? 0,
+        sonarM,
+        codeLockG: codeMisses.length >= 3 ? codeMisses[0] + 60_000 : undefined,
+      },
+      timers: {
+        headEndG: this.s.startedAt != null ? this.headMs : undefined,
+        roundEndG: this.s.startedAt != null ? this.endG : undefined,
+        nextPingG: this.s.nextPingG,
+        lastPingG: this.s.lastPingG,
+        pingN: this.s.pingCount,
+      },
+      zone: { cur: zv.cur, next: nextStage ? { shape: nextStage.shape, atG: nextStage.at, kind: nextStage.kind === 'surge' ? 'surge' : 'shrink' } : undefined, stage: zv.idx, stages: this.s.zoneStages.length },
+      live,
+      pings,
+      feed,
+      drops: this.playing ? this.s.drops.map((d) => ({ ...d })) : [],
+      quests: this.undercover && (this.playing || over) ? this.s.quests.map((q) => ({ ...q })) : [],
+      huddle,
+      result: this.s.result,
+      counts: {
+        runnersFree: this.undercover && !revealAll ? this.players().filter((p) => p.status === 'free' && p.team).length : runnersFree,
+        runnersTotal: this.undercover && !revealAll ? this.players().filter((p) => p.startTeam).length : runnersTotal,
+        taggers: this.undercover && !revealAll ? 0 : this.activeTaggers().length,
+        players: this.players().filter((p) => p.status !== 'left').length,
+        questsDone: this.s.quests.filter((q) => q.done).length,
+        questsTotal: this.s.quests.length,
+      },
+      rev: this.s.rev,
+    };
+  }
+}
+
+export function describeCatch(how: CaughtHow | undefined): string {
+  switch (how) {
+    case 'confirm':
+      return 'tagged';
+    case 'code':
+      return 'tagged by code';
+    case 'zone':
+      return 'out of zone';
+    case 'host':
+      return 'marked by host';
+    case 'bot':
+      return 'tagged by a bot';
+    case 'agent':
+      return 'tagged undercover';
+    case 'vote':
+      return 'voted out';
+    default:
+      return '';
+  }
+}
+
+export { formatDistance };
