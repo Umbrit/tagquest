@@ -78,9 +78,10 @@ describe('live public relays', () => {
   it('pass Tag Quest events on most relays', async () => {
     const all = [...PRIMARY_RELAYS, ...SECONDARY_RELAYS];
     const res = await Promise.all(all.map(checkRelay));
-    for (const r of res) (r.ok ? note : warn)(`${r.url}: ${r.ok ? `ok in ${r.ms} ms` : 'FAIL ' + r.why}`);
     const okPrimary = res.filter((r) => r.ok && PRIMARY_RELAYS.includes(r.url)).length;
-    note(`${res.filter((r) => r.ok).length}/${res.length} relays work (${okPrimary}/${PRIMARY_RELAYS.length} primary)`);
+    const lines = res.map((r) => `${r.ok ? 'ok  ' : 'FAIL'} ${r.url} ${r.ok ? `${r.ms} ms` : r.why}`);
+    // One annotation (GitHub keeps only 10 per step), lines joined with %0A.
+    (res.every((r) => r.ok) ? note : warn)(`${res.filter((r) => r.ok).length}/${res.length} relays work (${okPrimary}/${PRIMARY_RELAYS.length} primary)%0A${lines.join('%0A')}`);
     expect(okPrimary).toBeGreaterThanOrEqual(2);
   }, 60_000);
 

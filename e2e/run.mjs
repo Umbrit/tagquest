@@ -78,9 +78,11 @@ async function classicGame() {
     await waitFor(async () => (await A.view()).players.find((p) => p.name === 'Ben')?.pref === 'tagger', { msg: 'host sees Ben wants tagger' });
     await A.page.locator('.card-btn', { hasText: 'Rules' }).click();
     await A.page.locator('.sheet').waitFor();
+    await sleep(450);
     await A.shot('03-rules-sheet.png');
     await A.page.getByRole('button', { name: 'Close', exact: true }).click();
     await A.page.locator('.mode-card').click();
+    await sleep(450);
     await A.shot('04-mode-sheet.png');
     await A.page.getByRole('button', { name: 'Close', exact: true }).click();
     await A.page.locator('.zone-card').getByRole('button', { name: 'Edit' }).click();
@@ -140,6 +142,7 @@ async function classicGame() {
   await step('runner team radio reaches Cat, not Ben', async () => {
     await A.page.getByRole('button', { name: 'Radio' }).click();
     await A.page.locator('.radio-sheet').waitFor();
+    await sleep(450);
     await A.page.locator('.chip-quick').first().click();
     await A.page.locator('.radio-input input').fill('Meet by the lake');
     await A.page.locator('.radio-input input').press('Enter');
@@ -154,6 +157,7 @@ async function classicGame() {
   await step('the SOS button pauses the round for everyone, and resumes', async () => {
     await C.page.getByRole('button', { name: 'Get help' }).click();
     await C.page.locator('.help-sheet').waitFor();
+    await sleep(450);
     await C.shot('13-help.png');
     await hold(C.page, C.page.getByRole('button', { name: /Hold to alert everyone/ }), 1600);
     await waitFor(async () => (await A.view()).paused?.reason === 'help', { msg: 'Amy sees the round paused for help' });
@@ -223,9 +227,22 @@ async function classicGame() {
     await B.shot('20-you.png');
   });
 
-  await step('no player names or positions travel unencrypted', async () => {
+  await step('no player names, messages or positions travel unencrypted', async () => {
+    // Every event's content is our envelope: only routing fields, and opaque base64 payloads.
+    const ENVELOPE = new Set(['v', 'k', 'pid', 'pub', 'hpub', 'to', 's', 'aud', 'ep', 'd', 'a', 'r']);
+    const OPAQUE = /^[A-Za-z0-9+/=]+$/;
+    for (const raw of relay.captured) {
+      const ev = JSON.parse(raw);
+      const w = JSON.parse(ev.content);
+      for (const [k, val] of Object.entries(w)) {
+        assert(ENVELOPE.has(k), `unexpected field "${k}" on the wire`);
+        if (k === 'd' || k === 'a' || k === 'r') assert(typeof val === 'string' && OPAQUE.test(val), `${k} is ciphertext`);
+        if (k === 'to' && typeof val === 'object') for (const c of Object.values(val)) assert(OPAQUE.test(c), 'frame parts are ciphertext');
+      }
+    }
+    // Text that can't appear inside base64 by chance (quotes, spaces, dots).
     const all = relay.captured.join('\n');
-    for (const word of ['Amy', 'Ben', 'Cat', 'Meet by the lake', String(CENTRE.lat).slice(0, 7)]) assert(!all.includes(word), `"${word}" not visible on the relay`);
+    for (const word of ['"Amy"', '"Ben"', '"Cat"', 'Amy\\"', 'Meet by the lake', String(CENTRE.lat).slice(0, 7), String(CENTRE.lng).slice(0, 7)]) assert(!all.includes(word), `${word} is not visible on the relay`);
     assert(relay.captured.length > 20, 'traffic was captured: ' + relay.captured.length);
   });
 

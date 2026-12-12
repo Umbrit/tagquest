@@ -106,10 +106,16 @@ export function Game({ s }: { s: SessionBase }) {
     if (first) return; // don't replay history when (re)joining
     let played: Cue | null = null;
     let chats = 0;
+    // The results screen says who won: keep it clear of pop-ups.
+    const quiet = v.phase === 'over';
+    if (quiet && app.toasts.length) {
+      app.toasts = [];
+      app.emit();
+    }
     for (const f of fresh) {
       if (f.kind === 'chat') {
         if (f.from !== v.me) chats++;
-      } else if (f.alert) app.toast(f.text, f.tone);
+      } else if (f.alert && !quiet) app.toast(f.text, f.tone);
       const c = cueFor(f, v.me);
       if (c && !played) played = c;
     }

@@ -29,7 +29,6 @@ export interface Prefs {
   ranksOn: boolean;
   lastSettings?: Partial<Settings>;
   presets: { name: string; settings: Partial<Settings> }[];
-  pid?: string;
 }
 
 export interface RoundRecord {
@@ -107,10 +106,6 @@ class AppStore {
   private toastSeq = 0;
 
   constructor() {
-    if (!this.prefs.pid) {
-      this.prefs.pid = 'u' + randomId(9);
-      LS.set('tq.prefs', this.prefs);
-    }
     setFeedbackPrefs(this.prefs.sound, this.prefs.vibrate);
     if (this.prefs.simGps) locator.setSimulated(true);
   }
@@ -190,7 +185,8 @@ class AppStore {
     });
     const s = await HostSession.create({
       code,
-      pid: this.prefs.pid!,
+      // A fresh id per game, so relays can't link one game to the next.
+      pid: 'h' + randomId(9),
       profile: this.profileOrDefault(),
       settings: base,
       online,

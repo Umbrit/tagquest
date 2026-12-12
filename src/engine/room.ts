@@ -560,8 +560,8 @@ export class GameRoom {
     } else {
       this.addFeed({ kind: 'phase', to: 'all', text: `Round ${this.s.round}: ${nT} tagger${nT === 1 ? '' : 's'} vs ${nR} runner${nR === 1 ? '' : 's'}.` }, now);
       if (this.headMs > 0) {
-        this.addFeed({ kind: 'phase', to: 'team:runner', text: `Head start! You have ${s.headStartMin} min to hide. Go!`, alert: true, tone: 'good' }, now);
-        this.addFeed({ kind: 'phase', to: 'team:tagger', text: `Runners have a ${s.headStartMin} min head start. Wait here, no peeking.`, alert: true, tone: 'info' }, now);
+        this.addFeed({ kind: 'phase', to: 'team:runner', text: `Head start! You have ${minutes(s.headStartMin)} to hide. Go!`, alert: true, tone: 'good' }, now);
+        this.addFeed({ kind: 'phase', to: 'team:tagger', text: `Runners have a ${minutes(s.headStartMin)} head start. Wait here, no peeking.`, alert: true, tone: 'info' }, now);
       } else this.addFeed({ kind: 'phase', to: 'all', text: 'No head start. The hunt is on!', alert: true, tone: 'urgent' }, now);
     }
     this.touch();
@@ -1500,6 +1500,15 @@ export class GameRoom {
       rev: this.s.rev,
     };
   }
+}
+
+/** "2 min", "1 min 30 s", "45 s" */
+export function minutes(m: number): string {
+  const total = Math.round(m * 60);
+  const mm = Math.floor(total / 60);
+  const ss = total % 60;
+  if (!mm) return `${ss} s`;
+  return ss ? `${mm} min ${ss} s` : `${mm} min`;
 }
 
 export function describeCatch(how: CaughtHow | undefined): string {

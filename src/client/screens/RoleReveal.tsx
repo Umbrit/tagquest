@@ -3,6 +3,7 @@ import { useEffect } from 'preact/hooks';
 import type { PlayerView } from '../../engine/types';
 import { modeName } from '../../engine/settings';
 import { Icon } from '../ui/kit';
+import { minutes } from '../../engine/room';
 import { roleOf } from '../hooks';
 import { cue } from '../device/feedback';
 
@@ -15,8 +16,8 @@ export function RoleReveal({ v, onDone }: { v: PlayerView; onDone: () => void })
   }, []);
   const head = v.settings.headStartMin;
   let tip = '';
-  if (role.key === 'runner') tip = head > 0 ? `Run and hide! Taggers are held for ${head} min.` : 'No head start. Run!';
-  else if (role.key === 'tagger') tip = head > 0 ? `Wait here for ${head} min while the runners hide. No peeking.` : 'No head start. Go hunt!';
+  if (role.key === 'runner') tip = head > 0 ? `Run and hide! Taggers are held for ${minutes(head)}.` : 'No head start. Run!';
+  else if (role.key === 'tagger') tip = head > 0 ? `Wait here for ${minutes(head)} while the runners hide. No peeking.` : 'No head start. Go hunt!';
   else if (role.key === 'agent') tip = 'Nobody else knows. Tag crew members when nobody is watching.';
   else if (role.key === 'crew') tip = `Finish ${v.settings.undercover.quests} quests together, or vote the agent out.`;
   else tip = role.sub;

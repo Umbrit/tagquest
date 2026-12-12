@@ -11,7 +11,6 @@ export const PRIMARY_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://r
 export const SECONDARY_RELAYS = [
   'wss://nostr.mom',
   'wss://relay.nostrhub.fr',
-  'wss://nostr-pub.wellorder.net',
   'wss://relay.ditto.pub',
   'wss://nostr.data.haus',
   'wss://yabu.me',

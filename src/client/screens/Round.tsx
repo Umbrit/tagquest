@@ -512,7 +512,7 @@ function CodeSheet({ s, v, g, onClose }: { s: SessionBase; v: PlayerView; g: num
   const locked = v.you.codeLockG != null && v.you.codeLockG > g;
   const submit = async (c: string) => {
     setBusy(true);
-    const r = await act(s, { t: 'tagCode', code: c });
+    const r = await act(s, { t: 'tagCode', code: c }, false);
     setBusy(false);
     if (r.ok) {
       cue('tag');
