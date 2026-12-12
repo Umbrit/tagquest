@@ -6,12 +6,15 @@ import { schnorr } from '@noble/curves/secp256k1';
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex } from '@noble/hashes/utils';
 
-/** Well-known public relays that accept ephemeral events from anyone. */
-export const PRIMARY_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.nostr.net', 'wss://relay.snort.social'];
+/**
+ * Well-known public relays that accept ephemeral events from anyone. Checked from GitHub's servers
+ * on every CI run (test/live). relay.damus.io is left out because connections to it from GitHub's
+ * servers fail every time, so it can't be checked.
+ */
+export const PRIMARY_RELAYS = ['wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.snort.social', 'wss://nostr.mom', 'wss://relay.ditto.pub'];
 export const SECONDARY_RELAYS = [
-  'wss://nostr.mom',
+  'wss://relay.nostr.net',
   'wss://relay.nostrhub.fr',
-  'wss://relay.ditto.pub',
   'wss://nostr.data.haus',
   'wss://yabu.me',
   'wss://relay.mostro.network',
@@ -81,6 +84,8 @@ export interface PoolOptions {
   onStatus?: (connected: number, relays: RelayInfo[]) => void;
   WebSocketImpl?: typeof WebSocket;
   log?: (msg: string) => void;
+  /** Dead-socket detection timings (tests shorten them). */
+  timing?: { watchEveryMs?: number; quietMs?: number; probeMs?: number };
 }
 
 interface Conn extends RelayInfo {
@@ -89,6 +94,11 @@ interface Conn extends RelayInfo {
   timer?: ReturnType<typeof setTimeout>;
   subId: string;
   cooldownUntil?: number;
+  /** Last time anything arrived on this socket. */
+  lastRxAt?: number;
+  /** When we last asked the relay to prove the socket is alive (any reply clears it). */
+  probeAt?: number;
+  probeTimer?: ReturnType<typeof setTimeout>;
 }
 
 const MAX_QUEUE = 60;
@@ -104,6 +114,8 @@ export class RelayPool {
   private closed = false;
   private opts: PoolOptions;
   private WS: typeof WebSocket;
+  private watch?: ReturnType<typeof setInterval>;
+  private onWake = () => this.nudge();
 
   constructor(opts: PoolOptions) {
     this.opts = opts;
@@ -113,6 +125,13 @@ export class RelayPool {
     const subId = 'tq' + Math.random().toString(36).slice(2, 10);
     this.conns = opts.urls.map((url) => ({ url, state: 'connecting' as RelayState, sent: 0, received: 0, backoff: 1000, subId }));
     for (const c of this.conns) this.connect(c);
+    // Phones lose sockets silently (screen off, wifi to 4G): check quiet ones now and then.
+    this.watch = setInterval(() => this.watchdog(), opts.timing?.watchEveryMs ?? 10_000);
+    (this.watch as any)?.unref?.();
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('online', this.onWake);
+      document.addEventListener('visibilitychange', this.onWake);
+    }
   }
 
   get pubkey() {
@@ -151,6 +170,8 @@ export class RelayPool {
       if (this.closed) return ws.close();
       c.state = 'open';
       c.backoff = 1000;
+      c.lastRxAt = Date.now();
+      c.probeAt = undefined;
       const filter = { kinds: [this.kind], '#x': [this.topic], since: Math.floor(Date.now() / 1000) - 30 };
       ws.send(JSON.stringify(['REQ', c.subId, filter]));
       const now = Date.now();
@@ -181,6 +202,11 @@ export class RelayPool {
   }
 
   private onMessage(c: Conn, raw: string) {
+    c.lastRxAt = Date.now();
+    if (c.probeAt) {
+      c.probeAt = undefined;
+      clearTimeout(c.probeTimer);
+    }
     let msg: any;
     try {
       msg = JSON.parse(raw);
@@ -225,7 +251,7 @@ export class RelayPool {
       else if (/^rate-limited:/.test(why)) this.cooldown(c, 30_000);
       else
         setTimeout(() => {
-          if (c.state === 'open' && c.ws) c.ws.send(JSON.stringify(['REQ', c.subId, { kinds: [this.kind], '#x': [this.topic], since: Math.floor(Date.now() / 1000) - 30 }]));
+          if (c.state === 'open' && c.ws) this.req(c);
         }, 5000);
       this.status();
       return;
@@ -233,6 +259,65 @@ export class RelayPool {
     if (type === 'NOTICE') {
       c.lastError = String(a ?? '');
       this.log(`${c.url} notice: ${a}`);
+    }
+  }
+
+  private req(c: Conn) {
+    try {
+      c.ws?.send(JSON.stringify(['REQ', c.subId, { kinds: [this.kind], '#x': [this.topic], since: Math.floor(Date.now() / 1000) - 30 }]));
+    } catch {}
+  }
+
+  /** Re-send our subscription: a live relay answers (EOSE) straight away. No answer means a dead socket. */
+  private probe(c: Conn, ms: number) {
+    if (c.state !== 'open' || !c.ws || c.probeAt) return;
+    const at = Date.now();
+    c.probeAt = at;
+    this.req(c);
+    clearTimeout(c.probeTimer);
+    c.probeTimer = setTimeout(() => {
+      if (c.probeAt === at && c.state === 'open') this.restart(c, 'no answer');
+    }, ms);
+  }
+
+  /** Drop a socket that has gone quiet and connect again right away. */
+  private restart(c: Conn, why: string) {
+    if (this.closed || c.state === 'retired') return;
+    this.log(`reconnecting ${c.url}: ${why}`);
+    const ws = c.ws;
+    c.ws = undefined; // its close event is ignored
+    try {
+      ws?.close();
+    } catch {}
+    c.state = 'closed';
+    c.probeAt = undefined;
+    clearTimeout(c.probeTimer);
+    clearTimeout(c.timer);
+    c.backoff = 1000;
+    this.status();
+    this.connect(c);
+  }
+
+  private watchdog() {
+    if (this.closed) return;
+    const now = Date.now();
+    const quiet = this.opts.timing?.quietMs ?? 45_000;
+    for (const c of this.conns) if (c.state === 'open' && !c.probeAt && now - (c.lastRxAt ?? now) > quiet) this.probe(c, this.opts.timing?.probeMs ?? 8000);
+  }
+
+  /** The phone woke up or came back online: check open sockets and retry closed ones now, not after backoff. */
+  nudge() {
+    if (this.closed || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
+    const now = Date.now();
+    for (const c of this.conns) {
+      if (c.state === 'retired') continue;
+      if (c.state === 'open') {
+        if (now - (c.lastRxAt ?? 0) > 5000) this.probe(c, 5000);
+      } else if (!(c.ws && c.ws.readyState === 0)) {
+        clearTimeout(c.timer);
+        c.backoff = 1000;
+        this.connect(c);
+      }
     }
   }
 
@@ -289,8 +374,14 @@ export class RelayPool {
 
   close() {
     this.closed = true;
+    clearInterval(this.watch);
+    if (typeof window !== 'undefined' && window.removeEventListener) {
+      window.removeEventListener('online', this.onWake);
+      document.removeEventListener('visibilitychange', this.onWake);
+    }
     for (const c of this.conns) {
       clearTimeout(c.timer);
+      clearTimeout(c.probeTimer);
       try {
         if (c.ws && c.ws.readyState === 1) c.ws.send(JSON.stringify(['CLOSE', c.subId]));
         c.ws?.close();

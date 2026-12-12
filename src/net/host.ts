@@ -100,6 +100,7 @@ export class HostSession extends SessionBase {
   private lastFlush = 0;
   private flushQueued = false;
   private timer?: ReturnType<typeof setInterval>;
+  private lastTickAt = 0;
   private lastSavedRev = -1;
   private lastSaveAt = 0;
   private lastPosAt = 0;
@@ -166,6 +167,9 @@ export class HostSession extends SessionBase {
 
   tick(now = Date.now()) {
     if (this.closed) return;
+    // After this phone slept, nobody could reach it: give players a moment before calling them gone.
+    if (this.lastTickAt && now - this.lastTickAt > 15_000) for (const peer of this.peers.values()) peer.lastMsgAt = Math.max(peer.lastMsgAt, now - PEER_TIMEOUT / 2);
+    this.lastTickAt = now;
     this.room.tick(now);
     for (const [pid, peer] of this.peers) {
       const p = this.room.player(pid);
@@ -177,6 +181,14 @@ export class HostSession extends SessionBase {
       void this.flush(now);
     }
     this.persist(now);
+  }
+
+  override wake() {
+    if (this.closed) return;
+    this.pool?.nudge();
+    this.tick(Date.now());
+    for (const peer of this.peers.values()) peer.needFrame = true;
+    if (this.online) this.flushSoon();
   }
 
   // ---------- local player ----------

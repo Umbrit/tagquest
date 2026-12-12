@@ -124,6 +124,17 @@ export class RelayClientSession extends SessionBase {
     } catch {}
   }
 
+  override wake() {
+    if (this.closed) return;
+    this.pool?.nudge();
+    const stale = () => this.welcomed && !this.hostGone && Date.now() - this.lastFrameAt > 8000;
+    // Ask the host for a fresh view now, and again shortly in case a socket was dead.
+    if (stale() && Date.now() - this.lastHelloAt > 2000) void this.sendHello();
+    setTimeout(() => {
+      if (!this.closed && stale() && Date.now() - this.lastHelloAt > 4000) void this.sendHello();
+    }, 6000);
+  }
+
   private async sendHello() {
     if (!this.pool || this.closed) return;
     this.lastHelloAt = Date.now();

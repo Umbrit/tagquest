@@ -64,12 +64,17 @@ export function App() {
       const s = app.session;
       if (s instanceof HostSession) s.saveNow();
     };
+    // Hidden: save the host's game. Visible again (or back online): reconnect and catch up now.
+    const onVis = () => (document.visibilityState === 'visible' ? app.session?.wake() : save());
+    const onOnline = () => app.session?.wake();
     window.addEventListener('pagehide', save);
-    document.addEventListener('visibilitychange', save);
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('online', onOnline);
     return () => {
       window.removeEventListener('hashchange', onHash);
       window.removeEventListener('pagehide', save);
-      document.removeEventListener('visibilitychange', save);
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('online', onOnline);
     };
   }, []);
 

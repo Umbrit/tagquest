@@ -133,6 +133,9 @@ export abstract class SessionBase {
     });
   }
 
+  /** The phone woke up or came back online: reconnect and catch up straight away. */
+  wake(): void {}
+
   abstract send(cmd: Command): Promise<CommandResult>;
   abstract sendFix(fix: Fix): void;
   sendVoice(_clip: Omit<VoiceClip, 'from' | 'at'>): void {}

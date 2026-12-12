@@ -38,7 +38,7 @@ export async function waitFor(fn, { timeout = 20000, every = 200, msg = 'conditi
 
 /** A phone: its own browser context with its own storage and GPS position. */
 export const phones = new Set();
-export async function phone(browser, { name, pos, base, query, scale = 1, errors }) {
+export async function phone(browser, { name, pos, base, query, scale = 1, errors, realTiles = false }) {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: scale,
@@ -49,8 +49,8 @@ export async function phone(browser, { name, pos, base, query, scale = 1, errors
     locale: 'en-GB',
     timezoneId: 'Europe/London',
   });
-  // The real tile host isn't reachable from the test machine: answer instantly.
-  await context.route(/tiles\.openfreemap\.org/, (r) => r.fulfill({ status: 404, body: '' }));
+  // The real tile host isn't reachable from the test machine: answer instantly (unless testing live).
+  if (!realTiles) await context.route(/tiles\.openfreemap\.org/, (r) => r.fulfill({ status: 404, body: '' }));
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(`[${name}] pageerror: ${e.message}`));
   page.on('console', (m) => {

@@ -149,14 +149,16 @@ describe('a classic round', () => {
     const { room } = startClassic({ pingMin: 1, roundMin: 30 });
     let t = run(room, T0, 2 * MIN + 1000);
     expect(room.s.pingCount).toBe(1);
-    // the host's phone sleeps for 5 minutes, then ticks once
+    // the host's phone sleeps for 5 minutes, then wakes up
     t += 5 * MIN;
     room.tick(t);
+    expect(room.s.pingCount).toBe(1); // waits a moment for fresh positions
+    t = run(room, t, 6000);
+    expect(room.s.pingCount).toBe(2); // then one ping, not five
+    t = run(room, t, 30_000);
     expect(room.s.pingCount).toBe(2);
-    t = run(room, t, 5000);
-    expect(room.s.pingCount).toBe(2);
-    // and the schedule carries on every minute from the original cadence
-    t = run(room, t, MIN);
+    // and pings carry on every minute
+    t = run(room, t, 31_000);
     expect(room.s.pingCount).toBe(3);
   });
 

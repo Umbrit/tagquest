@@ -1,4 +1,5 @@
 // Sounds, vibration, screen wake lock, torch and compass: the "phone referee" senses.
+import { KEEP_AWAKE_MP4, KEEP_AWAKE_WEBM } from './keepawake-media';
 
 let ctx: AudioContext | null = null;
 let soundOn = true;
@@ -61,37 +62,130 @@ export function cue(c: Cue) {
 }
 
 // ---------- wake lock ----------
+// The screen must stay on during a round (browsers pause pages when it locks). Use the Screen Wake
+// Lock API where it works; otherwise loop a tiny silent video, which phones treat as "watching".
+
 let wakeLock: any = null;
 let wantAwake = false;
+let nativeFailed = false;
+let video: HTMLVideoElement | null = null;
+let videoOn = false;
 
-async function acquire() {
+/** iOS version (e.g. 17.5), or 0 when not iOS. */
+function iosVersion(): number {
+  if (typeof navigator === 'undefined') return 0;
+  const m = /(?:iPhone|iPad|iPod).* OS (\d+)[_.](\d+)/.exec(navigator.userAgent);
+  return m ? Number(m[1]) + Number(m[2]) / 100 : 0;
+}
+
+/** The API exists but doesn't keep the screen on in iPhone home-screen apps before iOS 18.4. */
+function nativeUsable(): boolean {
+  if (typeof navigator === 'undefined' || !('wakeLock' in navigator) || nativeFailed) return false;
+  const ios = iosVersion();
+  const standalone = (navigator as any).standalone === true || window.matchMedia?.('(display-mode: standalone)').matches;
+  return !(ios && ios < 18.04 && standalone);
+}
+
+function videoEl(): HTMLVideoElement {
+  if (video) return video;
+  const v = document.createElement('video');
+  v.setAttribute('title', 'Tag Quest');
+  v.setAttribute('playsinline', '');
+  v.setAttribute('muted', '');
+  v.muted = true;
+  for (const [type, src] of [
+    ['webm', KEEP_AWAKE_WEBM],
+    ['mp4', KEEP_AWAKE_MP4],
+  ]) {
+    const el = document.createElement('source');
+    el.src = src;
+    el.type = `video/${type}`;
+    v.appendChild(el);
+  }
+  v.addEventListener('loadedmetadata', () => {
+    if (v.duration <= 1) v.loop = true;
+    else
+      v.addEventListener('timeupdate', () => {
+        if (v.currentTime > 0.5) v.currentTime = Math.random();
+      });
+  });
+  video = v;
+  return v;
+}
+
+function startVideo() {
+  if (videoOn) return;
   try {
-    if (!wantAwake || document.visibilityState !== 'visible') return;
-    if (wakeLock) return;
-    wakeLock = await (navigator as any).wakeLock?.request('screen');
-    wakeLock?.addEventListener?.('release', () => {
-      wakeLock = null;
+    const p = videoEl().play();
+    videoOn = true;
+    p?.catch?.(() => {
+      videoOn = false;
     });
   } catch {
-    wakeLock = null;
+    videoOn = false;
   }
+}
+
+function stopVideo() {
+  if (!video || !videoOn) return;
+  videoOn = false;
+  try {
+    video.pause();
+  } catch {}
+}
+
+async function acquire() {
+  if (!wantAwake || document.visibilityState !== 'visible' || wakeLock || !nativeUsable()) return;
+  try {
+    const lock = await (navigator as any).wakeLock.request('screen');
+    if (!wantAwake) {
+      lock.release?.();
+      return;
+    }
+    wakeLock = lock;
+    wakeLock.addEventListener?.('release', () => {
+      wakeLock = null;
+    });
+    stopVideo();
+  } catch {
+    wakeLock = null;
+    nativeFailed = true; // the next tap starts the video instead
+  }
+}
+
+/** Every tap: wake the audio (browsers only allow it from a tap) and make sure the screen stays on. */
+function onTap() {
+  unlockAudio();
+  if (!wantAwake || wakeLock) return;
+  if (nativeUsable()) void acquire();
+  else startVideo(); // must start inside the tap
 }
 
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') void acquire();
+    else stopVideo();
   });
+  for (const ev of ['pointerup', 'touchend', 'click'] as const) document.addEventListener(ev, onTap, { capture: true, passive: true });
 }
 
 export function keepAwake(on: boolean) {
   wantAwake = on;
   if (on) void acquire();
-  else if (wakeLock) {
-    try {
-      wakeLock.release();
-    } catch {}
-    wakeLock = null;
+  else {
+    stopVideo();
+    if (wakeLock) {
+      try {
+        wakeLock.release();
+      } catch {}
+      wakeLock = null;
+    }
   }
+}
+
+/** Whether the screen is being kept on right now (for status hints). */
+export function isKeptAwake(): boolean {
+  return !!wakeLock || videoOn;
 }
 
 export function wakeLockSupported() {

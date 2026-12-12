@@ -66,6 +66,9 @@ export function MapView({ theme, center, zoom, onReady, onClick, onMoveStart, in
       fadeDuration: 150,
     });
     mapRef.current = map;
+    // Open maps, for browser tests and debugging.
+    const open: Set<maplibregl.Map> = ((window as any).__tqMaps ??= new Set());
+    open.add(map);
     const applyData = () => {
       for (const id of GAME_SOURCES) {
         const fc = data.current.get(id);
@@ -131,6 +134,7 @@ export function MapView({ theme, center, zoom, onReady, onClick, onMoveStart, in
       onReady?.(api);
     });
     return () => {
+      open.delete(map);
       map.remove();
       mapRef.current = null;
       selfMarker.current = null;

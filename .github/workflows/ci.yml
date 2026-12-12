@@ -35,9 +35,9 @@ jobs:
           retention-days: 14
 
   live-relays:
-    name: Live check on public relays
+    name: Live check (public relays, real UK map)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,4 +45,18 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run test:live
+      - name: Relays and map tiles
+        run: npm run test:live
+      - run: npm run build
+      - name: Install Playwright Chromium
+        run: |
+          npm install -g playwright@1.63.0
+          npx -y playwright@1.63.0 install --with-deps chromium
+      - name: Two phones play over the public relays on the real map
+        run: NODE_PATH="$(npm root -g)" PRINT_SHOTS=1 node e2e/live.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-screenshots
+          path: e2e/out/live-*
+          retention-days: 14

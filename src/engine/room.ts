@@ -988,6 +988,9 @@ export class GameRoom {
   // ---------- the clock ----------
   /** Advance timers. Call about once a second, and whenever something happens. */
   tick(now: number) {
+    // A long gap means the referee's phone was asleep (or the page reloaded): positions are stale.
+    const gap = this.s.lastTickAt != null ? now - this.s.lastTickAt : 0;
+    this.s.lastTickAt = now;
     if (this.s.phase === 'huddle') {
       const h = this.s.huddle;
       if (h && !h.result && now >= h.endsAt) this.closeVote(now);
@@ -1035,11 +1038,15 @@ export class GameRoom {
     if (this.s.phase === 'hunt') {
       // Pings
       if (this.s.nextPingG != null && g >= this.s.nextPingG) {
-        const at = this.s.nextPingG;
-        this.doPing(now);
-        this.scheduleNextPing(at);
-        // If the referee was asleep through several pings, send one ping now, not a burst.
-        for (let i = 0; i < 500 && this.s.nextPingG != null && g >= this.s.nextPingG; i++) this.scheduleNextPing(this.s.nextPingG);
+        if (gap > 10_000 && g + 5000 < this.endG) {
+          // Just woke up: wait a few seconds for fresh positions, then send one ping (not a burst).
+          this.s.nextPingG = g + 5000;
+        } else {
+          const at = this.s.nextPingG;
+          this.doPing(now);
+          this.scheduleNextPing(at);
+          for (let i = 0; i < 500 && this.s.nextPingG != null && g >= this.s.nextPingG; i++) this.scheduleNextPing(this.s.nextPingG);
+        }
       }
       this.checkZone(now, g);
       this.checkDrops(now, g);

@@ -26,6 +26,7 @@ export function startRelay({ port = 7447, latencyMs = 0, dropRate = 0, rateLimit
     clients.add(c);
     stats.connections++;
     ws.on('message', (data) => {
+      if (c.zombie) return;
       let msg;
       try {
         msg = JSON.parse(String(data));
@@ -64,6 +65,7 @@ export function startRelay({ port = 7447, latencyMs = 0, dropRate = 0, rateLimit
         }
         const deliver = () => {
           for (const other of clients) {
+            if (other.zombie) continue;
             for (const [subId, filters] of other.subs) {
               if (filters.some((f) => matches(f, ev))) {
                 if (other.ws.readyState === 1) {
@@ -87,6 +89,10 @@ export function startRelay({ port = 7447, latencyMs = 0, dropRate = 0, rateLimit
     stats,
     clients,
     captured,
+    /** Current connections stay open but go silent (a half-open socket after a network change). */
+    freezeAll() {
+      for (const c of clients) c.zombie = true;
+    },
     /** Drop every connection (simulates a relay blip). */
     kickAll() {
       for (const c of clients) c.ws.terminate();

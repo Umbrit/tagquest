@@ -294,6 +294,8 @@ export interface RoomState {
   pings: PingMark[];
   pingCount: number;
   lastPingG?: number;
+  /** Wall time of the last clock tick (to notice when the referee's phone was asleep). */
+  lastTickAt?: number;
   nextPingG?: number;
   drops: Drop[];
   nextDropG?: number;

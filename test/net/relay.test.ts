@@ -6,6 +6,7 @@ import { startRelay } from '../../tools/nostr-relay.mjs';
 import { HostSession, loadSavedHost } from '../../src/net/host';
 import { RelayClientSession } from '../../src/net/client';
 import { MemoryStore } from '../../src/net/session';
+import { RelayPool } from '../../src/net/nostr';
 import { offset } from '../../src/engine/geo';
 import type { Fix } from '../../src/engine/types';
 
@@ -192,5 +193,33 @@ describe('serverless multiplayer over relays', () => {
     h1.close();
     h2.close();
     c.close();
+  });
+
+  it('notices a socket that went silent and reconnects by itself', async () => {
+    const relay = startRelay({ port: 17449 });
+    await relay.ready;
+    const got: string[] = [];
+    const timing = { watchEveryMs: 100, quietMs: 500, probeMs: 300 };
+    const a = new RelayPool({ urls: [relay.url], topic: 'silent-test', onContent: () => {}, timing });
+    const b = new RelayPool({ urls: [relay.url], topic: 'silent-test', onContent: (c) => got.push(c), timing });
+    try {
+      await until('both connected', () => a.connected() === 1 && b.connected() === 1);
+      a.publish('one');
+      await until('first message', () => got.includes('one'));
+      // the network changes: both sockets stay "open" but nothing gets through any more
+      relay.freezeAll();
+      a.publish('lost');
+      await sleep(200);
+      expect(got.includes('lost')).toBe(false);
+      // the pools notice the silence, reconnect, and messages flow again
+      await until('fresh sockets', () => relay.stats.connections >= 4 && a.connected() === 1 && b.connected() === 1, 8000);
+      await sleep(300);
+      a.publish('two');
+      await until('message after reconnect', () => got.includes('two'), 5000);
+    } finally {
+      a.close();
+      b.close();
+      await relay.close();
+    }
   });
 });
