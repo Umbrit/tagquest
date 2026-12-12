@@ -10,6 +10,7 @@ import { Avatar, BannerLogo, Btn, HoldButton, Icon, Segmented, Sheet, Toggle, fm
 import { ProfileEditor, profileValid } from '../ui/ProfileEditor';
 import { TrailSketch } from '../ui/TrailSketch';
 import { HowToSheet } from './HowTo';
+import { badges } from '../badges';
 
 type Tab = 'play' | 'ranks' | 'you';
 
@@ -270,34 +271,6 @@ function PlanSheet({ onClose }: { onClose: () => void }) {
 
 // ---------------- Ranks ----------------
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-interface Badge {
-  id: string;
-  name: string;
-  desc: string;
-  icon: string;
-  got: boolean;
-}
-
-export function badges(h: RoundRecord[]): Badge[] {
-  const real = h;
-  const total = real.reduce((s, r) => s + r.distanceM, 0);
-  return [
-    { id: 'first', name: 'First chase', desc: 'Play a round with friends', icon: 'flag', got: real.length > 0 },
-    { id: 'tag', name: 'Got one', desc: 'Make your first tag', icon: 'tag', got: real.some((r) => r.tags > 0) },
-    { id: 'survivor', name: 'Untouchable', desc: 'Survive a round as a runner', icon: 'run', got: real.some((r) => r.startTeam === 'runner' && r.won && r.team === 'runner') },
-    { id: 'sweep', name: 'Clean sweep', desc: 'Catch every runner as a tagger', icon: 'trophy', got: real.some((r) => r.startTeam === 'tagger' && r.won && r.reason === 'sweep') },
-    { id: 'hat', name: 'Hat-trick', desc: 'Make 3 tags in one round', icon: 'star', got: real.some((r) => r.tags >= 3) },
-    { id: 'immune', name: 'Immune', desc: 'Survive an Infection round', icon: 'ghost', got: real.some((r) => r.mode === 'infection' && r.startTeam === 'runner' && r.team === 'runner' && r.won) },
-    { id: 'agent', name: 'Double life', desc: 'Win as an undercover agent', icon: 'eye', got: real.some((r) => r.mode === 'undercover' && r.agent && r.won) },
-    { id: 'detective', name: 'Detective', desc: 'Vote out an agent as crew', icon: 'people', got: real.some((r) => r.mode === 'undercover' && !r.agent && r.won && r.reason === 'votes') },
-    { id: 'surge', name: 'Storm chaser', desc: 'Win a Surge round', icon: 'zone', got: real.some((r) => r.mode === 'surge' && r.won) },
-    { id: 'sprinter', name: 'Sprinter', desc: 'Hit 20 km/h in a round', icon: 'timer', got: real.some((r) => r.topSpeed >= 5.56) },
-    { id: 'marathon', name: 'Marathon', desc: 'Cover 42 km in total', icon: 'map', got: total >= 42_195 },
-    { id: 'regular', name: 'Regular', desc: 'Play 10 rounds', icon: 'calendar', got: real.length >= 10 },
-    { id: 'night', name: 'Night owl', desc: 'Finish a round after dark (after 8 pm)', icon: 'moon', got: real.some((r) => new Date(r.endedAt).getHours() >= 20) },
-  ];
-}
 
 function RanksTab() {
   const key = seasonKey();

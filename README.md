@@ -39,7 +39,7 @@ The launch map covers the UK, drawn in Tag Quest's own minimal style: streets an
 | **Host tools** | Presets, round length, ping interval, head start, number of taggers (or auto), team assignment, kick, host-plays or referee-only |
 | **After the round** | Winner and standings, your stats (time free, tags, distance, top speed, points), a shareable round card image with your route, history with route sketches |
 | **Ranks** | Monthly season points (balanced across roles), a crew board of people you've played with, 13 badges |
-| **Also** | Compass heading-up map, day/night map (automatic from sunset), metric or imperial, invite QR codes, "Plan a game" calendar invites, installable app with offline shell |
+| **Also** | Compass heading-up map, day/night map (automatic from sunset), metric or imperial, invite QR codes, "Plan a game" calendar invites, installable app with offline shell, a plain-text guide to the whole game for AI assistants and search engines ([llms.txt](https://umbrit.github.io/tagquest/llms.txt)) |
 
 ## How it works (short version)
 
@@ -61,7 +61,7 @@ More detail: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
 npm install
 npm run dev          # app on http://localhost:5173
 npm run dev:relay    # optional local relay on ws://localhost:7447 (open the app with ?relays=ws://localhost:7447)
-npm test             # 54 unit + multiplayer tests (engine rules, encrypted relay games)
+npm test             # 71 unit + multiplayer tests (engine rules, encrypted relay games, the AI guide)
 npm run build        # typecheck + production build in dist/
 npm run e2e          # browser tests: real Chromium phones play full games (screenshots in e2e/out/)
 npm run test:live    # checks the real public relays and map tiles (needs internet)
@@ -70,7 +70,7 @@ npm run deploy       # publish dist/ to GitHub Pages (CI does this on every push
 
 URL switches for testing: `?relays=wss://a,wss://b` (custom relays), `?tiles=<TileJSON URL>` (custom map tiles).
 
-Code map: `src/engine` (pure game rules, shared by everything and fully tested), `src/net` (encryption, relays, host and player sessions), `src/client` (Preact UI, map, device features), `e2e` (browser tests with a synthetic map), `tools` (local relay, logo builder and icon renderer, deploy).
+Code map: `src/engine` (pure game rules, shared by everything and fully tested), `src/net` (encryption, relays, host and player sessions), `src/client` (Preact UI, map, device features), `src/ai` (the guide for AI assistants and search engines), `e2e` (browser tests with a synthetic map), `tools` (local relay, logo builder and icon renderer, deploy).
 
 ## Logos
 
@@ -87,7 +87,21 @@ The logos are drawn for dark backgrounds (navy `#071233` or the app's blues). Th
 
 <img src="docs/characters.jpg" alt="The 16 Tag Quest characters">
 
-Players pick one of 16 characters drawn for Tag Quest in the logo style: sneaky runners (Fox, Raccoon, Cat, Bunny), hunters (Wolf, Shark, Owl), Undercover types (Ninja, Spy), the Ghost from the quest drops, the Zombie for Infection, and a few from further away (Robot, Alien, Knight, Pirate, Astronaut). Each one sits on the player's colour in a ringed badge. The drawings are in `src/client/brand/avatars/` (made by `tools/brand/avatars.mjs`, also run by `npm run icons`); the list of ids is `AVATARS` in `src/engine/words.ts`. Profiles from older versions that picked an emoji get the closest character.
+Players pick one of 16 characters drawn for Tag Quest in the logo style: sneaky runners (Fox, Raccoon, Cat, Bunny), hunters (Wolf, Shark, Owl), Undercover types (Ninja, Spy), the Ghost from the quest drops, the Zombie for Infection, and a few from further away (Robot, Alien, Knight, Pirate, Astronaut). Each one sits on the player's colour in a ringed badge. On the map, teammates show as pins with their character ringed in their team's colour (red when they need help), taggers see each runner's character on their latest ping, and you see yourself as your own character. The drawings are in `src/client/brand/avatars/` (made by `tools/brand/avatars.mjs`, also run by `npm run icons`); the list of ids is `AVATARS` in `src/engine/words.ts`. Profiles from older versions that picked an emoji get the closest character.
+
+## For AI assistants and search engines
+
+Many AI assistants and crawlers read pages without running JavaScript, and an app like Tag Quest is all JavaScript. So every build also writes a plain guide to the whole game, made from the game's own rules (`src/ai/guide.ts`), so its numbers are the ones the game uses:
+
+| File | What it is |
+| --- | --- |
+| [`llms.txt`](https://umbrit.github.io/tagquest/llms.txt) | A short summary and key facts, with links to the rest ([llmstxt.org](https://llmstxt.org) format) |
+| [`llms-full.txt`](https://umbrit.github.io/tagquest/llms-full.txt) | The whole guide in one Markdown file: what it is, how to play, roles, modes, pings, the zone, tagging, power-ups, radio, safety, characters, points, ranks and badges, hosting options, privacy, limits and an FAQ |
+| [`index.md`](https://umbrit.github.io/tagquest/index.md) | The same guide as the Markdown version of the home page |
+| `index.html` | The same guide as HTML inside `<noscript>`, plus a meta description, JSON-LD (`WebApplication` + `VideoGame`) and `<link>`s to the files above |
+| `robots.txt`, `sitemap.xml` | Crawlers welcome; the sitemap lists the page and the guide |
+
+People and machines get the same content: anyone with JavaScript off sees the guide, and nothing is shown only to bots. `SITE_URL` in `src/ai/guide.ts` is the site's address for all of it (and for the link-preview tags); change it there if the site moves. Crawlers only read `robots.txt` at the root of a domain, so it takes effect once Tag Quest has its own domain; until then the sitemap can be submitted in Google Search Console or Bing Webmaster Tools.
 
 ## Credits
 

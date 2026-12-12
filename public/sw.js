@@ -1,7 +1,7 @@
 // Tag Quest service worker: keeps the app shell available on patchy signal.
 // Pages are network-first (so updates arrive straight away); built assets are cache-first
 // (their file names change with every build). Map tiles and relay traffic are never touched.
-const CACHE = 'tq-shell-v2'; // bump when files in public/ change (icons are cached by name)
+const CACHE = 'tq-shell-v3'; // bump when files in public/ change (icons are cached by name)
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest', './icons/icon-192.png'])).catch(() => {}));
@@ -23,6 +23,9 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (req.mode === 'navigate') {
+    // Only the app's own page is the shell. Other pages (llms.txt, index.md, sitemap.xml...) go straight to the
+    // network, so opening one can never replace the saved app.
+    if (!url.pathname.endsWith('/') && !url.pathname.endsWith('/index.html')) return;
     e.respondWith(
       fetch(req)
         .then((res) => {
