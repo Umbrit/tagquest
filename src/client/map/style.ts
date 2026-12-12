@@ -96,6 +96,12 @@ export const PALETTES: Record<MapTheme, Palette> = {
 const FONT_REG = ['Noto Sans Regular'];
 const FONT_BOLD = ['Noto Sans Bold'];
 
+/** Player pins (drawn by avatarIcons.ts), in CSS pixels: badge size, length of the point, room for the shadow. */
+export const PIN = { size: 38, point: 9, pad: 4, pingSize: 32 } as const;
+const PIN_PAD = PIN.pad;
+/** How far above the player's position the middle of their pin's badge sits. */
+const PIN_BADGE_LIFT = PIN.point + PIN.size / 2;
+
 const minorRoads = ['minor', 'service', 'track', 'busway'];
 const majorRoads = ['primary', 'secondary', 'tertiary', 'trunk'];
 
@@ -332,7 +338,7 @@ function gameLayers(p: Palette, theme: MapTheme): LayerSpecification[] {
       source: 'tq-pings',
       // A ping is a snapshot, not a live dot: a ring with a see-through middle, label above.
       paint: {
-        'circle-radius': ['case', ['get', 'latest'], 10, 5],
+        'circle-radius': ['case', ['get', 'latest'], 21, 5],
         'circle-color': runner,
         'circle-stroke-color': runner,
         'circle-stroke-width': ['case', ['get', 'latest'], 3, 2],
@@ -341,37 +347,57 @@ function gameLayers(p: Palette, theme: MapTheme): LayerSpecification[] {
       },
     },
     {
-      id: 'tq-ping-core',
-      type: 'circle',
+      // Who the ping was: the runner's badge, round (no point) because it's where they were, not where they are.
+      id: 'tq-ping-avatar',
+      type: 'symbol',
       source: 'tq-pings',
       filter: ['==', ['get', 'latest'], true],
-      paint: { 'circle-radius': 3, 'circle-color': runner, 'circle-opacity': ['get', 'fade'] },
+      layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+      paint: { 'icon-opacity': ['max', 0.55, ['get', 'fade']] },
     },
     {
       id: 'tq-ping-label',
       type: 'symbol',
       source: 'tq-pings',
       filter: ['==', ['get', 'latest'], true],
-      layout: { 'text-field': ['get', 'label'], 'text-font': FONT_BOLD, 'text-size': 12, 'text-offset': [0, -1.25], 'text-anchor': 'bottom', 'text-allow-overlap': true },
+      layout: { 'text-field': ['get', 'label'], 'text-font': FONT_BOLD, 'text-size': 12, 'text-offset': [0, -2.05], 'text-anchor': 'bottom', 'text-allow-overlap': true },
       paint: { 'text-color': theme === 'day' ? '#005A80' : '#BDEFFF', 'text-halo-color': p.halo, 'text-halo-width': 2 },
     },
     {
+      // A player who pressed for help: a red glow behind their pin.
+      id: 'tq-player-help',
+      type: 'circle',
+      source: 'tq-players',
+      filter: ['==', ['get', 'help'], true],
+      paint: { 'circle-radius': 30, 'circle-color': '#FF2D2D', 'circle-opacity': 0.28, 'circle-blur': 0.4, 'circle-translate': [0, -PIN_BADGE_LIFT], 'circle-translate-anchor': 'viewport' },
+    },
+    {
+      // The exact spot, under the pin's point.
       id: 'tq-player',
       type: 'circle',
       source: 'tq-players',
       paint: {
-        'circle-radius': 8,
+        'circle-radius': 3.5,
         'circle-color': ['match', ['get', 'team'], 'tagger', tagger, 'runner', runner, '#9AA8BF'],
-        'circle-stroke-width': ['case', ['get', 'help'], 5, 2.5],
-        'circle-stroke-color': ['case', ['get', 'help'], '#FF2D2D', ['get', 'stale'], '#9AA8BF', '#FFFFFF'],
+        'circle-stroke-width': 1.5,
+        'circle-stroke-color': '#FFFFFF',
         'circle-opacity': ['case', ['get', 'stale'], 0.55, 1],
+        'circle-stroke-opacity': ['case', ['get', 'stale'], 0.55, 1],
       },
+    },
+    {
+      // Each player's character in a pin ringed with their team's colour (red when they need help, grey when stale).
+      id: 'tq-player-pin',
+      type: 'symbol',
+      source: 'tq-players',
+      layout: { 'icon-image': ['get', 'icon'], 'icon-anchor': 'bottom', 'icon-offset': [0, PIN_PAD], 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+      paint: { 'icon-opacity': ['case', ['get', 'stale'], 0.6, 1] },
     },
     {
       id: 'tq-player-label',
       type: 'symbol',
       source: 'tq-players',
-      layout: { 'text-field': ['get', 'label'], 'text-font': FONT_BOLD, 'text-size': 12, 'text-offset': [0, 1.35], 'text-anchor': 'top', 'text-allow-overlap': true },
+      layout: { 'text-field': ['get', 'label'], 'text-font': FONT_BOLD, 'text-size': 12, 'text-offset': [0, 0.55], 'text-anchor': 'top', 'text-allow-overlap': true },
       paint: { 'text-color': p.place, 'text-halo-color': p.halo, 'text-halo-width': 2 },
     },
     { id: 'tq-edit-fill', type: 'fill', source: 'tq-edit', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': p.zone, 'fill-opacity': 0.12 } },

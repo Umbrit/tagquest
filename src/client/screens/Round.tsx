@@ -51,6 +51,7 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen }: Props) {
   const now = s.refNow();
   const role = roleOf(v);
   const y = v.you;
+  const me = v.players.find((p) => p.id === v.me);
   const isHost = v.hostId === v.me;
   const set = v.settings;
   const undercover = set.mode === 'undercover';
@@ -81,9 +82,9 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen }: Props) {
     const m = api.current;
     if (!m || !fix) return;
     const hdg = compassDeg ?? loc.heading;
-    m.setSelf({ lat: fix.lat, lng: fix.lng, acc: fix.acc, heading: hdg, color: myColour, stale: Date.now() - fix.t > 30_000 });
+    m.setSelf({ lat: fix.lat, lng: fix.lng, acc: fix.acc, heading: hdg, color: myColour, stale: Date.now() - fix.t > 30_000, avatar: me?.emoji, fill: me?.color });
     if (follow) m.map.easeTo({ center: [fix.lng, fix.lat], duration: 700, bearing: headingUp && hdg != null ? hdg : m.map.getBearing() });
-  }, [ready, fix?.t, fix?.lat, follow, compassDeg, headingUp, myColour]);
+  }, [ready, fix?.t, fix?.lat, follow, compassDeg, headingUp, myColour, me?.emoji, me?.color]);
 
   useEffect(() => {
     if (!ready || !api.current) return;

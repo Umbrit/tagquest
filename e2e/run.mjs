@@ -135,6 +135,15 @@ async function classicGame() {
   await step('head start ends, the first ping lands on the tagger’s map', async () => {
     await waitFor(async () => (await B.view()).phase === 'hunt', { timeout: 30000, msg: 'hunt phase' });
     await waitFor(async () => (await B.view()).pings.length >= 2, { timeout: 30000, msg: 'tagger sees 2 pings' });
+    await waitFor(
+      () =>
+        B.page.evaluate(() => {
+          const m = [...window.__tqMaps].pop();
+          return m.queryRenderedFeatures({ layers: ['tq-ping-avatar'] }).length >= 2 && m.listImages().some((n) => n.startsWith('tq-ping|'));
+        }),
+      { msg: "the runners' characters show on the tagger's pings" },
+    );
+    assert((await A.page.locator('.self-dot.has-avatar img').count()) === 1, 'Amy sees herself as her character on the map');
     const vb = await B.view();
     assert(vb.live.every((l) => l.why !== 'team' || vb.players.find((p) => p.id === l.pid)?.team === 'tagger'), 'tagger never sees runners live');
     const va = await A.view();
@@ -172,6 +181,14 @@ async function classicGame() {
     await waitFor(async () => /needs help/.test(await B.text()), { msg: 'Ben sees the help banner' });
     const vb = await B.view();
     assert(vb.live.some((l) => l.why === 'help'), 'everyone can see the player who needs help');
+    await waitFor(
+      () =>
+        B.page.evaluate(() => {
+          const m = [...window.__tqMaps].pop();
+          return m.queryRenderedFeatures({ layers: ['tq-player-pin'] }).some((f) => String(f.properties.icon).endsWith('|#FF2D2D'));
+        }),
+      { msg: "Cat's red help pin shows on Ben's map" },
+    );
     await B.shot('14-help-banner.png');
     await C.page.getByRole('button', { name: "I'm OK now" }).click();
     for (const p of [A, B, C]) await waitFor(async () => !(await p.view()).paused, { msg: `${p.name} sees the round resumed` });
