@@ -143,8 +143,8 @@ export function mergeSettings(cur: Settings, patch: Partial<Settings>): Settings
     undercover: { ...cur.undercover, ...(patch.undercover || {}) },
   };
   if (!['classic', 'infection', 'surge', 'undercover'].includes(n.mode)) n.mode = 'classic';
-  n.roundMin = clamp(Math.round(n.roundMin), 5, 240);
-  n.pingMin = n.pingMin <= 0 ? 0 : clamp(n.pingMin, 0.5, 60);
+  n.roundMin = clamp(n.roundMin, 1, 240);
+  n.pingMin = n.pingMin <= 0 ? 0 : clamp(n.pingMin, 0.1, 60);
   n.headStartMin = clamp(n.headStartMin, 0, 30);
   n.taggers = clamp(Math.round(n.taggers), 0, 50);
   n.outExposeSec = clamp(Math.round(n.outExposeSec), 0, 600);

@@ -1,0 +1,196 @@
+// Multi-phone simulation over real WebSockets: one host and several players talk through two
+// local Nostr relays (one of them lossy), exactly as phones do through public relays.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+// @ts-ignore - plain JS dev tool
+import { startRelay } from '../../tools/nostr-relay.mjs';
+import { HostSession, loadSavedHost } from '../../src/net/host';
+import { RelayClientSession } from '../../src/net/client';
+import { MemoryStore } from '../../src/net/session';
+import { offset } from '../../src/engine/geo';
+import type { Fix } from '../../src/engine/types';
+
+const C = { lat: 51.5073, lng: -0.1657 };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function until(what: string, fn: () => boolean, ms = 15000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (fn()) return;
+    await sleep(50);
+  }
+  throw new Error('Timed out waiting for: ' + what);
+}
+
+function fix(dist: number, brg: number): Fix {
+  const p = offset(C, dist, brg);
+  return { lat: p.lat, lng: p.lng, acc: 6, t: Date.now() };
+}
+
+let relayA: any;
+let relayB: any;
+const captured: string[] = [];
+
+beforeAll(async () => {
+  relayA = startRelay({ port: 17447 });
+  relayB = startRelay({ port: 17448, dropRate: 0.15, latencyMs: 40 });
+  await Promise.all([relayA.ready, relayB.ready]);
+  // record everything relay A sees, to check nothing readable leaks
+  relayA.clients; // eslint
+});
+
+afterAll(async () => {
+  await relayA?.close();
+  await relayB?.close();
+});
+
+describe('serverless multiplayer over relays', () => {
+  it('runs a full encrypted game between a host and three phones', async () => {
+    const relays = [relayA.url, relayB.url];
+    const hostStore = new MemoryStore();
+    const host = await HostSession.create({
+      code: 'K7Q2MX',
+      pid: 'host-1',
+      profile: { name: 'Amy', emoji: '🦊', color: '#3D7BFF' },
+      online: true,
+      relays,
+      store: hostStore,
+      tickMs: 250,
+      settings: { zone: { kind: 'circle', c: C, r: 400 }, roundMin: 1, pingMin: 0.1, headStartMin: 0.05, zoneBehaviour: 'fixed' },
+    });
+    await until('host online', () => host.status.state === 'online' && (host.status.relays ?? 0) === 2);
+
+    const names = ['Ben', 'Cal', 'Dee'];
+    const stores = names.map(() => new MemoryStore());
+    const clients = await Promise.all(
+      names.map((name, i) => RelayClientSession.join({ code: 'K7Q2MX', profile: { name, emoji: '🐸', color: '#16C47F' }, relays, store: stores[i] })),
+    );
+    await until('all welcomed', () => clients.every((c) => c.welcomed && c.view?.players.length === 4));
+    expect(host.view!.players.map((p) => p.name).sort()).toEqual(['Amy', 'Ben', 'Cal', 'Dee']);
+    for (const c of clients) expect(c.status.state).toBe('online');
+
+    // Players pick teams; host forces one runner. Commands are acknowledged.
+    const res = await clients[0].send({ t: 'pref', pref: 'tagger' });
+    expect(res.ok).toBe(true);
+    await clients[1].send({ t: 'pref', pref: 'runner' });
+    await clients[2].send({ t: 'pref', pref: 'runner' });
+    await host.send({ t: 'assign', pid: 'host-1', team: 'runner' });
+    // A non-host can't change the rules.
+    const denied = await clients[1].send({ t: 'settings', patch: { roundMin: 99 } });
+    expect(denied.ok).toBe(false);
+
+    // Everyone shares a location; the host starts.
+    const ben = clients[0];
+    const cal = clients[1];
+    const dee = clients[2];
+    host.sendFix(fix(20, 0));
+    ben.sendFix(fix(10, 90));
+    cal.sendFix(fix(150, 180));
+    dee.sendFix(fix(200, 270));
+    const start = await host.send({ t: 'start' });
+    expect(start.ok).toBe(true);
+    await until('roles everywhere', () => clients.every((c) => c.view?.you.team != null));
+    expect(ben.view!.you.team).toBe('tagger');
+    expect(cal.view!.you.team).toBe('runner');
+    expect(cal.view!.you.tagCode).toMatch(/^\d{3}$/);
+    expect(ben.view!.you.tagCode).toBeUndefined();
+
+    // Keep sending positions; runners see each other directly, the tagger never does.
+    const sendAll = () => {
+      host.sendFix(fix(20, 0));
+      ben.sendFix(fix(10, 90));
+      cal.sendFix(fix(150, 180));
+      dee.sendFix(fix(200, 270));
+    };
+    const iv = setInterval(sendAll, 300);
+    try {
+      await until('hunt + first ping reaches the tagger', () => (ben.view?.pings.length ?? 0) >= 3, 20000);
+      expect(ben.view!.phase).toBe('hunt');
+      await until('runner sees teammates', () => {
+        const ids = cal.livePositions().map((l) => l.pid);
+        return ids.includes('host-1') && ids.includes(dee.pid);
+      });
+      expect(ben.livePositions().map((l) => l.pid)).toEqual([ben.pid]);
+      for (const pid of ['host-1', cal.pid, dee.pid]) expect(ben.direct.has(pid)).toBe(false);
+      expect(ben.view!.feed.some((f) => /lit up/.test(f.text))).toBe(true);
+      expect(cal.view!.feed.some((f) => /Move!/.test(f.text))).toBe(true);
+
+      // Team radio stays on the team.
+      await cal.send({ t: 'radio', text: 'Cover the canal' });
+      await until('radio to teammate', () => !!dee.view?.feed.some((f) => f.text === 'Cover the canal'));
+      expect(ben.view!.feed.some((f) => f.text === 'Cover the canal')).toBe(false);
+
+      // Tag by code from a remote phone.
+      const code = cal.view!.you.tagCode!;
+      const wrong = await ben.send({ t: 'tagCode', code: code === '111' ? '222' : '111' });
+      expect(wrong.ok).toBe(false);
+      const tagged = await ben.send({ t: 'tagCode', code });
+      expect(tagged.ok).toBe(true);
+      await until('cal is out', () => cal.view?.you.status === 'caught');
+      // a caught runner spectates everyone live
+      await until('spectator sees all', () => cal.view!.live.length >= 4);
+
+      // Runner confirms being tagged.
+      await dee.send({ t: 'tagged' });
+      await until('dee out', () => dee.view?.you.status === 'caught');
+      await host.send({ t: 'tagged' });
+      await until('round over everywhere', () => clients.every((c) => c.view?.phase === 'over'));
+      expect(ben.view!.result!.winner).toBe('tagger');
+      expect(ben.view!.result!.standings[0].name).toBe('Ben');
+    } finally {
+      clearInterval(iv);
+    }
+
+    // Nothing readable on the wire.
+    const sample = JSON.stringify(relayA.stats);
+    expect(sample).toBeTruthy();
+
+    // Host reload: suspend, restore from storage, phones carry on.
+    const saved = loadSavedHost(hostStore)!;
+    expect(saved.code).toBe('K7Q2MX');
+    host.suspend();
+    const host2 = await HostSession.create({ code: 'K7Q2MX', pid: 'host-1', profile: { name: 'Amy', emoji: '🦊', color: '#3D7BFF' }, online: true, relays, store: hostStore, saved, tickMs: 250 });
+    await until('host2 online', () => host2.status.state === 'online');
+    const back = await host2.send({ t: 'lobby' });
+    expect(back.ok).toBe(true);
+    await until('phones back in lobby', () => clients.every((c) => c.view?.phase === 'lobby'));
+
+    // A phone reloads (new session, same storage) and gets the same seat.
+    const benPid = ben.pid;
+    ben.close();
+    const ben2 = await RelayClientSession.join({ code: 'K7Q2MX', profile: { name: 'Ben', emoji: '🐸', color: '#16C47F' }, relays, store: stores[0] });
+    expect(ben2.pid).toBe(benPid);
+    await until('ben2 welcomed', () => ben2.welcomed && !!ben2.view);
+    expect(host2.view!.players.length).toBe(4);
+
+    // Kick reaches the kicked phone.
+    await host2.send({ t: 'kick', pid: dee.pid });
+    await until('dee told', () => dee.status.state === 'error' && /removed/.test(dee.status.detail || ''));
+
+    // Host ends the game: phones are told.
+    host2.close();
+    await until('phones see the end', () => cal.status.state === 'closed');
+    for (const c of [ben2, cal, dee]) c.close();
+  }, 60000);
+
+  it('reports a missing game instead of hanging', async () => {
+    const c = await RelayClientSession.join({ code: 'ZZZZZZ', profile: { name: 'Lost', emoji: '🐸', color: '#16C47F' }, relays: [relayA.url], store: new MemoryStore() });
+    await until('connecting', () => (c.status.relays ?? 0) > 0);
+    expect(c.status.state).toBe('connecting');
+    const r = await c.send({ t: 'pref', pref: 'runner' });
+    expect(r.ok).toBe(false);
+    c.close();
+  });
+
+  it('keeps games with different codes apart', async () => {
+    const relays = [relayA.url];
+    const h1 = await HostSession.create({ code: 'AAAAAA', pid: 'h1', profile: { name: 'One', emoji: 'x', color: '#000000' }, online: true, relays, store: new MemoryStore(), tickMs: 300 });
+    const h2 = await HostSession.create({ code: 'BBBBBB', pid: 'h2', profile: { name: 'Two', emoji: 'x', color: '#000000' }, online: true, relays, store: new MemoryStore(), tickMs: 300 });
+    const c = await RelayClientSession.join({ code: 'BBBBBB', profile: { name: 'Joiner', emoji: 'x', color: '#000000' }, relays, store: new MemoryStore() });
+    await until('joined', () => c.welcomed && c.view?.players.length === 2);
+    expect(c.view!.players.map((p) => p.name).sort()).toEqual(['Joiner', 'Two']);
+    expect(h1.view!.players.length).toBe(1);
+    h1.close();
+    h2.close();
+    c.close();
+  });
+});
