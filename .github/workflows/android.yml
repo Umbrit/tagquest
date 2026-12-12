@@ -91,7 +91,7 @@ jobs:
           node -e "
             const f = 'app/src/main/assets/capacitor.config.json';
             const c = JSON.parse(require('fs').readFileSync(f, 'utf8'));
-            c.server.url = 'http://10.0.2.2:4176/';
+            c.server.url = 'http://localhost:4176/'; // the emulator test forwards this to the runner (adb reverse); localhost is a secure context
             require('fs').writeFileSync(f, JSON.stringify(c, null, 2));
           "
           ./gradlew --no-daemon assembleDebug

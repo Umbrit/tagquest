@@ -1,5 +1,6 @@
 // The real Android app on an Android emulator, playing with a browser player (CI runs this; it needs an emulator
-// with adb, and the app's debug APK built to load the site from this machine, http://10.0.2.2:4176/).
+// with adb, and the app's debug APK built to load the site from http://localhost:4176/, which adb forwards to this
+// machine; localhost keeps the page a secure context, which the game's encryption needs).
 //
 //  1. The app opens the site (served from dist/) with the native bridge, and onboards.
 //  2. The app player hosts; Android shows the "game on" service. A browser player joins by code.
@@ -79,6 +80,7 @@ try {
   let code = '';
 
   await step('install and open the app; the live-site page gets the native bridge', async () => {
+    adb('reverse', `tcp:${PORT}`, `tcp:${PORT}`);
     if (APK) adb('install', '-r', '-g', APK); // -g grants location and notification permissions
     sh(`pm grant ${PKG} android.permission.ACCESS_FINE_LOCATION`);
     gps(home);
