@@ -157,8 +157,8 @@ export function RulesSheet({ settings: s, canEdit, onPatch, onClose }: { setting
         disabled={dis}
         onChange={(v) => onPatch({ units: v })}
         options={[
-          { id: 'metric', label: 'Metres' },
-          { id: 'imperial', label: 'Feet & miles' },
+          { id: 'metric', label: 'Metres & km' },
+          { id: 'imperial', label: 'Yards & miles' },
         ]}
       />
     </Sheet>

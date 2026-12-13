@@ -461,7 +461,7 @@ function YouTab() {
           onChange={(v) => app.setPrefs({ units: v })}
           options={[
             { id: 'metric', label: 'Metres & km' },
-            { id: 'imperial', label: 'Feet & miles' },
+            { id: 'imperial', label: 'Yards & miles' },
           ]}
         />
         <div class="field-label">Map</div>
