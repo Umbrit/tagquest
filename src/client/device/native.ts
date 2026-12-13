@@ -45,6 +45,10 @@ interface TagQuestPlugin {
   keepAwake(o: { on: boolean }): Promise<void>;
   vibrate(o: { pattern: number[] }): Promise<void>;
   openSettings(o: { what: 'app' | 'battery' | 'location' | 'notifications' }): Promise<void>;
+  /** App 1.1.0+: in a team voice call (mic with the screen off, loudspeaker). */
+  voice?(o: { on: boolean }): Promise<{ mic: boolean }>;
+  /** App 1.1.0+: a game alert as a pop-up notification while the app is off screen. */
+  alert?(o: { title: string; text: string }): Promise<{ shown: boolean }>;
   addListener(event: 'location', fn: (f: NativeFix) => void): Listener | Promise<Listener>;
 }
 
@@ -56,6 +60,8 @@ export const ANDROID_RELEASES_URL = 'https://github.com/Umbrit/tagquest/releases
  * raise this only when the site starts using something a newer app adds, and older apps get an "update" banner.
  */
 export const MIN_APP_VERSION = 10000;
+/** The first app (1.1.0) that may use the microphone, for team voice chat and the host's broadcasts. */
+export const MIC_APP_VERSION = 10100;
 
 let released: Promise<boolean> | null = null;
 
@@ -118,6 +124,18 @@ export async function appNeedsUpdate(): Promise<boolean> {
   if (!inAndroidApp()) return false;
   const info = await appInfo();
   return !info || info.versionCode < MIN_APP_VERSION;
+}
+
+/** Inside an app too old to have the microphone permission (voice chat needs app 1.1.0). */
+export async function appNeedsMicUpdate(): Promise<boolean> {
+  if (!inAndroidApp()) return false;
+  const info = await appInfo();
+  return !info || info.versionCode < MIC_APP_VERSION;
+}
+
+/** A game alert as a notification, when the app is off screen (app 1.1.0+; does nothing in a browser). */
+export function nativeAlert(title: string, text: string) {
+  void nativeApp()?.alert?.({ title, text }).catch(() => {});
 }
 
 // ---------- the "game on" service ----------

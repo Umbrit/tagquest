@@ -3,6 +3,7 @@ import { useEffect, useReducer } from 'preact/hooks';
 import { locator } from './device/locator';
 import type { Fix, PlayerView, PublicPlayer, Team } from '../engine/types';
 import type { SessionBase } from '../net/session';
+import type { TeamCall } from './device/teamcall';
 import { isDark } from './ui/daylight';
 import type { MapTheme } from './map/style';
 import { app } from './state';
@@ -17,6 +18,13 @@ export function useSession(s: SessionBase | null) {
   const [, force] = useReducer((x: number) => x + 1, 0);
   useEffect(() => (s ? s.subscribe(() => force(0)) : undefined), [s]);
   return s;
+}
+
+/** Re-render when the team voice call changes. */
+export function useTeamCall(call: TeamCall | null) {
+  const [, force] = useReducer((x: number) => x + 1, 0);
+  useEffect(() => (call ? call.subscribe(() => force(0)) : undefined), [call]);
+  return call;
 }
 
 export function mapTheme(fix?: Fix | null): MapTheme {

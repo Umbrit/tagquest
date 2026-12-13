@@ -103,7 +103,7 @@ try {
   });
 
   await step('Amy starts a short round; the first ping reaches Ben', async () => {
-    const r = await A.send({ t: 'settings', patch: { roundMin: 10, pingMin: 0.5, headStartMin: 0.25, zone: { kind: 'circle', c: CENTRE, r: 350 }, zoneBehaviour: 'fixed' } });
+    const r = await A.send({ t: 'settings', patch: { roundMin: 10, pingMin: 0.5, headStartMin: 0.25, zone: { kind: 'circle', c: CENTRE, r: 350 }, zoneBehaviour: 'fixed', pickTaggers: true } });
     assert(r.ok, 'settings accepted: ' + JSON.stringify(r));
     const ids = (await A.view()).players;
     const amy = ids.find((p) => p.name === 'Amy');

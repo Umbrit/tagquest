@@ -6,8 +6,9 @@ import type { SessionBase } from '../../net/session';
 import { app, useApp } from '../state';
 import { locator } from '../device/locator';
 import { cue, keepAwake, type Cue } from '../device/feedback';
-import { holdGameOpen } from '../device/native';
+import { holdGameOpen, nativeAlert } from '../device/native';
 import { playClip } from '../device/voice';
+import { TeamCall } from '../device/teamcall';
 import { haversine } from '../../engine/geo';
 import { formatCode } from '../../engine/words';
 import { AppIcon, Btn, Icon } from '../ui/kit';
@@ -19,8 +20,11 @@ import { playerName, useSession } from '../hooks';
 
 const LIVE = new Set(['headstart', 'hunt', 'huddle']);
 
+/** When several things land at once, the most important one decides the sound and buzz. */
+const CUE_RANK: Cue[] = ['tag', 'pinged', 'urgent', 'shout', 'zone', 'start', 'ping', 'good', 'msg'];
+
 function cueFor(f: FeedItem, me: string): Cue | null {
-  if (f.kind === 'chat') return f.from && f.from !== me ? 'msg' : null;
+  if (f.kind === 'chat') return !f.from || f.from === me ? null : f.alert ? 'shout' : 'msg';
   if (!f.alert) return null;
   if (f.kind === 'ping') return f.tone === 'urgent' ? 'pinged' : 'ping';
   if (f.kind === 'tag') return 'tag';
@@ -43,6 +47,12 @@ export function Game({ s }: { s: SessionBase }) {
   const trail = useRef<LatLng[]>([]);
   const trailRound = useRef<string>('');
   const [roleSeen, setRoleSeen] = useState<string>(() => sessionStorage.getItem('tq.roleSeen') ?? '');
+  // Team voice chat lives as long as this game does.
+  const [call] = useState(() => new TeamCall(s));
+  useEffect(() => {
+    (window as any).__tq && ((window as any).__tq.call = call);
+    return () => call.close();
+  }, [call]);
 
   // Sensors: GPS on, screen kept awake. In the Android app, the game also keeps going with the screen off.
   useEffect(() => {
@@ -88,11 +98,13 @@ export function Game({ s }: { s: SessionBase }) {
     };
   }, [s]);
 
-  // Voice clips from teammates.
+  // The host's voice broadcasts: every phone plays them.
   useEffect(() => {
     s.onVoice = (clip) => {
       const view = s.view;
-      app.toast(`🎙 ${view ? playerName(view, clip.from) : 'Teammate'}`, 'info', 2500);
+      const who = view ? playerName(view, clip.from) : 'The host';
+      app.toast(`📣 ${who} (host) is talking to everyone`, 'info', Math.max(2500, clip.dur + 1000));
+      nativeAlert('Tag Quest', `📣 ${who} (host) sent a voice message to everyone`);
       playClip(clip);
     };
     return () => {
@@ -113,6 +125,7 @@ export function Game({ s }: { s: SessionBase }) {
     lastFeed.current = maxId;
     if (first) return; // don't replay history when (re)joining
     let played: Cue | null = null;
+    let loudest: FeedItem | null = null;
     let chats = 0;
     // The results screen says who won: keep it clear of pop-ups.
     const quiet = v.phase === 'over';
@@ -124,12 +137,24 @@ export function Game({ s }: { s: SessionBase }) {
     const huddleCard = v.phase === 'huddle' && !!v.huddle;
     for (const f of fresh) {
       if (f.kind === 'chat') {
-        if (f.from !== v.me) chats++;
+        if (f.from !== v.me) {
+          chats++;
+          // A message to everyone pops up on every phone.
+          if (f.alert && !quiet) app.toast(`📣 ${playerName(v, f.from!)}: ${f.text}`, 'info', 6000);
+        }
       } else if (f.alert && !quiet && !(huddleCard && f.kind === 'huddle')) app.toast(f.text, f.tone);
       const c = cueFor(f, v.me);
-      if (c && !played) played = c;
+      if (c && (!played || CUE_RANK.indexOf(c) < CUE_RANK.indexOf(played))) {
+        played = c;
+        loudest = f;
+      }
     }
     if (played) cue(played);
+    // In the Android app with the screen off: the same alert as a notification (tags, pings, messages to everyone).
+    if (loudest && played !== 'msg' && played !== 'good' && !quiet) {
+      const text = loudest.kind === 'chat' ? `📣 ${playerName(v, loudest.from!)}: ${loudest.text}` : loudest.text;
+      nativeAlert(loudest.kind === 'tag' ? 'Tag Quest: tagged!' : 'Tag Quest', text);
+    }
     if (chats && !radioOpenRef.current) setUnread((n) => n + chats);
   }, [v?.feed]);
 
@@ -208,6 +233,7 @@ export function Game({ s }: { s: SessionBase }) {
           trail={trail.current}
           unread={unread}
           radioOpen={radioOpen}
+          call={call}
           setRadioOpen={(o) => {
             setRadioOpen(o);
             if (o) setUnread(0);

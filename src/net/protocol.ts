@@ -39,10 +39,27 @@ export interface FramePayload {
   bye?: string;
 }
 
+/** The host's voice broadcast: a short clip every phone in the game plays (sealed with the everyone key 'E'). */
 export interface VoiceBody {
   mime: string;
   data: string;
   dur: number;
+}
+
+/**
+ * Team voice chat signalling (WebRTC), sealed with the sender's team key so only teammates can read it.
+ *  here:   "I'm in the call" (sent on joining and every few seconds while in it; `to` answers one newcomer).
+ *  bye:    left the call.
+ *  offer / answer: the session description for one pair of phones (with every ICE candidate already in it).
+ * `n` is the sender's call id (new on every join); `rn` is the call id of the phone it is talking to.
+ */
+export interface SignalBody {
+  t: 'here' | 'bye' | 'offer' | 'answer';
+  n: string;
+  to?: string;
+  rn?: string;
+  sdp?: string;
+  muted?: boolean;
 }
 
 export type Wire =
@@ -52,6 +69,7 @@ export type Wire =
   | { v: 1; k: 'f'; s: number; to: Record<string, string> }
   | { v: 1; k: 'p'; pid: string; aud?: string; ep?: number; a?: string; r?: string }
   | { v: 1; k: 'v'; pid: string; aud: string; ep: number; a: string }
+  | { v: 1; k: 's'; pid: string; aud: string; ep: number; a: string }
   | { v: 1; k: 'b'; d: string };
 
 export type PosBody = Fix;

@@ -1,5 +1,6 @@
-// Hold-to-talk voice clips for team Radio (up to 10 seconds, low bitrate).
+// Hold-to-talk voice messages: the host's broadcast to everyone (up to 10 seconds, low bitrate).
 import { b64, unb64 } from '../../net/crypto';
+import { audioContext } from './feedback';
 
 const MAX_MS = 10_000;
 
@@ -61,7 +62,31 @@ export class VoiceRecorder {
   }
 }
 
+/**
+ * Play a voice message. Through the page's audio context first (unlocked by an earlier tap, so phones allow it
+ * without a new tap), falling back to an audio element.
+ */
 export function playClip(clip: { mime: string; data: string }) {
+  const bytes = unb64(clip.data);
+  const ctx = audioContext();
+  if (ctx) {
+    ctx
+      .decodeAudioData(bytes.buffer.slice(0))
+      .then((buf) => {
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const g = ctx.createGain();
+        g.gain.value = 1.6;
+        src.connect(g).connect(ctx.destination);
+        src.start();
+      })
+      .catch(() => playElement(clip));
+    return;
+  }
+  playElement(clip);
+}
+
+function playElement(clip: { mime: string; data: string }) {
   try {
     const blob = new Blob([unb64(clip.data)], { type: clip.mime });
     const url = URL.createObjectURL(blob);

@@ -14,7 +14,8 @@ const RELAY_PORT = 7779;
 const srv = await startServer({ root: join(ROOT, 'dist'), port: PORT, centre: CENTRE });
 const relay = startRelay({ port: RELAY_PORT, capture: true, latencyMs: 30 });
 await relay.ready;
-const browser = await chromium.launch();
+// A fake microphone (a beep) for voice chat and the host's broadcasts.
+const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
 const errors = [];
 const q = `?relays=ws://localhost:${RELAY_PORT}&tiles=${encodeURIComponent(srv.url + '/test-tiles/tiles.json')}`;
 const results = [];
@@ -80,9 +81,17 @@ async function classicGame() {
     );
   });
 
-  await step('Ben asks to be a tagger; the host opens rules, mode and zone editor', async () => {
-    await B.page.getByRole('radio', { name: 'Tagger' }).click();
-    await waitFor(async () => (await A.view()).players.find((p) => p.name === 'Ben')?.pref === 'tagger', { msg: 'host sees Ben wants tagger' });
+  await step('players can’t pick a side; the host picks Ben as the tagger, then opens rules, mode and zone editor', async () => {
+    assert(!/I want to be/.test(await B.text()), 'no "I want to be" choice for players');
+    assert(/Picked at random/.test(await B.text()), 'Ben is told taggers are random');
+    assert((await B.page.locator('.pick-btn').count()) === 0, 'only the host has tagger buttons');
+    await A.page.getByRole('radio', { name: 'Host picks' }).click();
+    await waitFor(async () => (await A.page.getByRole('button', { name: /Pick at least one tagger/ }).count()) === 1, { msg: 'start waits for a tagger' });
+    await A.page.getByRole('button', { name: 'Ben is a tagger' }).click();
+    await waitFor(async () => (await A.view()).players.find((p) => p.name === 'Ben')?.forced === 'tagger', { msg: 'host picked Ben' });
+    await waitFor(async () => /is picking the taggers/.test(await B.text()), { msg: 'Ben is told the host picks' });
+    await waitFor(async () => (await B.page.locator('.pill-tagger').count()) === 1, { msg: 'Ben sees who is tagging' });
+    await A.shot('02b-lobby-pick-taggers.png');
     await A.page.locator('.card-btn', { hasText: 'Rules' }).click();
     await A.page.locator('.sheet').waitFor();
     await sleep(450);
@@ -159,6 +168,7 @@ async function classicGame() {
   await step('runner team radio reaches Cat, not Ben', async () => {
     await A.page.getByRole('button', { name: 'Radio' }).click();
     await A.page.locator('.radio-sheet').waitFor();
+    await A.page.getByRole('tab', { name: /Runners/ }).click();
     await sleep(450);
     await A.page.locator('.chip-quick').first().click();
     await A.page.locator('.radio-input input').fill('Meet by the lake');
@@ -168,6 +178,66 @@ async function classicGame() {
     await sleep(800);
     assert(!(await B.view()).feed.some((f) => f.kind === 'chat'), 'Ben (tagger) does not see runner chat');
     await A.shot('12-radio.png');
+    await A.page.getByRole('button', { name: 'Close', exact: true }).click();
+  });
+
+  await step('runners talk live on their team voice chat; the taggers can’t hear it', async () => {
+    for (const p of [A, C]) {
+      await p.page.getByRole('button', { name: 'Radio' }).click();
+      await p.page.locator('.radio-sheet').waitFor();
+      await p.page.getByRole('tab', { name: /Runners/ }).click();
+      await p.page.locator('.call-panel').getByRole('button', { name: 'Join' }).click();
+      await waitFor(() => p.page.evaluate(() => window.__tq.call.joined), { msg: `${p.name} is in the call` });
+    }
+    const amyId = (await A.view()).me;
+    const catId = (await C.view()).me;
+    await waitFor(() => A.page.evaluate((id) => window.__tq.call.debugLinks()[id] === 'connected', catId), { timeout: 30000, msg: 'Amy connected to Cat' });
+    await waitFor(() => C.page.evaluate((id) => window.__tq.call.debugLinks()[id] === 'connected', amyId), { timeout: 30000, msg: 'Cat connected to Amy' });
+    // Real audio arrives both ways (the fake mic plays a beep).
+    await waitFor(async () => ((await C.page.evaluate(() => window.__tq.call.debugBytes()))[amyId] ?? 0) > 2000, { timeout: 20000, msg: "Cat receives Amy's voice" });
+    await waitFor(async () => ((await A.page.evaluate(() => window.__tq.call.debugBytes()))[catId] ?? 0) > 2000, { timeout: 20000, msg: "Amy receives Cat's voice" });
+    await waitFor(async () => /2 in the call|You are in the call/.test(await A.text()), { msg: 'call panel shows the call' });
+    await sleep(600);
+    await A.shot('12b-voice-chat.png');
+    assert((await B.page.evaluate(() => window.__tq.call.others().length)) === 0, "Ben (tagger) can't see the runners' call");
+    // Mute shows on the other phone.
+    await C.page.locator('.call-panel').getByRole('button', { name: 'Mute' }).click();
+    await waitFor(() => A.page.evaluate((id) => window.__tq.call.others().find((o) => o.pid === id)?.muted, catId), { msg: 'Amy sees Cat muted' });
+    await C.page.locator('.call-panel').getByRole('button', { name: 'Unmute' }).click();
+    // The call bar stays on the map with the sheet closed.
+    for (const p of [A, C]) await p.page.getByRole('button', { name: 'Close', exact: true }).click();
+    await A.page.locator('.call-bar').waitFor();
+    await A.shot('12c-call-bar.png');
+    // Leave and join again.
+    await A.page.locator('.call-bar').getByRole('button', { name: 'Leave the call' }).click();
+    await waitFor(() => C.page.evaluate(() => window.__tq.call.others().length === 0), { msg: 'Cat sees Amy leave' });
+    await A.page.getByRole('button', { name: 'Radio' }).click();
+    await A.page.getByRole('tab', { name: /Runners/ }).click();
+    await A.page.locator('.call-panel').getByRole('button', { name: 'Join' }).click();
+    await waitFor(() => C.page.evaluate((id) => window.__tq.call.debugLinks()[id] === 'connected', amyId), { timeout: 30000, msg: 'Amy back in the call with Cat' });
+    await A.page.getByRole('button', { name: 'Close', exact: true }).click();
+  });
+
+  await step('Everyone radio pops up on every phone; the host’s voice broadcast plays on every phone', async () => {
+    await C.page.getByRole('button', { name: 'Radio' }).click();
+    await C.page.getByRole('tab', { name: /Everyone/ }).click();
+    assert((await C.page.locator('.broadcast-btn').count()) === 0, 'only the host can broadcast voice');
+    await C.page.locator('.radio-input input').fill('Gate by the cafe is locked');
+    await C.page.locator('.radio-input input').press('Enter');
+    await waitFor(async () => /Cat: Gate by the cafe is locked/.test(await B.text()), { msg: 'Ben (other team) gets a pop-up' });
+    await waitFor(async () => /Cat: Gate by the cafe is locked/.test(await A.text()), { msg: 'Amy gets a pop-up' });
+    await B.shot('12d-everyone-popup.png');
+    await C.page.getByRole('button', { name: 'Close', exact: true }).click();
+    await A.page.getByRole('button', { name: 'Radio' }).click();
+    await A.page.getByRole('tab', { name: /Everyone/ }).click();
+    await A.page.locator('.broadcast-btn').waitFor();
+    await A.shot('12e-host-broadcast.png');
+    const btn = await A.page.locator('.broadcast-btn').boundingBox();
+    await A.page.mouse.move(btn.x + btn.width / 2, btn.y + btn.height / 2);
+    await A.page.mouse.down();
+    await sleep(1800);
+    await A.page.mouse.up();
+    for (const p of [B, C]) await waitFor(async () => /is talking to everyone/.test(await p.text()), { msg: `${p.name} plays the host's broadcast` });
     await A.page.getByRole('button', { name: 'Close', exact: true }).click();
   });
 
@@ -198,6 +268,10 @@ async function classicGame() {
   await step('Cat confirms she was tagged; Ben tags Amy with her code; taggers win', async () => {
     await hold(C.page, C.page.getByRole('button', { name: /Hold if you got tagged/ }), 1600);
     await waitFor(async () => (await C.view()).you.status === 'caught', { msg: 'Cat is out' });
+    // Everyone hears about the tag.
+    await waitFor(async () => /tagged Cat/.test(await A.text()), { msg: 'Amy is alerted that Cat was tagged' });
+    // Cat is out, so she leaves the runners' call.
+    await waitFor(() => C.page.evaluate(() => !window.__tq.call.joined && window.__tq.call.movedOut), { msg: "Cat is taken out of the runners' call" });
     await waitFor(async () => /out/i.test(await C.text()), { msg: 'Cat sees she is out' });
     await C.shot('15-out-spectating.png');
     const tagCode = (await A.view()).you.tagCode;

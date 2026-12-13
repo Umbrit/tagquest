@@ -2683,3 +2683,201 @@ body.ping-flash .round::after {
     transition: none !important;
   }
 }
+
+/* ---------- radio tabs, team voice chat, host broadcast ---------- */
+.radio-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 3px;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.radio-tabs button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 700;
+}
+.radio-tabs button.on {
+  background: var(--surface3);
+  color: var(--text);
+}
+.live-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--good);
+  box-shadow: 0 0 0 0 rgba(46, 212, 122, 0.6);
+}
+.live-dot.talking {
+  animation: live-ring 1s infinite;
+}
+@keyframes live-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgba(46, 212, 122, 0.6);
+  }
+  100% {
+    box-shadow: 0 0 0 8px rgba(46, 212, 122, 0);
+  }
+}
+.call-panel {
+  padding: 12px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--line2);
+  background: rgba(255, 255, 255, 0.04);
+}
+.call-panel.on {
+  border-color: rgba(46, 212, 122, 0.55);
+  background: rgba(46, 212, 122, 0.08);
+}
+.call-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.call-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+.call-person {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  max-width: 84px;
+  text-align: center;
+  color: var(--muted);
+}
+.call-person > :first-child {
+  border-radius: 50%;
+  outline: 3px solid transparent;
+  outline-offset: 1px;
+  transition: outline-color 0.15s;
+}
+.call-person.talking > :first-child {
+  outline-color: var(--good);
+}
+.call-person.failed {
+  opacity: 0.55;
+}
+.call-person small {
+  font-size: 0.72rem;
+  line-height: 1.2;
+}
+.icon-btn.muted-on {
+  background: var(--amber);
+  color: #1a1200;
+}
+.icon-btn.hangup {
+  background: var(--bad);
+  color: #fff;
+}
+.call-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 600px;
+  margin: 0 auto 8px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 16px;
+  background: rgba(7, 18, 51, 0.92);
+  border: 1px solid rgba(46, 212, 122, 0.55);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(12px);
+}
+.call-bar-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  padding: 6px 0;
+  background: transparent;
+  text-align: left;
+  font-size: 0.88rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.call-bar-main small {
+  color: var(--good);
+}
+.call-bar .icon-btn {
+  width: 38px;
+  height: 38px;
+}
+.broadcast-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  margin: 4px 0 2px;
+  border-radius: 14px;
+  border: 1px dashed var(--line2);
+  background: rgba(255, 176, 32, 0.1);
+  color: #ffd27a;
+  font-weight: 700;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.broadcast-btn.rec {
+  border-style: solid;
+  background: var(--tagger);
+  color: #fff;
+  animation: pulse-bg 0.8s infinite;
+}
+
+/* ---------- lobby: taggers ---------- */
+.taggers-card .seg {
+  margin-bottom: 6px;
+}
+.player-li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.player-li .player-row {
+  border-bottom: 0;
+  flex: 1;
+  min-width: 0;
+}
+.pick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 7px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line2);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.pick-btn.on {
+  background: var(--tagger);
+  border-color: var(--tagger);
+  color: #fff;
+}
+.rules-fixed {
+  margin-top: 14px;
+}

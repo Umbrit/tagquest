@@ -64,6 +64,17 @@ function serviceState() {
   return { running: /GameService/.test(out), foreground: /isForeground=true/.test(out) };
 }
 
+/** The game service's foreground types (location = 0x8, microphone = 0x80), from dumpsys. */
+function serviceTypes() {
+  const out = sh(`dumpsys activity services ${PKG}`);
+  return [...out.matchAll(/(?:foregroundServiceType|types|fgsType|ServiceType)=(?:0x)?([0-9a-fA-F]+)\b/gi)].map((m) => parseInt(m[1], 16));
+}
+function micService() {
+  if (serviceTypes().some((t) => (t & 0x80) !== 0)) return true;
+  // Android 14 prints "types=00000088" (no 0x); others may spell the types out.
+  return /(?:types|ServiceType)[=:][^\n]*microphone/i.test(sh(`dumpsys activity services ${PKG}`));
+}
+
 const srv = await startServer({ root: join(ROOT, 'dist'), port: PORT, centre: CENTRE });
 const browser = await chromium.launch();
 const errors = [];
@@ -133,7 +144,7 @@ try {
     const ids = (await host.view()).players;
     const ada = ids.find((p) => p.name === 'Ada');
     const bob = ids.find((p) => p.name === 'Bob');
-    const r = await host.send({ t: 'settings', patch: { roundMin: 15, pingMin: 0.25, headStartMin: 0.1, zone: { kind: 'circle', c: CENTRE, r: 600 }, zoneBehaviour: 'fixed' } });
+    const r = await host.send({ t: 'settings', patch: { roundMin: 15, pingMin: 0.25, headStartMin: 0.1, zone: { kind: 'circle', c: CENTRE, r: 600 }, zoneBehaviour: 'fixed', pickTaggers: true } });
     assert(r.ok, 'settings: ' + JSON.stringify(r));
     assert((await host.send({ t: 'assign', pid: bob.id, team: 'tagger' })).ok, 'Bob tagger');
     assert((await host.send({ t: 'assign', pid: ada.id, team: 'runner' })).ok, 'Ada runner');
@@ -146,6 +157,18 @@ try {
     await waitFor(async () => (await web.view())?.phase === 'hunt', { timeout: 60_000, msg: 'hunt starts' });
     await sleep(1500);
     await deviceShot(`emu-${label}-round.png`);
+
+    // Team voice chat in the app: the mic works, and the game service also becomes a microphone service so the
+    // call carries on with the screen off.
+    const joined = await app.page.evaluate(() => window.__tq.call.join());
+    assert(joined === 'ok', 'the app joins its team voice chat: ' + joined);
+    try {
+      await waitFor(() => micService(), { timeout: 15_000, msg: 'GameService counts as a microphone service during the call' });
+    } catch (e) {
+      console.log('--- service dump ---\n' + sh(`dumpsys activity services ${PKG}`).split('\n').filter((l) => /oreground|type|GameService/i.test(l)).join('\n'));
+      throw e;
+    }
+    note(`${label}: in voice chat, service types ${serviceTypes().map((t) => '0x' + t.toString(16)).join(', ')}`);
 
     // Off screen: home button, screen off, then Doze.
     sh('input keyevent KEYCODE_HOME');
@@ -186,6 +209,9 @@ try {
     note(`${label}: page while off screen: visibility ${page.visibility}, ${page.ticks} timer ticks in 3 s (30 at full speed)`);
     assert(page.visibility === 'visible' && page.ticks >= 20, 'the page keeps running at full speed off screen');
     assert(serviceState().foreground, 'GameService still in the foreground');
+    const mic = await app.page.evaluate(() => window.__tq.call.joined);
+    assert(mic, 'still in voice chat off screen');
+    await app.page.evaluate(() => window.__tq.call.leave());
 
     sh('dumpsys deviceidle unforce');
     sh('dumpsys battery reset');

@@ -10,7 +10,7 @@ import { randomId } from '../net/crypto';
 import { relayOverride } from './config';
 import { locator } from './device/locator';
 import { setFeedbackPrefs } from './device/feedback';
-import { defaultSettings } from '../engine/settings';
+import { defaultSettings, simplifySettings } from '../engine/settings';
 
 export interface Profile {
   name: string;
@@ -181,7 +181,8 @@ class AppStore {
   async host(settings?: Partial<Settings>): Promise<HostSession> {
     this.endSession(false);
     const fix = locator.fix;
-    const base = { ...defaultSettings(), ...(this.prefs.lastSettings || {}), ...(settings || {}) } as Settings;
+    // Last game's rules come along, minus anything the host can no longer see or change.
+    const base = simplifySettings({ ...defaultSettings(), ...(this.prefs.lastSettings || {}), ...(settings || {}) } as Settings);
     // Last game's zone comes along only if it's near where the host is now; otherwise a circle around them.
     if (fix && base.zone.kind !== 'none') {
       const here = { lat: fix.lat, lng: fix.lng };
@@ -190,6 +191,8 @@ class AppStore {
       else if (base.zone.kind === 'poly' && sd > 2000) base.zone = { kind: 'circle', c: here, r: 400 };
     }
     base.units = this.prefs.units;
+    // Taggers start out random in every new game; the host can switch to picking them.
+    base.pickTaggers = false;
     const code = makeCode(() => {
       const a = new Uint32Array(1);
       crypto.getRandomValues(a);

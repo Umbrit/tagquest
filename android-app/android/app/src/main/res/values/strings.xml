@@ -8,4 +8,6 @@
     <string name="channel_game_description">Shown while you are in a game, so it keeps going with the screen off.</string>
     <string name="game_running_title">Tag Quest game on</string>
     <string name="game_running_text">Your location is shared with your game while you play. Tap to open.</string>
+    <string name="channel_alerts">Game alerts</string>
+    <string name="channel_alerts_description">Tags, pings and messages to everyone, while Tag Quest is off screen.</string>
 </resources>

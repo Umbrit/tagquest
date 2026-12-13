@@ -79,8 +79,10 @@ export interface Settings {
   zoneBehaviour: ZoneBehaviour;
   shrink: ShrinkRule;
   surge: SurgeRule;
-  /** Number of taggers, 0 = auto. */
+  /** Number of taggers when they are picked at random, 0 = auto. */
   taggers: number;
+  /** The host picks the taggers in the lobby (players marked `forced: 'tagger'`); off = random. */
+  pickTaggers: boolean;
   tagRule: TagRule;
   /** Seconds outside the zone before a runner becomes visible to taggers. 0 = never. */
   outExposeSec: number;
@@ -90,6 +92,7 @@ export interface Settings {
   endgameRush: boolean;
   /** Quest drops (power-ups) spawn in the zone. */
   drops: boolean;
+  /** Unused since team voice chat replaced voice clips (kept so old saved games still load). */
   voice: VoiceRule;
   /** Whether the host takes part (false = host referees and spectates). */
   hostPlays: boolean;
@@ -439,7 +442,7 @@ export type Command =
   | { t: 'utag'; target: string }
   | { t: 'undoTag'; pid: string }
   | { t: 'hostTag'; pid: string }
-  | { t: 'radio'; text: string }
+  | { t: 'radio'; text: string; ch?: 'all' | 'team' }
   | { t: 'help'; on: boolean }
   | { t: 'huddle' }
   | { t: 'vote'; target: string }

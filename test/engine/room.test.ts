@@ -104,11 +104,45 @@ describe('teams', () => {
       expect(taggers).toBe(expected);
       expect(room.players().filter((p) => p.team === 'runner').length).toBe(n - expected);
     }
+    // Random: the host's number counts, and nobody can pick their own side.
     const { room } = makeRoom({ taggers: 2 }, 5);
-    room.apply('host', { t: 'assign', pid: 'p3', team: 'tagger' }, T0);
+    room.apply('p3', { t: 'pref', pref: 'tagger' }, T0);
     room.apply('host', { t: 'start' }, T0);
-    expect(room.player('p3')!.team).toBe('tagger');
     expect(room.players().filter((p) => p.team === 'tagger').length).toBe(2);
+  });
+  it('random taggers ignore what players would like', () => {
+    let p3Tagger = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const { room } = makeRoom({}, 4, seed);
+      room.apply('p3', { t: 'pref', pref: 'tagger' }, T0);
+      room.apply('host', { t: 'start' }, T0);
+      expect(room.players().filter((p) => p.team === 'tagger').length).toBe(1);
+      if (room.player('p3')!.team === 'tagger') p3Tagger++;
+    }
+    // One tagger in four: p3 should get it about a quarter of the time, not every time.
+    expect(p3Tagger).toBeGreaterThan(2);
+    expect(p3Tagger).toBeLessThan(16);
+  });
+  it('lets the host pick the taggers', () => {
+    const { room } = makeRoom({ pickTaggers: true }, 5);
+    let r = room.apply('host', { t: 'start' }, T0);
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('no-taggers');
+    expect(room.apply('p1', { t: 'assign', pid: 'p3', team: 'tagger' }, T0).ok).toBe(false);
+    room.apply('host', { t: 'assign', pid: 'p3', team: 'tagger' }, T0);
+    room.apply('host', { t: 'assign', pid: 'p1', team: 'tagger' }, T0);
+    room.apply('host', { t: 'assign', pid: 'p1', team: null }, T0);
+    r = room.apply('host', { t: 'start' }, T0);
+    expect(r.ok).toBe(true);
+    expect(room.players().filter((p) => p.team === 'tagger').map((p) => p.id)).toEqual(['p3']);
+  });
+  it("won't start with everyone picked as a tagger", () => {
+    const { room } = makeRoom({ pickTaggers: true }, 2);
+    room.apply('host', { t: 'assign', pid: 'host', team: 'tagger' }, T0);
+    room.apply('host', { t: 'assign', pid: 'p1', team: 'tagger' }, T0);
+    const r = room.apply('host', { t: 'start' }, T0);
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('no-runners');
   });
   it('lets a non-playing host referee', () => {
     const { room } = makeRoom({ hostPlays: false }, 4);
@@ -121,7 +155,7 @@ describe('teams', () => {
 
 describe('a classic round', () => {
   function startClassic(patch: Partial<Settings> = {}) {
-    const { room, ids } = makeRoom(patch, 4);
+    const { room, ids } = makeRoom({ pickTaggers: true, ...patch }, 4);
     room.apply('host', { t: 'assign', pid: 'host', team: 'tagger' }, T0);
     room.apply('host', { t: 'assign', pid: 'p1', team: 'runner' }, T0);
     room.apply('host', { t: 'assign', pid: 'p2', team: 'runner' }, T0);
@@ -382,6 +416,38 @@ describe('a classic round', () => {
     expect(tv.feed.some((f) => f.kind === 'chat')).toBe(false);
   });
 
+  it('sends Everyone radio to every phone as an alert', () => {
+    const { room } = startClassic();
+    const t = run(room, T0, 2 * MIN + 1000);
+    expect(room.apply('p1', { t: 'radio', text: 'Road closed by the gate', ch: 'all' }, t).ok).toBe(true);
+    for (const id of ['host', 'p2', 'p3', 'p1']) {
+      const f = room.viewFor(id, t).feed.find((x) => x.kind === 'chat' && x.text === 'Road closed by the gate');
+      expect(f?.to).toBe('all');
+      expect(f?.alert).toBe(true);
+    }
+    // Team radio stays on the team.
+    room.apply('host', { t: 'radio', text: 'Go north', ch: 'team' }, t);
+    expect(room.viewFor('p1', t).feed.some((x) => x.text === 'Go north')).toBe(false);
+  });
+
+  it('tells every phone when someone is tagged', () => {
+    const { room } = startClassic();
+    const t = run(room, T0, 2 * MIN + 1000);
+    room.apply('p1', { t: 'tagged' }, t);
+    for (const id of ['host', 'p2', 'p3']) expect(room.viewFor(id, t).feed.some((f) => f.kind === 'tag' && f.alert && /tagged Player 1/.test(f.text))).toBe(true);
+    expect(room.viewFor('p1', t).feed.some((f) => f.kind === 'tag' && f.alert && /tagged you/.test(f.text))).toBe(true);
+  });
+
+  it('puts every player in the everyone audience, and each team in its own call', () => {
+    const { room } = startClassic();
+    expect(room.audiences('host')).toEqual({ pub: 'T', read: ['T', 'E'] });
+    expect(room.audiences('p1')).toEqual({ pub: 'R', read: ['R', 'E'] });
+    const t = run(room, T0, 2 * MIN + 1000);
+    room.apply('p1', { t: 'tagged' }, t);
+    // Out players move to the spectators' call.
+    expect(room.audiences('p1').pub).toBe('S');
+  });
+
   it('speeds pings up in the endgame', () => {
     const { room } = startClassic({ roundMin: 12, pingMin: 5, endgameRush: true });
     run(room, T0, 14 * MIN);
@@ -392,7 +458,7 @@ describe('a classic round', () => {
 
 describe('infection', () => {
   it('turns tagged runners into taggers and still lets runners win on time', () => {
-    const { room } = makeRoom({ mode: 'infection', roundMin: 10 }, 5);
+    const { room } = makeRoom({ mode: 'infection', roundMin: 10, pickTaggers: true }, 5);
     for (const id of ['p1', 'p2', 'p3', 'p4']) room.apply('host', { t: 'assign', pid: id, team: 'runner' }, T0);
     room.apply('host', { t: 'assign', pid: 'host', team: 'tagger' }, T0);
     room.apply('host', { t: 'start' }, T0);
@@ -400,7 +466,7 @@ describe('infection', () => {
     room.apply('p1', { t: 'tagged' }, t);
     expect(room.player('p1')!.team).toBe('tagger');
     expect(room.player('p1')!.status).toBe('free');
-    expect(room.audiences('p1')).toEqual({ pub: 'T', read: ['T'] });
+    expect(room.audiences('p1')).toEqual({ pub: 'T', read: ['T', 'E'] });
     const code = room.player('p2')!.tagCode;
     expect(room.apply('p1', { t: 'tagCode', code }, t).ok).toBe(true);
     expect(room.player('p2')!.team).toBe('tagger');
@@ -569,7 +635,7 @@ describe('surge mode', () => {
 
 describe('quest drops and powers', () => {
   function startDrops() {
-    const { room } = makeRoom({ drops: true, roundMin: 30, pingMin: 3 }, 3, 77);
+    const { room } = makeRoom({ drops: true, roundMin: 30, pingMin: 3, pickTaggers: true }, 3, 77);
     room.apply('host', { t: 'assign', pid: 'host', team: 'tagger' }, T0);
     room.apply('host', { t: 'assign', pid: 'p1', team: 'runner' }, T0);
     room.apply('host', { t: 'assign', pid: 'p2', team: 'runner' }, T0);
