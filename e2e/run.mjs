@@ -240,8 +240,24 @@ async function classicGame() {
     assert(h >= 2, 'Ben has 2 rounds in history, got ' + h);
   });
 
+  await step('the host removes Cat; typing the code again does not get her back in', async () => {
+    await A.page.getByRole('button', { name: /Back to lobby/ }).click();
+    for (const p of [A, B, C]) await waitFor(async () => (await p.view()).phase === 'lobby', { msg: `${p.name} back in lobby` });
+    await A.page.locator('.player-row', { hasText: 'Cat' }).click();
+    await hold(A.page, A.page.getByRole('button', { name: /Hold to remove from game/ }), 1500);
+    await waitFor(async () => /Removed from the game/.test(await C.text()), { timeout: 20000, msg: 'Cat told she was removed' });
+    await C.shot('18b-removed.png');
+    await C.page.getByRole('button', { name: 'Back to home' }).click();
+    await C.page.getByPlaceholder(/code/i).first().fill(code);
+    await C.page.getByRole('button', { name: /^Join/ }).first().click();
+    await waitFor(async () => /removed you/i.test(await C.text()), { timeout: 20000, msg: 'Cat refused on rejoin' });
+    await sleep(1000);
+    assert(!(await A.view()).players.some((p) => p.name === 'Cat'), 'Cat is not back in the lobby');
+  });
+
   await step('the host ends the game; everyone else is told', async () => {
-    await hold(A.page, A.page.getByRole('button', { name: /Hold to end the game/ }), 900);
+    await A.page.locator('.lobby-top [aria-label="Leave game"]').click();
+    await A.page.getByRole('button', { name: 'End game' }).click();
     await waitFor(async () => /Game over|ended/i.test(await B.text()), { timeout: 20000, msg: 'Ben told the game ended' });
     await B.page.getByRole('button', { name: 'Back to home' }).click();
     await B.page.getByRole('button', { name: 'Ranks' }).click();

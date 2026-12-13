@@ -37,7 +37,7 @@ export function HuddleOverlay({ s, v }: { s: SessionBase; v: PlayerView }) {
                 </span>
               ))}
           </div>
-          {h.resumeAt && <p class="muted">Back to it in {fmtClock(h.resumeAt - now)}</p>}
+          {h.resumeAt && <p class="muted">{h.result.final ? 'Results' : 'Back to it'} in {fmtClock(h.resumeAt - now)}</p>}
         </div>
       </div>
     );

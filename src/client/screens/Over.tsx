@@ -94,6 +94,8 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
         units: v.settings.units,
         date: r.endedAt,
         name: mine.name,
+        avatar: mine.emoji,
+        color: mine.color,
       });
       if (!blob) throw new Error('no canvas');
       const file = new File([blob], 'tag-quest-round.png', { type: 'image/png' });
@@ -166,7 +168,7 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
                 <b>{p.name}</b>
                 <small>
                   {undercover ? (p.undercover ? 'Agent' : 'Crew') : p.startTeam === 'tagger' ? 'Tagger' : p.team === 'tagger' ? 'Runner → infected' : 'Runner'}
-                  {p.caughtHow ? ` · ${describeCatch(p.caughtHow)} at ${fmtClock(p.survivedMs)}` : p.startTeam === 'runner' && p.status === 'free' ? ' · survived' : ''}
+                  {p.caughtHow ? ` · ${describeCatch(p.caughtHow)} at ${fmtClock(p.survivedMs)}` : p.status === 'left' ? ' · left the game' : p.startTeam === 'runner' && p.status === 'free' ? ' · survived' : ''}
                   {p.tags ? ` · ${p.tags} tag${p.tags === 1 ? '' : 's'}` : ''}
                 </small>
               </span>
@@ -182,7 +184,7 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
         </Btn>
         {s.status.state === 'closed' ? (
           <>
-            <div class="waiting">The host ended the game. Thanks for playing!</div>
+            <div class="waiting">{s.status.detail ?? 'The host ended this game.'} Thanks for playing!</div>
             <Btn kind="ghost" big block icon="back" onClick={() => app.endSession(false)}>
               Back to home
             </Btn>

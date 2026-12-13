@@ -162,6 +162,8 @@ export interface FeedItem {
     | 'warn';
   /** Audience: 'all', 'team:runner', 'team:tagger', 'spec', 'agents', or a player id list. */
   to: string;
+  /** Players left out of the audience (they get a message of their own instead). */
+  skip?: string[];
   from?: string;
   text: string;
   /** Show as a pop-up / vibration alert. */
@@ -177,7 +179,7 @@ export interface HuddleState {
   startedAt: number;
   endsAt: number;
   votes: Record<string, string>; // voter -> target pid | 'skip'
-  result?: { ejected: string | null; wasAgent?: boolean; tally: Record<string, number> };
+  result?: { ejected: string | null; wasAgent?: boolean; tally: Record<string, number>; final?: boolean };
   /** Wall-clock time when the result screen ends and play resumes. */
   resumeAt?: number;
 }
@@ -252,6 +254,8 @@ export interface PlayerState extends Profile {
   seasonPts?: number;
   /** Wrong tag-code attempts (game ms) for rate limiting. */
   codeMisses?: number[];
+  /** Left mid-round, then came back to watch until the next round. */
+  watching?: boolean;
 }
 
 export interface PausedState {
@@ -326,6 +330,8 @@ export interface PublicPlayer {
   help: boolean;
   /** True when the viewer knows this player is an undercover agent. */
   agent?: boolean;
+  /** Infection: started as a runner and was turned into a tagger. */
+  infected?: boolean;
   seasonPts?: number;
 }
 
@@ -348,6 +354,8 @@ export interface YouView {
   tagCode?: string;
   outOfZone?: { sinceG: number; exposeG?: number; catchG?: number };
   exposed: boolean;
+  /** How you were caught (while out or a ghost). */
+  caughtHow?: CaughtHow;
   powers: PowerId[];
   effects: PlayerState['effects'];
   agent: boolean;
@@ -367,7 +375,10 @@ export interface YouView {
 
 export interface ZoneView {
   cur: ZoneShape;
+  /** The next zone, shown from its warning (up to a minute before it lands). */
   next?: { shape: ZoneShape; atG: number; kind: 'shrink' | 'surge' };
+  /** When the next zone change lands, known from the start (its shape stays hidden until the warning). */
+  upcoming?: { atG: number; kind: 'shrink' | 'surge' };
   stage: number;
   stages: number;
 }
@@ -378,7 +389,7 @@ export interface HuddleView {
   endsAt: number;
   voted: string[];
   myVote?: string;
-  result?: { ejected: string | null; wasAgent?: boolean; tally: Record<string, number> };
+  result?: { ejected: string | null; wasAgent?: boolean; tally: Record<string, number>; final?: boolean };
   resumeAt?: number;
 }
 
@@ -434,6 +445,7 @@ export type Command =
   | { t: 'vote'; target: string }
   | { t: 'power'; power: PowerId }
   | { t: 'leave' }
+  | { t: 'here' }
   | { t: 'seasonPts'; pts: number };
 
 export interface CommandResult {

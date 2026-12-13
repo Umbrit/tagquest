@@ -54,6 +54,8 @@ export interface HostOptions {
   autoTick?: boolean;
   seed?: number;
   log?: (m: string) => void;
+  /** How long a phone can stay silent before it counts as gone (tests shorten it). */
+  peerTimeoutMs?: number;
 }
 
 interface Peer {
@@ -167,12 +169,13 @@ export class HostSession extends SessionBase {
   tick(now = Date.now()) {
     if (this.closed) return;
     // After this phone slept, nobody could reach it: give players a moment before calling them gone.
-    if (this.lastTickAt && now - this.lastTickAt > 15_000) for (const peer of this.peers.values()) peer.lastMsgAt = Math.max(peer.lastMsgAt, now - PEER_TIMEOUT / 2);
+    const timeout = this.opts.peerTimeoutMs ?? PEER_TIMEOUT;
+    if (this.lastTickAt && now - this.lastTickAt > 15_000) for (const peer of this.peers.values()) peer.lastMsgAt = Math.max(peer.lastMsgAt, now - timeout / 2);
     this.lastTickAt = now;
     this.room.tick(now);
     for (const [pid, peer] of this.peers) {
       const p = this.room.player(pid);
-      if (p && p.connected && now - peer.lastMsgAt > PEER_TIMEOUT) this.room.setConnected(pid, false, now);
+      if (p && p.connected && now - peer.lastMsgAt > timeout) this.room.setConnected(pid, false, now);
     }
     this.refresh(now);
     if (this.online) {

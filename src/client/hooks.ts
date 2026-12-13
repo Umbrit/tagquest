@@ -50,11 +50,14 @@ export function playerName(v: PlayerView, pid: string | undefined): string {
 export function roleOf(v: PlayerView): { key: 'runner' | 'tagger' | 'agent' | 'crew' | 'spectator' | 'out' | 'ghost'; label: string; sub: string } {
   const y = v.you;
   const undercover = v.settings.mode === 'undercover';
-  if (!y.team) return { key: 'spectator', label: 'Spectating', sub: 'You joined mid-round. You can see everyone live.' };
-  if (y.status === 'left') return { key: 'spectator', label: 'Spectating', sub: '' };
+  if (!y.team) {
+    if (v.me === v.hostId && !v.settings.hostPlays) return { key: 'spectator', label: 'Referee', sub: "You're refereeing this round. You can see everyone live." };
+    return { key: 'spectator', label: 'Spectating', sub: 'You joined mid-round. You can see everyone live, and you play from the next round.' };
+  }
+  if (y.status === 'left') return { key: 'spectator', label: 'Spectating', sub: 'You left this round. You can watch until the next one.' };
   if (undercover) {
-    if (y.status === 'ghost') return { key: 'ghost', label: 'Ghost', sub: 'You were tagged. Keep doing quests, but keep quiet.' };
-    if (y.status === 'caught') return { key: 'out', label: 'Voted out', sub: 'You can watch the rest of the round.' };
+    if (y.status === 'ghost') return { key: 'ghost', label: 'Ghost', sub: "You're a ghost. Keep doing quests, but keep quiet." };
+    if (y.status === 'caught') return { key: 'out', label: y.caughtHow === 'vote' ? 'Voted out' : "You're out", sub: 'You can watch the rest of the round.' };
     if (y.agent) return { key: 'agent', label: 'Undercover agent', sub: 'Tag the crew in secret. Blend in.' };
     return { key: 'crew', label: 'Crew', sub: 'Do quests. Find the agent. Vote them out.' };
   }

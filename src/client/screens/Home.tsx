@@ -187,6 +187,18 @@ function pad(n: number) {
   return String(n).padStart(2, '0');
 }
 
+/** Calendar files keep lines to 75 characters: longer ones continue on the next line after a space. */
+function foldIcs(line: string): string {
+  const out: string[] = [];
+  let rest = line;
+  while (rest.length > 74) {
+    out.push(rest.slice(0, 74));
+    rest = ' ' + rest.slice(74);
+  }
+  out.push(rest);
+  return out.join('\r\n');
+}
+
 function PlanSheet({ onClose }: { onClose: () => void }) {
   const d = new Date(Date.now() + 24 * 3600_000);
   d.setHours(15, 0, 0, 0);
@@ -198,7 +210,9 @@ function PlanSheet({ onClose }: { onClose: () => void }) {
     if (isNaN(start.getTime())) return app.toast('Pick a date and time', 'bad');
     const end = new Date(start.getTime() + mins * 60_000);
     const f = (x: Date) => `${x.getUTCFullYear()}${pad(x.getUTCMonth() + 1)}${pad(x.getUTCDate())}T${pad(x.getUTCHours())}${pad(x.getUTCMinutes())}00Z`;
-    const place = where.trim().replace(/[\r\n,;]/g, ' ').slice(0, 80);
+    const place = where.trim().replace(/[\r\n]+/g, ' ').slice(0, 80);
+    // Calendar text escapes backslashes, commas and semicolons.
+    const icsText = (t: string) => t.replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1');
     const link = `${location.origin}${location.pathname}`;
     const ics = [
       'BEGIN:VCALENDAR',
@@ -210,7 +224,7 @@ function PlanSheet({ onClose }: { onClose: () => void }) {
       `DTSTART:${f(start)}`,
       `DTEND:${f(end)}`,
       'SUMMARY:Tag Quest',
-      place ? `LOCATION:${place}` : '',
+      place ? `LOCATION:${icsText(place)}` : '',
       `DESCRIPTION:Real-world tag. Open Tag Quest when you arrive and join the host's code: ${link}`,
       'BEGIN:VALARM',
       'TRIGGER:-PT30M',
@@ -221,6 +235,7 @@ function PlanSheet({ onClose }: { onClose: () => void }) {
       'END:VCALENDAR',
     ]
       .filter(Boolean)
+      .map(foldIcs)
       .join('\r\n');
     const file = new File([ics], 'tag-quest.ics', { type: 'text/calendar' });
     const text = `Tag Quest ${start.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${place ? ` at ${place}` : ''}. Bring a charged phone! ${link}`;

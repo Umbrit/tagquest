@@ -144,7 +144,7 @@ export function Game({ s }: { s: SessionBase }) {
     return (
       <div class="screen center-screen">
         <AppIcon size={72} />
-        <h2>Game over</h2>
+        <h2>{/removed/.test(s.status.detail ?? '') ? 'Removed from the game' : 'Game over'}</h2>
         <p class="muted">{s.status.detail ?? 'This game has ended.'}</p>
         <Btn big onClick={() => app.endSession(false)}>
           Back to home

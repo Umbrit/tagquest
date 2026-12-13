@@ -3,6 +3,8 @@ import type { LatLng, Mode } from '../../engine/types';
 import { formatDistance, formatSpeed } from '../../engine/geo';
 import { modeName } from '../../engine/settings';
 import { LOGO_SIZE, LOGO_URL, fmtClock } from './kit';
+import { AVATAR_URL } from '../brand/avatars';
+import { avatarId } from '../../engine/words';
 
 export interface CardData {
   headline: string;
@@ -20,6 +22,9 @@ export interface CardData {
   units: 'metric' | 'imperial';
   date: number;
   name: string;
+  /** The player's character and colour, drawn next to their name. */
+  avatar?: string;
+  color?: string;
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -103,9 +108,9 @@ export async function makeRoundCard(d: CardData): Promise<Blob | null> {
 
   // route
   const bx = 72,
-    by = 500,
+    by = 490,
     bw = W - 144,
-    bh = 520;
+    bh = 480;
   roundRect(ctx, bx, by, bw, bh, 40);
   ctx.fillStyle = 'rgba(255,255,255,0.06)';
   ctx.fill();
@@ -169,7 +174,7 @@ export async function makeRoundCard(d: CardData): Promise<Blob | null> {
     const x = 72 + i * sw;
     ctx.fillStyle = 'rgba(234,241,255,0.65)';
     ctx.font = `600 28px ${body}`;
-    ctx.fillText(label.toUpperCase(), x, 1110);
+    ctx.fillText(label.toUpperCase(), x, 1052);
     ctx.fillStyle = '#FFFFFF';
     // Long values (like "15.1 km/h") shrink to fit their column instead of running into the next one.
     let vs = 46;
@@ -178,12 +183,40 @@ export async function makeRoundCard(d: CardData): Promise<Blob | null> {
       vs -= 2;
       ctx.font = `800 ${vs}px ${display}`;
     }
-    ctx.fillText(val, x, 1172);
+    ctx.fillText(val, x, 1114);
   });
 
+  // The player: their character on their colour, their name, and the tagline.
+  let tx = 72;
+  if (d.avatar) {
+    const r = 52,
+      cx = 72 + r,
+      cy = H - 72 - 30;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = d.color || '#2F6BFF';
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = accent;
+    ctx.stroke();
+    try {
+      const img = await loadImage(AVATAR_URL[avatarId(d.avatar)]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r - 3, 0, Math.PI * 2);
+      ctx.clip();
+      const s = r * 2 * 0.92;
+      ctx.drawImage(img, cx - s / 2, cy - s / 2 + 4, s, s);
+    } catch {}
+    ctx.restore();
+    tx = 72 + r * 2 + 26;
+  }
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `800 36px ${display}`;
+  ctx.fillText(d.name, tx, H - 112);
   ctx.fillStyle = 'rgba(234,241,255,0.55)';
   ctx.font = `600 28px ${body}`;
-  ctx.fillText(`${d.name} · Real-world tag, refereed by your phone`, 72, H - 72);
+  ctx.fillText('Real-world tag, refereed by your phone', tx, H - 68);
 
   return new Promise((resolve) => c.toBlob((b) => resolve(b), 'image/png'));
 }

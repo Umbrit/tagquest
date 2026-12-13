@@ -63,7 +63,7 @@ More detail: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
 npm install
 npm run dev          # app on http://localhost:5173
 npm run dev:relay    # optional local relay on ws://localhost:7447 (open the app with ?relays=ws://localhost:7447)
-npm test             # 73 unit + multiplayer tests (engine rules, encrypted relay games, the AI guide)
+npm test             # 84 unit + multiplayer tests (engine rules, encrypted relay games, the AI guide)
 npm run build        # typecheck + production build in dist/
 npm run e2e          # browser tests: real Chromium phones play full games (screenshots in e2e/out/)
 npm run test:live    # checks the real public relays and map tiles (needs internet)

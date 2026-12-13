@@ -590,16 +590,19 @@ input::placeholder {
   height: 88dvh;
 }
 .sheet-head {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 14px 10px 6px 20px;
+  padding: 18px 10px 6px 20px;
 }
+/* The grab handle sits in the head's top padding, clear of long titles. */
 .sheet-head::before {
   content: '';
   position: absolute;
+  top: 7px;
   left: 50%;
-  transform: translate(-50%, -8px);
+  transform: translateX(-50%);
   width: 42px;
   height: 5px;
   border-radius: 9px;
@@ -679,6 +682,12 @@ body.in-round .toasts {
 body.in-round .toast {
   font-size: 0.9rem;
   padding: 10px 14px;
+}
+/* With a sheet or the huddle card open, pop-ups move to the top so they don't cover buttons. */
+body.in-round:has(.sheet-wrap, .huddle, .reveal) .toasts {
+  top: calc(10px + var(--st));
+  bottom: auto;
+  flex-direction: column;
 }
 @keyframes drop {
   from {
@@ -1414,7 +1423,7 @@ body.in-round .toast {
 .lobby-scroll {
   flex: 1;
   overflow-y: auto;
-  padding: 14px 14px calc(100px + var(--sb));
+  padding: 14px 14px calc(130px + var(--sb));
   max-width: 560px;
   width: 100%;
   margin: 0 auto;
@@ -1557,6 +1566,16 @@ body.in-round .toast {
 .lobby-foot > * {
   max-width: 560px;
   margin: 0 auto;
+}
+.warn-text {
+  color: var(--amber);
+  font-weight: 700;
+}
+.lobby-foot .offline-note {
+  margin: 0 auto 8px;
+  padding: 0 6px;
+  text-align: center;
+  color: var(--amber);
 }
 .waiting {
   display: flex;
@@ -1952,7 +1971,8 @@ body.in-round .toast {
 }
 .banners {
   position: absolute;
-  top: calc(124px + var(--st));
+  /* just below the top card, however tall it is (Round sets --hud-h) */
+  top: calc(16px + var(--st) + var(--hud-h, 108px));
   left: 8px;
   right: 64px;
   z-index: 5;
@@ -1999,7 +2019,7 @@ body.in-round .toast {
 .fab-col {
   position: absolute;
   right: 8px;
-  top: calc(124px + var(--st));
+  top: calc(16px + var(--st) + var(--hud-h, 108px));
   z-index: 6;
   display: flex;
   flex-direction: column;
@@ -2158,6 +2178,20 @@ body.in-round .toast {
   height: 3px;
   background: var(--amber);
   transition: width 0.4s linear;
+}
+/* Standing on a quest or a drop: the whole chip fills up as you wait. */
+.xchip.is-working {
+  border-color: var(--amber);
+  color: #fff;
+}
+.xchip.is-working .xbar {
+  top: 0;
+  height: auto;
+  z-index: -1;
+  background: rgba(255, 176, 32, 0.35);
+}
+.xchip.is-working {
+  isolation: isolate;
 }
 .menu-list {
   display: flex;
@@ -2612,6 +2646,12 @@ body.ping-flash .round::after {
 .my-stats > div {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+}
+/* Values like "12.4 km/h" stay on one line on narrow phones. */
+.my-stats b {
+  white-space: nowrap;
+  font-size: clamp(0.95rem, 4.2vw, 1.15rem);
 }
 .my-stats .pts {
   color: var(--ice);

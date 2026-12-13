@@ -13,6 +13,8 @@ const CMD_RESEND = 8000;
 const CMD_FAIL = 22_000;
 const POS_EVERY = 6000;
 const POS_FAST = 2000;
+/** The host counts a phone as gone after a minute of silence; a quiet lobby sends nothing else, so say hello. */
+const KEEPALIVE_MS = 20_000;
 
 export interface SavedJoin {
   v: 1;
@@ -21,6 +23,8 @@ export interface SavedJoin {
   key: { pub: string; jwk: JsonWebKey };
   resume?: string;
   savedAt: number;
+  /** The host removed this phone: rejoining with the same code is refused, and Home doesn't offer it. */
+  removed?: boolean;
 }
 
 export interface ClientOptions {
@@ -32,6 +36,8 @@ export interface ClientOptions {
   WebSocketImpl?: typeof WebSocket;
   log?: (m: string) => void;
   pid?: string;
+  /** How often a quiet phone tells the host it's still here (tests shorten it). */
+  keepaliveMs?: number;
 }
 
 interface Pending {
@@ -54,6 +60,7 @@ export class RelayClientSession extends SessionBase {
   private pk?: CryptoKey;
   private hostPub?: string;
   private resume?: string;
+  private removed?: boolean;
   private keys: { pub: AudKey | null; read: AudKey[] } = { pub: null, read: [] };
   private audKeys = new Map<string, Promise<CryptoKey>>();
   private pending = new Map<number, Pending>();
@@ -61,6 +68,10 @@ export class RelayClientSession extends SessionBase {
   private startedAt = Date.now();
   private lastFrameAt = 0;
   private lastHelloAt = 0;
+  /** Last time this phone sent the host anything (hello, command or position). */
+  private lastSentAt = 0;
+  /** The host said goodbye to this phone (removed it, or ended the game). */
+  private byeMsg?: string;
   private lastPosAt = 0;
   private lastPosFix?: Fix;
   private timer?: ReturnType<typeof setInterval>;
@@ -88,6 +99,7 @@ export class RelayClientSession extends SessionBase {
     const c = new RelayClientSession({ ...opts, store }, pid);
     c.kp = saved ? await importKeyPair(saved.key.pub, saved.key.jwk) : await newKeyPair();
     c.resume = saved?.resume;
+    c.removed = saved?.removed;
     c.rk = await roomKey(opts.code);
     c.save();
     const topic = await roomTopic(opts.code);
@@ -99,8 +111,7 @@ export class RelayClientSession extends SessionBase {
       log: opts.log,
       onContent: (content) => void c.onWire(content),
       onStatus: (n, list) => {
-        c.status.relays = n;
-        c.status.relaysTotal = list.filter((r) => r.state !== 'retired').length;
+        c.setStatus({ relays: n, relaysTotal: list.filter((r) => r.state !== 'retired').length });
         if (n > 0 && !c.welcomed) c.sendHello();
         c.updateState();
       },
@@ -111,7 +122,7 @@ export class RelayClientSession extends SessionBase {
   }
 
   private save() {
-    const s: SavedJoin = { v: 1, code: this.code, pid: this.pid, key: { pub: this.kp.pub, jwk: this.kp.jwk! }, resume: this.resume, savedAt: Date.now() };
+    const s: SavedJoin = { v: 1, code: this.code, pid: this.pid, key: { pub: this.kp.pub, jwk: this.kp.jwk! }, resume: this.resume, savedAt: Date.now(), ...(this.removed ? { removed: true } : {}) };
     try {
       this.store.setItem(JOIN_SAVE_KEY, JSON.stringify(s));
     } catch {}
@@ -137,7 +148,7 @@ export class RelayClientSession extends SessionBase {
 
   private async sendHello() {
     if (!this.pool || this.closed) return;
-    this.lastHelloAt = Date.now();
+    this.lastHelloAt = this.lastSentAt = Date.now();
     const body: HelloBody = { profile: this.opts.profile, seasonPts: this.opts.seasonPts, resume: this.resume, app: 'tq-web-1' };
     const w: Wire = { v: 1, k: 'h', pid: this.pid, pub: this.kp.pub, d: await seal(this.rk, body) };
     this.pool.publish(JSON.stringify(w));
@@ -149,7 +160,10 @@ export class RelayClientSession extends SessionBase {
     const relays = this.status.relays ?? 0;
     let state = this.status.state;
     let detail: string | undefined;
-    if (this.failMsg) {
+    if (this.byeMsg) {
+      state = 'closed';
+      detail = this.byeMsg;
+    } else if (this.failMsg) {
       state = 'error';
       detail = this.failMsg;
     } else if (this.hostGone) {
@@ -186,7 +200,7 @@ export class RelayClientSession extends SessionBase {
     if (this.welcomed && now - this.lastFrameAt > 30_000 && now - this.lastHelloAt > 15_000) {
       // Nudge the host for a fresh frame (it also re-welcomes us if it restarted).
       void this.sendHello();
-    }
+    } else if (this.welcomed && !this.byeMsg && !this.hostGone && now - this.lastSentAt > (this.opts.keepaliveMs ?? KEEPALIVE_MS)) void this.send({ t: 'here' });
     for (const p of this.pending.values()) {
       if (now - p.firstAt > CMD_FAIL) {
         this.pending.delete(p.id);
@@ -219,6 +233,10 @@ export class RelayClientSession extends SessionBase {
         if (!body) return;
         if (!body.ok) {
           this.failMsg = body.msg || "Couldn't join this game.";
+          if (body.error === 'removed' && !this.removed) {
+            this.removed = true;
+            this.save();
+          }
           this.updateState();
           return;
         }
@@ -241,8 +259,12 @@ export class RelayClientSession extends SessionBase {
         this.lastFrameAt = Date.now();
         this.welcomed = true;
         if (payload.bye) {
-          this.failMsg = payload.bye === 'removed' ? 'The host removed you from this game.' : 'This game has ended.';
-          this.forget();
+          this.byeMsg = payload.bye === 'removed' ? 'The host removed you from this game.' : 'This game has ended.';
+          // Keep this phone's seat id after a removal, so typing the code again doesn't sneak back in.
+          if (payload.bye === 'removed') {
+            this.removed = true;
+            this.save();
+          } else this.forget();
         }
         if (payload.keys) this.setKeys(payload.keys);
         if (payload.acks)
@@ -310,6 +332,7 @@ export class RelayClientSession extends SessionBase {
 
   private async publishCmd(id: number, cmd: Command) {
     if (!this.pool || !this.pk) return;
+    this.lastSentAt = Date.now();
     const body: CmdBody = { id, cmd };
     const w: Wire = { v: 1, k: 'c', pid: this.pid, d: await seal(this.pk, body) };
     this.pool.publish(JSON.stringify(w));
@@ -340,7 +363,7 @@ export class RelayClientSession extends SessionBase {
 
   private async publishPos(fix: Fix) {
     if (!this.pool || !this.pk || this.closed) return;
-    this.lastPosAt = Date.now();
+    this.lastPosAt = this.lastSentAt = Date.now();
     this.lastSentFix = fix;
     const w: Wire = { v: 1, k: 'p', pid: this.pid, r: await seal(this.pk, fix) };
     const pub = this.keys.pub;
@@ -382,10 +405,11 @@ export class RelayClientSession extends SessionBase {
 
   /** Leave for good: tell the host, then disconnect and forget this game. */
   async leave() {
+    // Forget the seat first, so Home doesn't offer to rejoin a game you just left.
+    this.forget();
     if (this.welcomed && !this.closed) {
       await Promise.race([this.send({ t: 'leave' }), new Promise((r) => setTimeout(r, 2500))]);
     }
-    this.forget();
     this.close();
   }
 }

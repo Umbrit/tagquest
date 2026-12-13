@@ -169,12 +169,20 @@ describe('serverless multiplayer over relays', () => {
 
     // Kick reaches the kicked phone.
     await host2.send({ t: 'kick', pid: dee.pid });
-    await until('dee told', () => dee.status.state === 'error' && /removed/.test(dee.status.detail || ''));
+    await until('dee told', () => dee.status.state === 'closed' && /removed/.test(dee.status.detail || ''));
+    // Typing the code again on the same phone doesn't get them back in.
+    dee.close();
+    const dee2 = await RelayClientSession.join({ code: 'K7Q2MX', profile: { name: 'Dee', emoji: '🐸', color: '#16C47F' }, relays, store: stores[2] });
+    expect(dee2.pid).toBe(dee.pid);
+    await until('dee refused', () => ['error', 'closed'].includes(dee2.status.state) && /removed/.test(dee2.status.detail || ''));
+    await sleep(500);
+    expect(host2.view!.players.some((p) => p.id === dee.pid)).toBe(false);
+    dee2.close();
 
     // Host ends the game: phones are told.
     host2.close();
     await until('phones see the end', () => cal.status.state === 'closed');
-    for (const c of [ben2, cal, dee]) c.close();
+    for (const c of [ben2, cal]) c.close();
   }, 60000);
 
   it('reports a missing game instead of hanging', async () => {
@@ -185,6 +193,42 @@ describe('serverless multiplayer over relays', () => {
     expect(r.ok).toBe(false);
     c.close();
   });
+
+  it('keeps phones that sit quietly in the lobby, so they get a team when the round starts', async () => {
+    const relays = [relayA.url];
+    // Shortened clocks: the host gives up on a silent phone after 2.5 s; phones say hello every 0.8 s.
+    const host = await HostSession.create({
+      code: 'LOBBY1',
+      pid: 'host-q',
+      profile: { name: 'Amy', emoji: 'fox', color: '#3D7BFF' },
+      online: true,
+      relays,
+      store: new MemoryStore(),
+      tickMs: 250,
+      peerTimeoutMs: 2500,
+      settings: { zone: { kind: 'circle', c: C, r: 400 }, roundMin: 5, pingMin: 1, headStartMin: 0, zoneBehaviour: 'fixed' },
+    });
+    const ben = await RelayClientSession.join({ code: 'LOBBY1', profile: { name: 'Ben', emoji: 'owl', color: '#16C47F' }, relays, store: new MemoryStore(), keepaliveMs: 800 });
+    const cal = await RelayClientSession.join({ code: 'LOBBY1', profile: { name: 'Cal', emoji: 'cat', color: '#FF7A00' }, relays, store: new MemoryStore(), keepaliveMs: 800 });
+    // A phone that never says anything (like the app before this fix) drops off the list.
+    const old = await RelayClientSession.join({ code: 'LOBBY1', profile: { name: 'Old', emoji: 'owl', color: '#777777' }, relays, store: new MemoryStore(), keepaliveMs: 1e9 });
+    try {
+      await until('all joined', () => host.view?.players.length === 4 && [ben, cal, old].every((c) => c.welcomed));
+      // Everyone waits in the lobby while the host sorts out the rules.
+      await sleep(5000);
+      const byName = (n: string) => host.view!.players.find((p) => p.name === n)!;
+      expect(byName('Ben').connected).toBe(true);
+      expect(byName('Cal').connected).toBe(true);
+      expect(byName('Old').connected).toBe(false);
+      const r = await host.send({ t: 'start' });
+      expect(r.ok).toBe(true);
+      await until('teams', () => !!ben.view?.you.team && !!cal.view?.you.team);
+      expect(host.room.player(old.pid)!.team).toBe(null);
+    } finally {
+      host.close();
+      for (const c of [ben, cal, old]) c.close();
+    }
+  }, 30000);
 
   it('keeps games with different codes apart', async () => {
     const relays = [relayA.url];

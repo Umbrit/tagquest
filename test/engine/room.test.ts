@@ -62,6 +62,16 @@ describe('lobby', () => {
     expect(room.join('p2', { name: 'Back', emoji: '🐸', color: '#000000' }, T0).ok).toBe(false);
     expect(room.apply('host', { t: 'kick', pid: 'host' }, T0).ok).toBe(false);
   });
+  it('needs a zone for Surge and Undercover', () => {
+    for (const mode of ['surge', 'undercover'] as const) {
+      const { room } = makeRoom({ mode, zone: { kind: 'none' } }, 4);
+      const r = room.apply('host', { t: 'start' }, T0);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe('needs-zone');
+    }
+    const { room } = makeRoom({ mode: 'classic', zone: { kind: 'none' } }, 4);
+    expect(room.apply('host', { t: 'start' }, T0).ok).toBe(true);
+  });
   it('needs at least two players to start', () => {
     const room = new GameRoom({ code: 'AAAAAA', hostId: 'h', host: { name: 'H', emoji: 'x', color: '#000000' }, now: T0, settings: { zone: { kind: 'circle', c: C, r: 300 } } });
     const r = room.apply('h', { t: 'start' }, T0);
@@ -235,6 +245,63 @@ describe('a classic round', () => {
     t = run(room, t, 121_000);
     expect(room.player('p1')!.status).toBe('caught');
     expect(room.player('p1')!.caughtHow).toBe('zone');
+    // The player hears why they're out (not "tagged"), once; everyone else gets a tidy sentence.
+    const mine = room.viewFor('p1', t).feed.filter((f) => f.kind === 'tag').map((f) => f.text);
+    expect(mine).toEqual(["You stayed outside the zone too long. You're out: watch the rest of the round live."]);
+    expect(room.viewFor('p2', t).feed.some((f) => f.text === 'Player 1 stayed outside the zone too long and is out.')).toBe(true);
+    expect(room.viewFor('p1', t).you.caughtHow).toBe('zone');
+  });
+
+  it('tells a tagged runner who got them, without a second pop-up', () => {
+    const { room } = startClassic();
+    const t = run(room, T0, 2 * MIN + 1000);
+    expect(room.apply('host', { t: 'tagCode', code: room.player('p2')!.tagCode }, t).ok).toBe(true);
+    const mine = room.viewFor('p2', t).feed.filter((f) => f.kind === 'tag').map((f) => f.text);
+    expect(mine).toEqual(["Host tagged you. You're out: watch the rest of the round live."]);
+    expect(room.viewFor('p1', t).feed.some((f) => f.text === 'Host tagged Player 2!')).toBe(true);
+  });
+
+  it('says why a tag code is refused before the hunt or while paused', () => {
+    const { room } = startClassic();
+    const code = room.player('p1')!.tagCode;
+    expect(room.apply('host', { t: 'tagCode', code }, T0 + 1000).msg).toBe('Wait for the head start to end.');
+    const t = run(room, T0, 2 * MIN + 1000);
+    room.apply('host', { t: 'pause' }, t);
+    expect(room.apply('host', { t: 'tagCode', code }, t + 1000).msg).toBe('The round is paused.');
+  });
+
+  it('shows when the zone will next shrink from the start, and the new edge from the warning', () => {
+    const { room } = startClassic({ zoneBehaviour: 'shrink', shrink: { startMin: 5, everyMin: 4, finalPct: 50, endSpot: 'centre' } });
+    const v = room.viewFor('p1', T0 + 1000);
+    expect(v.zone.upcoming).toEqual({ atG: 7 * MIN, kind: 'shrink' });
+    expect(v.zone.next).toBeUndefined();
+    const t = run(room, T0, 6 * MIN + 1000);
+    const v2 = room.viewFor('p1', t);
+    expect(v2.zone.next?.atG).toBe(7 * MIN);
+    expect(v2.feed.some((f) => f.text.startsWith('Zone shrinks in 1 min'))).toBe(true);
+  });
+
+  it('lets a player who left come back to watch, and play the next round', () => {
+    const { room } = startClassic();
+    const t = run(room, T0, 2 * MIN + 1000);
+    room.apply('p3', { t: 'leave' }, t);
+    expect(room.player('p3')!.status).toBe('left');
+    expect(room.join('p3', { name: 'Player 3', emoji: 'owl', color: '#16C47F' }, t + 1000).ok).toBe(true);
+    expect(room.player('p3')!.watching).toBe(true);
+    expect(room.viewFor('p3', t + 1000).live.length).toBeGreaterThan(1);
+    expect(room.participants().some((p) => p.id === 'p3')).toBe(false);
+    room.apply('host', { t: 'end' }, t + 2000);
+    room.apply('host', { t: 'lobby' }, t + 3000);
+    expect(room.player('p3')?.status).toBe('free');
+    // someone who left and doesn't come back is gone from the lobby
+    const { room: r2 } = startClassic();
+    const t2 = run(r2, T0, 2 * MIN + 1000);
+    r2.apply('p3', { t: 'leave' }, t2);
+    r2.apply('host', { t: 'end' }, t2 + 1000);
+    // rejoining on the results screen keeps their seat for the next round
+    expect(r2.join('p3', { name: 'Player 3', emoji: 'owl', color: '#16C47F' }, t2 + 2000).ok).toBe(true);
+    r2.apply('host', { t: 'lobby' }, t2 + 3000);
+    expect(r2.player('p3')?.status).toBe('free');
   });
 
   it('forgives GPS drift on the edge', () => {
@@ -337,6 +404,14 @@ describe('infection', () => {
     const code = room.player('p2')!.tagCode;
     expect(room.apply('p1', { t: 'tagCode', code }, t).ok).toBe(true);
     expect(room.player('p2')!.team).toBe('tagger');
+    // Only players who were turned can have their tag undone.
+    const pv = room.viewFor('host', t).players;
+    expect(pv.find((p) => p.id === 'p2')!.infected).toBe(true);
+    expect(pv.find((p) => p.id === 'host')!.infected).toBeUndefined();
+    const p2feed = room.viewFor('p2', t).feed.map((f) => f.text);
+    expect(p2feed).toContain("Player 1 infected you! You're a tagger now. Go get them.");
+    expect(p2feed.some((x) => x.startsWith('Player 1 infected Player 2'))).toBe(false);
+    expect(room.viewFor('p3', t).feed.map((f) => f.text)).toContain('Player 1 infected Player 2. They are tagging now!');
     t = run(room, t, 10 * MIN);
     expect(room.s.result!.winner).toBe('runner');
     const p1 = room.s.result!.standings.find((s) => s.pid === 'p1')!;
@@ -364,6 +439,58 @@ describe('undercover', () => {
     expect(av.players.find((p) => p.id === agents[0].id)!.agent).toBe(true);
     expect(room.s.quests.length).toBe(3);
   });
+  it("keeps the agents secret from ghosts, who still walk with the crew", () => {
+    const room = startUC(6);
+    const agent = room.players().find((p) => p.agent)!;
+    const victim = room.players().find((p) => !p.agent)!;
+    const t = T0 + 40_000;
+    room.updateFix(agent.id, fixAt(0, 0, t), t);
+    room.updateFix(victim.id, fixAt(10, 0, t), t);
+    expect(room.apply(agent.id, { t: 'utag', target: victim.id }, t).ok).toBe(true);
+    const gv = room.viewFor(victim.id, t + 1000);
+    expect(gv.you.status).toBe('ghost');
+    expect(gv.players.every((p) => p.agent === undefined)).toBe(true);
+    expect(gv.players.every((p) => p.tags === 0)).toBe(true);
+    expect(gv.counts.runnersFree).toBe(5);
+    // the victim gets one message, the agent one, everyone else the news
+    expect(gv.feed.filter((f) => f.kind === 'tag').length).toBe(1);
+    expect(room.viewFor(agent.id, t + 1000).feed.filter((f) => f.kind === 'tag').map((f) => f.text)).toEqual([`You secretly tagged ${victim.name}.`]);
+  });
+
+  it('lets a referee who is not playing see who the agents are', () => {
+    const { room } = makeRoom({ mode: 'undercover', headStartMin: 0, hostPlays: false, undercover: { agents: 1, quests: 3, huddles: 1, tagCooldownSec: 60, tagRangeM: 25, voteSec: 60 } }, 5, 9);
+    expect(room.apply('host', { t: 'start' }, T0).ok).toBe(true);
+    const v = room.viewFor('host', T0 + 1000);
+    expect(v.players.filter((p) => p.agent).length).toBe(1);
+  });
+
+  it('turns crew outside the zone into ghosts and puts agents out, saying why', () => {
+    const { room } = makeRoom({ mode: 'undercover', roundMin: 20, headStartMin: 0, outCatchSec: 30, undercover: { agents: 1, quests: 3, huddles: 1, tagCooldownSec: 60, tagRangeM: 25, voteSec: 60 } }, 6, 9);
+    room.apply('host', { t: 'start' }, T0);
+    const agent = room.players().find((p) => p.agent)!;
+    const crew = room.players().find((p) => !p.agent)!;
+    let t = T0 + 10_000;
+    room.updateFix(crew.id, fixAt(600, 90, t), t);
+    t = run(room, t, 32_000);
+    expect(room.player(crew.id)!.status).toBe('ghost');
+    expect(room.viewFor(crew.id, t).feed.some((f) => f.text.startsWith('You stayed outside the zone too long.'))).toBe(true);
+    expect(room.viewFor(crew.id, t).feed.some((f) => /undercover agent/.test(f.text))).toBe(false);
+    room.updateFix(agent.id, fixAt(600, 270, t), t);
+    t = run(room, t, 32_000);
+    expect(room.player(agent.id)!.status).toBe('caught');
+    expect(room.s.result?.winner).toBe('crew');
+  });
+
+  it('does not tell undercover players the taggers are coming', () => {
+    const { room } = makeRoom({ mode: 'undercover', roundMin: 20, headStartMin: 1, undercover: { agents: 1, quests: 3, huddles: 1, tagCooldownSec: 60, tagRangeM: 25, voteSec: 60 } }, 5, 9);
+    room.apply('host', { t: 'start' }, T0);
+    const t = run(room, T0, MIN + 2000);
+    expect(room.s.phase).toBe('hunt');
+    const texts = room.viewFor('p1', t).feed.map((f) => f.text);
+    expect(texts.some((x) => /taggers are coming|Go hunt/.test(x))).toBe(false);
+    expect(texts.some((x) => x.startsWith('Go! Quests are open'))).toBe(true);
+  });
+
   it('verifies agent tags by distance and cooldown', () => {
     const room = startUC(5);
     const agent = room.players().find((p) => p.agent)!;
@@ -396,6 +523,11 @@ describe('undercover', () => {
     for (const p of room.players()) if (p.status === 'free') room.apply(p.id, { t: 'vote', target: p.id === agent.id ? 'skip' : agent.id }, t + 1000);
     expect(room.s.huddle?.result?.ejected).toBe(agent.id);
     expect(room.s.huddle?.result?.wasAgent).toBe(true);
+    // Everyone sees the huddle card say who it was before the results come up.
+    expect(room.s.phase).toBe('huddle');
+    expect(room.viewFor(caller.id, t + 2000).huddle?.result?.wasAgent).toBe(true);
+    expect(room.viewFor(caller.id, t + 2000).huddle?.result?.final).toBe(true);
+    room.tick(t + 10_000);
     expect(room.s.phase).toBe('over');
     expect(room.s.result!.winner).toBe('crew');
     expect(room.gameNow(t + 30_000)).toBeGreaterThanOrEqual(g);
@@ -423,10 +555,11 @@ describe('surge mode', () => {
   it('moves the zone and warns first', () => {
     const { room } = makeRoom({ mode: 'surge', roundMin: 20, surge: { everyMin: 3, keepPct: 60 } }, 3);
     room.apply('host', { t: 'start' }, T0);
+    expect(room.viewFor('p1', T0 + 1000).zone.upcoming).toEqual({ atG: 5 * MIN, kind: 'surge' });
     const t = run(room, T0, 2 * MIN + 3 * MIN - 30_000);
     const v = room.viewFor('p1', t);
     expect(v.zone.next?.kind).toBe('surge');
-    expect(v.feed.some((f) => /Surge in/.test(f.text))).toBe(true);
+    expect(v.feed.some((f) => f.text.startsWith('Surge in 1 min!'))).toBe(true);
     const t2 = run(room, t, 31_000);
     const v2 = room.viewFor('p1', t2);
     expect(v2.zone.stage).toBe(1);
@@ -509,6 +642,12 @@ describe('persistence', () => {
     run(copy, t, 3 * MIN);
     expect(JSON.stringify(copy.viewFor('p1', t2))).toBe(JSON.stringify(room.viewFor('p1', t2)));
     t = t2;
+  });
+  it('accepts a quiet "still here" from a phone without changing anything', () => {
+    const { room } = makeRoom({}, 3);
+    const rev = room.s.rev;
+    expect(room.apply('p1', { t: 'here' }, T0 + 1000).ok).toBe(true);
+    expect(room.s.rev).toBe(rev);
   });
   it('treats late joiners as spectators', () => {
     const { room } = makeRoom({}, 3);

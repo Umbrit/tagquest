@@ -1,6 +1,7 @@
 // How to play, in plain words.
 import { MODES } from '../../engine/settings';
 import { Icon, Sheet } from '../ui/kit';
+import { RULES } from '../../engine/room';
 
 export function HowToSheet({ onClose }: { onClose: () => void }) {
   return (
@@ -50,7 +51,7 @@ export function HowToSheet({ onClose }: { onClose: () => void }) {
         </div>
       ))}
       <h4>Quest drops</h4>
-      <p class="muted">Turn on quest drops and power-ups land in the zone. Stand on one for 5 seconds to grab it. Runners can get Ghost (skip a ping), Decoy (fake ping) or Radar (see taggers for 20 s). Taggers can get Scan (instant ping) or Sonar (distance to the nearest runner).</p>
+      <p class="muted">Turn on quest drops and power-ups land in the zone. Stand on one for {RULES.dropHoldSec} seconds to grab it. Runners can get Ghost (skip a ping), Decoy (fake ping) or Radar (see taggers for 20 s). Taggers can get Scan (instant ping) or Sonar (distance to the nearest runner).</p>
       <h4>Keep it safe</h4>
       <ul class="safety-list">
         <li>Keep Tag Quest open with the screen on during a round. Use Pocket mode to darken it.</li>

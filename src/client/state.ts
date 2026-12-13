@@ -231,7 +231,7 @@ class AppStore {
 
   savedJoin(): SavedJoin | null {
     const s = LS.get<SavedJoin | null>(JOIN_SAVE_KEY, null);
-    if (!s || Date.now() - s.savedAt > 6 * 3600_000) return null;
+    if (!s || s.removed || Date.now() - s.savedAt > 6 * 3600_000) return null;
     if (this.session && this.session.code === s.code) return null;
     return s;
   }

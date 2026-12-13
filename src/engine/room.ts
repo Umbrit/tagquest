@@ -272,7 +272,11 @@ export class GameRoom {
     if (this.s.banned.includes(id)) return { ok: false, error: 'removed', msg: 'The host removed you from this game.' };
     const existing = this.s.players[id];
     if (existing) {
-      if (existing.status === 'left' && this.playing) return { ok: false, error: 'left', msg: 'You left this round. Wait for the next one.' };
+      if (existing.status === 'left') {
+        // Back after leaving: watch the rest of this round, then play the next one.
+        if (this.playing) existing.watching = true;
+        else existing.status = 'free';
+      }
       existing.connected = true;
       existing.lastSeen = now;
       if (profile?.name) {
@@ -315,6 +319,7 @@ export class GameRoom {
       this.s.order = this.s.order.filter((x) => x !== id);
     } else {
       p.status = 'left';
+      p.watching = undefined;
       p.help = false;
       p.exposed = false;
     }
@@ -330,7 +335,7 @@ export class GameRoom {
   // ---------- location ----------
   updateFix(id: string, fix: Fix, now: number) {
     const p = this.s.players[id];
-    if (!p || p.status === 'left') return;
+    if (!p || (p.status === 'left' && !p.watching)) return;
     if (!isFinite(fix.lat) || !isFinite(fix.lng) || Math.abs(fix.lat) > 90 || Math.abs(fix.lng) > 180) return;
     const f: Fix = { lat: fix.lat, lng: fix.lng, acc: Math.max(1, Math.min(5000, fix.acc || 50)), t: Math.min(now, fix.t || now) };
     if (fix.spd != null && isFinite(fix.spd)) f.spd = fix.spd;
@@ -482,6 +487,9 @@ export class GameRoom {
         return this.vote(p, cmd.target, now);
       case 'power':
         return this.usePower(p, cmd.power, now);
+      case 'here':
+        // A phone saying it is still here (quiet lobbies send nothing else).
+        return { ok: true };
       case 'leave': {
         if (host && this.playing) {
           this.finish(now, 'none', 'host');
@@ -503,6 +511,8 @@ export class GameRoom {
     const s = this.s.settings;
     const zErr = validZone(s.zone);
     if (zErr) return { ok: false, error: 'bad-zone', msg: zErr };
+    if (s.zone.kind === 'none' && (s.mode === 'surge' || s.mode === 'undercover'))
+      return { ok: false, error: 'needs-zone', msg: `${s.mode === 'surge' ? 'Surge jumps the zone around' : 'Undercover puts its quests inside the zone'}, so it needs one. Pick a circle or draw a zone.` };
     const parts = this.participants();
     const minPlayers = s.mode === 'undercover' ? 3 : 2;
     if (parts.length < minPlayers) return { ok: false, error: 'not-enough', msg: `You need at least ${minPlayers} players.` };
@@ -657,12 +667,13 @@ export class GameRoom {
   private backToLobby(now: number) {
     for (const id of [...this.s.order]) {
       const p = this.s.players[id];
-      if (p.status === 'left') {
+      if (p.status === 'left' && !p.watching) {
         delete this.s.players[id];
         this.s.order = this.s.order.filter((x) => x !== id);
       }
     }
     for (const p of this.players()) {
+      p.watching = undefined;
       p.team = null;
       p.startTeam = null;
       p.status = 'free';
@@ -704,10 +715,18 @@ export class GameRoom {
     return best;
   }
 
+  /** Why a tag can't happen right now, in words for the player. */
+  private notRunning(): CommandResult {
+    if (this.s.phase === 'huddle') return { ok: false, error: 'not-hunt', msg: 'Not during a huddle.' };
+    if (this.s.paused) return { ok: false, error: 'not-hunt', msg: 'The round is paused.' };
+    if (this.s.phase === 'headstart') return { ok: false, error: 'not-hunt', msg: 'Wait for the head start to end.' };
+    return { ok: false, error: 'not-hunt', msg: 'The round is not running.' };
+  }
+
   private selfReportTag(p: PlayerState, now: number): CommandResult {
     if (this.undercover) return { ok: false, error: 'mode', msg: 'In Undercover, agents tag in secret.' };
     if (this.s.phase === 'headstart') return { ok: false, error: 'headstart', msg: "Taggers can't tag during the head start." };
-    if (this.s.phase !== 'hunt' || this.s.paused) return { ok: false, error: 'not-hunt', msg: 'The round is not running.' };
+    if (this.s.phase !== 'hunt' || this.s.paused) return this.notRunning();
     if (p.team !== 'runner' || p.status !== 'free') return { ok: false, error: 'not-runner' };
     const by = this.nearestTagger(p.fix, now);
     this.catch(p, by, 'confirm', now);
@@ -717,7 +736,7 @@ export class GameRoom {
   private codeTag(p: PlayerState, code: string, now: number): CommandResult {
     if (this.undercover) return { ok: false, error: 'mode' };
     if (this.s.settings.tagRule === 'confirm') return { ok: false, error: 'rule', msg: 'Tag codes are off in this game. The runner confirms the tag.' };
-    if (this.s.phase !== 'hunt' || this.s.paused) return { ok: false, error: 'not-hunt', msg: 'The round is not running.' };
+    if (this.s.phase !== 'hunt' || this.s.paused) return this.notRunning();
     if (p.team !== 'tagger' || p.status !== 'free') return { ok: false, error: 'not-tagger' };
     const g = this.gameNow(now);
     p.codeMisses = (p.codeMisses || []).filter((m) => g - m < CODE_LOCK_MS);
@@ -735,7 +754,7 @@ export class GameRoom {
 
   private agentTag(p: PlayerState, targetId: string, now: number): CommandResult {
     if (!this.undercover) return { ok: false, error: 'mode' };
-    if (this.s.phase !== 'hunt' || this.s.paused) return { ok: false, error: 'not-hunt', msg: 'The round is not running.' };
+    if (this.s.phase !== 'hunt' || this.s.paused) return this.notRunning();
     if (!p.agent || p.status !== 'free') return { ok: false, error: 'not-agent' };
     const g = this.gameNow(now);
     const cd = this.s.settings.undercover.tagCooldownSec * 1000;
@@ -765,13 +784,30 @@ export class GameRoom {
     if (by && how !== 'zone' && how !== 'host' && how !== 'vote') by.tags++;
     const byName = by ? by.name : 'a tagger';
     const mode = this.s.settings.mode;
+    // Everyone hears about it; the player caught gets their own message instead of both.
+    const skip = [r.id];
     if (mode === 'undercover') {
       if (how === 'vote') {
         r.status = 'caught';
+      } else if (how === 'zone') {
+        // Leaving the zone costs a crew member their life (they haunt on as a ghost) and an agent their cover.
+        r.status = r.agent ? 'caught' : 'ghost';
+        this.addFeed({ kind: 'tag', to: 'all', skip, text: `${r.name} stayed outside the zone too long and is out.`, alert: true, tone: 'bad' }, now);
+        this.addFeed(
+          {
+            kind: 'tag',
+            to: r.id,
+            text: r.agent ? "You stayed outside the zone too long. You're out: watch the rest of the round." : "You stayed outside the zone too long. You're a ghost now: keep doing quests, but keep quiet.",
+            alert: true,
+            tone: 'bad',
+          },
+          now,
+        );
       } else {
         r.status = 'ghost';
+        if (by) skip.push(by.id);
         this.addFeed({ kind: 'tag', to: r.id, text: 'You were tagged by an undercover agent. You are a ghost now: stay quiet and keep doing quests.', alert: true, tone: 'bad' }, now);
-        this.addFeed({ kind: 'tag', to: 'all', text: `${r.name} has been tagged. Somebody here is not who they seem.`, alert: true, tone: 'bad' }, now);
+        this.addFeed({ kind: 'tag', to: 'all', skip, text: `${r.name} has been tagged. Somebody here is not who they seem.`, alert: true, tone: 'bad' }, now);
         if (by) this.addFeed({ kind: 'tag', to: by.id, text: `You secretly tagged ${r.name}.`, alert: true, tone: 'good' }, now);
       }
     } else if (mode === 'infection') {
@@ -780,16 +816,19 @@ export class GameRoom {
       r.powers = [];
       r.effects = {};
       const why = how === 'zone' ? `${r.name} stayed outside the zone and got infected` : how === 'host' ? `The host marked ${r.name} as tagged` : `${byName} infected ${r.name}`;
-      this.addFeed({ kind: 'tag', to: 'all', text: `${why}. They are tagging now!`, alert: true, tone: 'bad' }, now);
-      this.addFeed({ kind: 'tag', to: r.id, text: "You've been infected! You're a tagger now. Go get them.", alert: true, tone: 'urgent' }, now);
+      const mine = how === 'zone' ? 'You stayed outside the zone too long and got infected!' : how === 'host' ? 'The host marked you as tagged, so you are infected!' : `${byName} infected you!`;
+      this.addFeed({ kind: 'tag', to: 'all', skip, text: `${why}. They are tagging now!`, alert: true, tone: 'bad' }, now);
+      this.addFeed({ kind: 'tag', to: r.id, text: `${mine} You're a tagger now. Go get them.`, alert: true, tone: 'urgent' }, now);
     } else {
       r.status = 'caught';
-      const why = how === 'zone' ? `${r.name} stayed outside the zone too long and is out` : how === 'host' ? `The host marked ${r.name} as tagged` : `${byName} tagged ${r.name}!`;
-      this.addFeed({ kind: 'tag', to: 'all', text: why, alert: true, tone: 'bad' }, now);
-      this.addFeed({ kind: 'tag', to: r.id, text: "You've been tagged. You're out: watch the rest of the round live.", alert: true, tone: 'bad' }, now);
+      const why = how === 'zone' ? `${r.name} stayed outside the zone too long and is out.` : how === 'host' ? `The host marked ${r.name} as tagged.` : `${byName} tagged ${r.name}!`;
+      const mine = how === 'zone' ? 'You stayed outside the zone too long.' : how === 'host' ? 'The host marked you as tagged.' : by ? `${by.name} tagged you.` : "You've been tagged.";
+      this.addFeed({ kind: 'tag', to: 'all', skip, text: why, alert: true, tone: 'bad' }, now);
+      this.addFeed({ kind: 'tag', to: r.id, text: `${mine} You're out: watch the rest of the round live.`, alert: true, tone: 'bad' }, now);
     }
     this.touch();
-    this.checkWin(now);
+    // A vote-out is announced on the huddle card first; the win check runs when the huddle closes.
+    if (how !== 'vote') this.checkWin(now);
   }
 
   private undoTag(pid: string, now: number): CommandResult {
@@ -833,7 +872,7 @@ export class GameRoom {
       if (p.help) return { ok: true };
       p.help = true;
       if (this.playing && !this.s.paused) this.s.paused = { reason: 'help', by: p.id, sinceWall: now };
-      this.addFeed({ kind: 'help', to: 'all', text: `${p.name} needs help. The round is paused and their location is showing for everyone.`, alert: true, tone: 'urgent' }, now);
+      this.addFeed({ kind: 'help', to: 'all', skip: [p.id], text: `${p.name} needs help. The round is paused and their location is showing for everyone.`, alert: true, tone: 'urgent' }, now);
     } else {
       if (!p.help) return { ok: true };
       p.help = false;
@@ -900,6 +939,10 @@ export class GameRoom {
     if (ej) {
       this.addFeed({ kind: 'huddle', to: 'all', text: `${ej.name} was voted out. They ${ej.agent ? 'WERE' : 'were NOT'} undercover.`, alert: true, tone: ej.agent ? 'good' : 'bad' }, now);
       this.catch(ej, undefined, 'vote', now);
+      // Say on the card when this vote decides the round (the results follow the card).
+      const agents = this.freeAgents().length;
+      const crew = this.freeRunners().length;
+      if (agents === 0 || crew === 0 || agents >= crew) h.result.final = true;
     } else this.addFeed({ kind: 'huddle', to: 'all', text: tie ? 'Tied vote. Nobody was voted out.' : 'Skipped. Nobody was voted out.', alert: true, tone: 'info' }, now);
     this.touch();
   }
@@ -1008,7 +1051,8 @@ export class GameRoom {
         if (this.s.phase === 'huddle') {
           this.s.phase = 'hunt';
           this.resume(now);
-          this.addFeed({ kind: 'huddle', to: 'all', text: 'Back to it. Huddle over.', alert: true, tone: 'info' }, now);
+          this.checkWin(now);
+          if (this.s.phase === 'hunt') this.addFeed({ kind: 'huddle', to: 'all', text: 'Back to it. Huddle over.', alert: true, tone: 'info' }, now);
         }
       }
       return;
@@ -1018,9 +1062,12 @@ export class GameRoom {
 
     if (this.s.phase === 'headstart' && g >= this.headMs) {
       this.s.phase = 'hunt';
-      this.addFeed({ kind: 'phase', to: 'team:tagger', text: 'Head start is over. Go hunt!', alert: true, tone: 'urgent' }, now);
-      this.addFeed({ kind: 'phase', to: 'team:runner', text: 'Head start is over. The taggers are coming!', alert: true, tone: 'urgent' }, now);
-      this.addFeed({ kind: 'phase', to: 'spec', text: 'Head start over.' }, now);
+      if (this.undercover) this.addFeed({ kind: 'phase', to: 'all', text: 'Go! Quests are open, and the agents are out there. Trust nobody.', alert: true, tone: 'urgent' }, now);
+      else {
+        this.addFeed({ kind: 'phase', to: 'team:tagger', text: 'Head start is over. Go hunt!', alert: true, tone: 'urgent' }, now);
+        this.addFeed({ kind: 'phase', to: 'team:runner', text: 'Head start is over. The taggers are coming!', alert: true, tone: 'urgent' }, now);
+        this.addFeed({ kind: 'phase', to: 'spec', text: 'Head start over.' }, now);
+      }
     }
     if (this.s.phase !== 'hunt' && this.s.phase !== 'headstart') return;
 
@@ -1028,7 +1075,7 @@ export class GameRoom {
     for (const st of this.s.zoneStages) {
       if (!st.warned && g >= st.warnAt) {
         st.warned = true;
-        const secs = Math.max(1, Math.round((st.at - g) / 1000));
+        const secs = Math.max(1, Math.ceil((st.at - g) / 1000));
         const when = secs >= 60 ? `${Math.round(secs / 60)} min` : `${secs} s`;
         const label = zoneLabel(st.shape, this.s.settings.units);
         const text = st.kind === 'surge' ? `Surge in ${when}! The zone jumps to a new ${label} spot. It's marked on your map.` : `Zone shrinks in ${when}, down to ${label}. Get inside the new edge.`;
@@ -1122,7 +1169,7 @@ export class GameRoom {
           const d: Drop = { id: this.nextId('d'), at, for: forTeam, power: this.rng.pick(pool), spawnedAt: g, expiresAt: g + RULES.dropLastsMin * MIN };
           this.s.drops.push(d);
           const who = forTeam === 'any' ? 'anyone' : forTeam === 'runner' ? 'runners' : 'taggers';
-          this.addFeed({ kind: 'drop', to: 'all', text: `Quest drop landed! First of the ${who === 'anyone' ? 'players' : who} to stand on it for 5 s gets a power.`, alert: true, tone: 'info' }, now);
+          this.addFeed({ kind: 'drop', to: 'all', text: `Quest drop landed! First of the ${who === 'anyone' ? 'players' : who} to stand on it for ${RULES.dropHoldSec} s gets a power.`, alert: true, tone: 'info' }, now);
         }
       }
       this.s.nextDropG = g + RULES.dropEveryMin * MIN;
@@ -1154,7 +1201,7 @@ export class GameRoom {
         p.powers.push(power);
         p.dropsClaimed++;
         d.expiresAt = -1;
-        this.addFeed({ kind: 'drop', to: p.id, text: `You got ${POWER_INFO[power].name}: ${POWER_INFO[power].desc}.`, alert: true, tone: 'good' }, now);
+        this.addFeed({ kind: 'drop', to: p.id, text: `You got ${POWER_INFO[power].name}! ${POWER_INFO[power].desc}. Tap Use power when you need it.`, alert: true, tone: 'good' }, now);
         this.addFeed({ kind: 'drop', to: 'all', text: `${p.name} grabbed a quest drop.` }, now);
       }
     }
@@ -1316,6 +1363,7 @@ export class GameRoom {
   }
 
   private canSeeFeed(p: PlayerState, f: FeedItem, spectator: boolean): boolean {
+    if (f.skip?.includes(p.id)) return false;
     if (f.to === 'all') return true;
     if (f.to === p.id) return true;
     if (f.to.includes(',')) return f.to.split(',').includes(p.id);
@@ -1333,14 +1381,16 @@ export class GameRoom {
     const g = this.s.startedAt != null ? this.gameNow(now) : -1;
     const spectator = !!me && this.isSpectator(me);
     const over = this.s.phase === 'over';
-    const revealAll = over || spectator;
+    // Undercover: ghosts and voted-out players are still among the crew in real life, so only people
+    // outside the round (a referee host, late joiners) learn who the agents are before the end.
+    const knowsAgents = over || (!!me && me.team === null);
 
     const players: PublicPlayer[] = this.players().map((p) => {
       let team: Team | null = p.team;
       let agent: boolean | undefined;
       if (this.undercover && this.playing) {
         team = p.team ? 'runner' : null;
-        if (revealAll || (me?.agent && p.agent)) agent = p.agent;
+        if (knowsAgents || (me?.agent && p.agent)) agent = p.agent;
       } else if (this.undercover && over) agent = p.agent;
       return {
         id: p.id,
@@ -1353,9 +1403,10 @@ export class GameRoom {
         status: p.status,
         isHost: p.id === this.s.hostId,
         connected: p.connected,
-        tags: this.undercover && !revealAll ? 0 : p.tags,
+        tags: this.undercover && !knowsAgents ? 0 : p.tags,
         help: p.help,
         agent,
+        infected: s.mode === 'infection' && p.startTeam === 'runner' && p.team === 'tagger' ? true : undefined,
         seasonPts: p.seasonPts,
       };
     });
@@ -1363,7 +1414,7 @@ export class GameRoom {
     // Live positions
     const live: LivePos[] = [];
     const push = (p: PlayerState, why: LivePos['why']) => {
-      if (!p.fix || p.status === 'left') return;
+      if (!p.fix || (p.status === 'left' && !p.watching)) return;
       live.push({ pid: p.id, lat: p.fix.lat, lng: p.fix.lng, acc: p.fix.acc, t: p.fix.t, hdg: p.fix.hdg, why });
     };
     if (me && (this.playing || over)) {
@@ -1402,6 +1453,7 @@ export class GameRoom {
 
     const zv = this.s.startedAt != null && this.s.zoneStages.length ? zoneAt(this.s.zoneStages, Math.max(0, g)) : { cur: s.zone, idx: 0, next: undefined };
     const nextStage = zv.next && g >= zv.next.warnAt ? zv.next : undefined;
+    const upcoming = this.playing && zv.next ? { atG: zv.next.at, kind: zv.next.kind === 'surge' ? ('surge' as const) : ('shrink' as const) } : undefined;
 
     const feed = me ? this.s.feed.filter((f) => this.canSeeFeed(me, f, spectator)).slice(-VIEW_FEED) : [];
 
@@ -1458,6 +1510,7 @@ export class GameRoom {
               }
             : undefined,
         exposed: !!me?.exposed,
+        caughtHow: me && me.status !== 'free' ? me.caughtHow : undefined,
         powers: me?.powers ?? [],
         effects: me?.effects ?? {},
         agent: !!me?.agent,
@@ -1479,7 +1532,7 @@ export class GameRoom {
         lastPingG: this.s.lastPingG,
         pingN: this.s.pingCount,
       },
-      zone: { cur: zv.cur, next: nextStage ? { shape: nextStage.shape, atG: nextStage.at, kind: nextStage.kind === 'surge' ? 'surge' : 'shrink' } : undefined, stage: zv.idx, stages: this.s.zoneStages.length },
+      zone: { cur: zv.cur, next: nextStage ? { shape: nextStage.shape, atG: nextStage.at, kind: nextStage.kind === 'surge' ? 'surge' : 'shrink' } : undefined, upcoming, stage: zv.idx, stages: this.s.zoneStages.length },
       live,
       pings,
       feed,
@@ -1488,9 +1541,9 @@ export class GameRoom {
       huddle,
       result: this.s.result,
       counts: {
-        runnersFree: this.undercover && !revealAll ? this.players().filter((p) => p.status === 'free' && p.team).length : runnersFree,
-        runnersTotal: this.undercover && !revealAll ? this.players().filter((p) => p.startTeam).length : runnersTotal,
-        taggers: this.undercover && !revealAll ? 0 : this.activeTaggers().length,
+        runnersFree: this.undercover && !knowsAgents ? this.players().filter((p) => p.status === 'free' && p.team).length : runnersFree,
+        runnersTotal: this.undercover && !knowsAgents ? this.players().filter((p) => p.startTeam).length : runnersTotal,
+        taggers: this.undercover && !knowsAgents ? 0 : this.activeTaggers().length,
         players: this.players().filter((p) => p.status !== 'left').length,
         questsDone: this.s.quests.filter((q) => q.done).length,
         questsTotal: this.s.quests.length,

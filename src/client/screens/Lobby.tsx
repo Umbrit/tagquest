@@ -23,7 +23,7 @@ export function ConnChip({ s }: { s: SessionBase }) {
   const st = s.status;
   const label =
     st.state === 'online'
-      ? `Live · ${st.relays ?? 0}/${st.relaysTotal ?? 0}`
+      ? 'Online'
       : st.state === 'waiting-host'
         ? 'Host quiet'
         : st.state === 'offline'
@@ -32,7 +32,7 @@ export function ConnChip({ s }: { s: SessionBase }) {
             ? 'Problem'
             : 'Connecting';
   return (
-    <span class={`chip-status st-${st.state}`} title={st.detail}>
+    <span class={`chip-status st-${st.state}`} title={st.detail ?? (st.relaysTotal ? `Connected through ${st.relays ?? 0} of ${st.relaysTotal} relays` : undefined)}>
       <span class="dot" /> {label}
     </span>
   );
@@ -91,8 +91,13 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
   const set = v.settings;
   const mode = MODES.find((m) => m.id === set.mode)!;
   const me = v.players.find((p) => p.id === v.me);
-  const participants = v.players.filter((p) => p.id !== v.hostId || set.hostPlays);
+  // Only phones that are connected get a team when the round starts (the referee checks the same).
+  const players = v.players.filter((p) => p.id !== v.hostId || set.hostPlays);
+  const participants = players.filter((p) => p.connected);
+  const offline = players.filter((p) => !p.connected);
   const minPlayers = set.mode === 'undercover' ? 3 : 2;
+  // Surge moves the zone and Undercover puts quests in it: both need one.
+  const needsZone = set.zone.kind === 'none' && (set.mode === 'surge' || set.mode === 'undercover');
   const link = inviteLink(v.code);
   const patch = (p: Partial<Settings>) => void act(s, { t: 'settings', patch: p }, false);
 
@@ -152,39 +157,6 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
           {isHost && <Icon name="edit" class="card-corner" size={18} />}
         </button>
 
-        <div class="card zone-card">
-          <MiniMap zone={set.zone} />
-          <div class="zone-meta">
-            <div>
-              <div class="card-kicker">Zone</div>
-              <b>{set.zone.kind === 'none' ? 'No zone' : zoneLabel(set.zone, set.units)}</b>
-              {set.zone.kind !== 'none' && (
-                <div class="muted small">{set.mode === 'surge' ? `Surges every ${set.surge.everyMin} min` : set.zoneBehaviour === 'shrink' ? `Shrinks to ${set.shrink.finalPct}%` : 'Stays the same'}</div>
-              )}
-              {loc.fix && set.zone.kind !== 'none' && (
-                <div class="muted small">
-                  {signedDistance(set.zone, loc.fix) <= 0 ? "You're inside" : `${formatDistance(signedDistance(set.zone, loc.fix), set.units)} away`}
-                </div>
-              )}
-            </div>
-            {isHost && (
-              <Btn kind="ghost" icon="edit" onClick={() => setOpen('zone')}>
-                Edit
-              </Btn>
-            )}
-          </div>
-        </div>
-
-        <button class="card card-btn" onClick={() => setOpen('rules')}>
-          <div class="card-kicker">Rules</div>
-          <div class="chips-static">
-            {rulesSummary(set).map((t) => (
-              <span class="pill">{t}</span>
-            ))}
-          </div>
-          <Icon name={isHost ? 'edit' : 'info'} class="card-corner" size={18} />
-        </button>
-
         {set.mode !== 'undercover' && (me && (me.id !== v.hostId || set.hostPlays)) && (
           <div class="card">
             <div class="card-kicker">I want to be</div>
@@ -227,6 +199,40 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
           {v.players.length < 2 && <p class="muted small">Share the code so friends can join.</p>}
         </div>
 
+        <div class="card zone-card">
+          <MiniMap zone={set.zone} />
+          <div class="zone-meta">
+            <div>
+              <div class="card-kicker">Zone</div>
+              <b>{set.zone.kind === 'none' ? 'No zone' : zoneLabel(set.zone, set.units)}</b>
+              {set.zone.kind !== 'none' && (
+                <div class="muted small">{set.mode === 'surge' ? `Surges every ${set.surge.everyMin} min` : set.zoneBehaviour === 'shrink' ? `Shrinks to ${set.shrink.finalPct}%` : 'Stays the same'}</div>
+              )}
+              {needsZone && <div class="small warn-text">{mode.name} needs a zone</div>}
+              {loc.fix && set.zone.kind !== 'none' && (
+                <div class="muted small">
+                  {signedDistance(set.zone, loc.fix) <= 0 ? "You're inside" : `${formatDistance(signedDistance(set.zone, loc.fix), set.units)} away`}
+                </div>
+              )}
+            </div>
+            {isHost && (
+              <Btn kind="ghost" icon="edit" onClick={() => setOpen('zone')}>
+                Edit
+              </Btn>
+            )}
+          </div>
+        </div>
+
+        <button class="card card-btn" onClick={() => setOpen('rules')}>
+          <div class="card-kicker">Rules</div>
+          <div class="chips-static">
+            {rulesSummary(set).map((t) => (
+              <span class="pill">{t}</span>
+            ))}
+          </div>
+          <Icon name={isHost ? 'edit' : 'info'} class="card-corner" size={18} />
+        </button>
+
         <GpsLine />
         <p class="muted small privacy-note">
           <Icon name="eye" size={14} /> Your location is shared only while a round is running, and only as the rules allow.
@@ -234,9 +240,18 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
       </div>
 
       <footer class="lobby-foot">
+        {isHost && offline.length > 0 && (
+          <p class="muted small offline-note">
+            {offline.map((p) => p.name).join(', ')} {offline.length === 1 ? "isn't" : "aren't"} connected and will watch this round. Ask them to open Tag Quest.
+          </p>
+        )}
         {isHost ? (
-          <Btn big block icon="play" disabled={starting || participants.length < minPlayers} onClick={start}>
-            {participants.length < minPlayers ? `Need ${minPlayers - participants.length} more player${minPlayers - participants.length === 1 ? '' : 's'}` : `Start ${modeName(set.mode)}`}
+          <Btn big block icon="play" disabled={starting || participants.length < minPlayers || needsZone} onClick={start}>
+            {participants.length < minPlayers
+              ? `Need ${minPlayers - participants.length} more player${minPlayers - participants.length === 1 ? '' : 's'}`
+              : needsZone
+                ? 'Add a zone to start'
+                : `Start ${modeName(set.mode)}`}
           </Btn>
         ) : (
           <div class="waiting">

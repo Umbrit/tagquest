@@ -118,7 +118,7 @@ export function guideSections(): Section[] {
             `Everyone opens [${SITE_URL}](${SITE_URL}) on their own phone, picks a name, a character and a colour, accepts the safety rules and allows location.`,
             'One person taps **Host a game**. The game gets a 6-character code (letters and numbers), a QR code and an invite link to share.',
             'Everyone else taps **Join** and types the code, scans the QR code, or opens the invite link.',
-            `The host picks a mode, sets the zone on the map (a circle, a shape drawn with up to ${MAX_POLY_POINTS} corners, or no zone) and chooses the house rules, or picks a preset such as Quick test or Standard.`,
+            `The host picks a mode, sets the zone on the map (a circle, a shape drawn with up to ${MAX_POLY_POINTS} corners, or no zone; Surge and Undercover need one) and chooses the house rules, or picks a preset such as Quick test or Standard.`,
             'Each player says whether they want to be a **Runner**, a **Tagger** or **Either**. The host taps **Start** and the game splits everyone into teams.',
             "**Head start:** the runners scatter and hide while the taggers wait. The phones count down, so nobody has to count to ten.",
             "**The hunt:** the taggers chase. Every few minutes a ping shows each runner's position on the taggers' maps, with how old it is.",
@@ -167,7 +167,7 @@ export function guideSections(): Section[] {
         {
           ul: [
             'At the start, the game secretly makes some players **agents**: about one in five (at least one), or a number the host sets. Everyone else is **crew**. Only the agents know who they are.',
-            `**Agents** tag crew in secret: get within ${metres(u.tagRangeM)} of someone and tap to tag them (then wait ${secs(u.tagCooldownSec)} before the next tag). A tagged crew member becomes a **ghost**: they stay quiet, keep doing quests and can't call huddles.`,
+            `**Agents** tag crew in secret: get within ${metres(u.tagRangeM)} of someone and tap to tag them (then wait ${secs(u.tagCooldownSec)} before the next tag). A tagged crew member becomes a **ghost**: they stay quiet, keep doing quests and can't call huddles. Ghosts still walk among the crew, so the game doesn't tell them who the agents are either.`,
             `**Crew** win by finishing all the quests (${u.quests} by default) or by voting out every agent. A quest is a named spot on the map: stand within ${metres(RULES.questRadiusM)} of it for ${secs(RULES.questHoldSec)} to finish it.`,
             `**Huddles:** any player who hasn't been tagged can call a huddle (${plural(u.huddles, 'huddle')} each by default), agents included, so a huddle call proves nothing. The round pauses, everyone talks it over and votes within ${secs(u.voteSec)}. The player with the most votes is out, and the game reveals whether they were an agent. A tie or a skip means nobody goes.`,
             '**Agents** win if they equal or outnumber the crew, or if time runs out before the quests are done.',
@@ -196,13 +196,13 @@ export function guideSections(): Section[] {
       title: 'The zone',
       blocks: [
         {
-          p: `The host sets the play area on the map: a circle with a radius from ${metres(RADIUS_STEPS[0])} to ${metres(RADIUS_STEPS[RADIUS_STEPS.length - 1])} (the default is ${metres(S.zone.kind === 'circle' ? S.zone.r : 400)}), a shape drawn with up to ${MAX_POLY_POINTS} corners and up to ${metres(MAX_POLY_SPAN_M)} across, or no zone at all for a small, agreed area.`,
+          p: `The host sets the play area on the map: a circle with a radius from ${metres(RADIUS_STEPS[0])} to ${metres(RADIUS_STEPS[RADIUS_STEPS.length - 1])} (the default is ${metres(S.zone.kind === 'circle' ? S.zone.r : 400)}), a shape drawn with up to ${MAX_POLY_POINTS} corners and up to ${metres(MAX_POLY_SPAN_M)} across, or no zone at all for a small, agreed area. Surge and Undercover need a zone, because Surge moves it and Undercover puts its quests inside it.`,
         },
         {
           p: `The zone can stay the same or shrink (shrinking is the default). It first shrinks ${mins(sh.startMin)} into the hunt, then every ${mins(sh.everyMin)}, down to ${sh.finalPct}% of its size by the end, closing in on the middle or on a random spot. A warning comes before each shrink and the next edge is drawn on the map. In Surge mode the zone jumps instead of shrinking.`,
         },
         {
-          p: `Leaving the zone: a runner outside it gets a warning. After ${secs(S.outExposeSec)} outside, they show up live on the taggers' maps. After ${secs(S.outCatchSec)} outside, they count as caught (in Infection they switch sides, in Undercover they become a ghost). The host can change both times or turn them off. GPS can drift, so the edge allows for it (up to 25 m, depending on how accurate the phone's fix is).`,
+          p: `Leaving the zone: a runner outside it gets a warning. After ${secs(S.outExposeSec)} outside, they show up live on the taggers' maps. After ${secs(S.outCatchSec)} outside, they count as caught (in Infection they switch sides; in Undercover a crew member becomes a ghost and an agent is out). The host can change both times or turn them off. GPS can drift, so the edge allows for it (up to 25 m, depending on how accurate the phone's fix is).`,
         },
       ],
     },

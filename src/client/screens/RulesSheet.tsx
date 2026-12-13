@@ -2,6 +2,7 @@
 import type { Settings } from '../../engine/types';
 import { HEAD_STEPS, MODES, PING_STEPS, PRESETS, ROUND_STEPS, applyPreset } from '../../engine/settings';
 import { Segmented, Sheet, Stepper, Toggle, fmtMins } from '../ui/kit';
+import { RULES } from '../../engine/room';
 
 const EXPOSE_STEPS = [0, 10, 20, 30, 45, 60, 90, 120];
 const CATCH_STEPS = [0, 60, 90, 120, 180, 300, 600];
@@ -55,7 +56,7 @@ export function RulesSheet({ settings: s, canEdit, onPatch, onClose }: { setting
       {s.mode !== 'undercover' && (
         <>
           <Stepper label="Ping runners every" value={s.pingMin} steps={PING_STEPS} onChange={(v) => onPatch({ pingMin: v })} format={(v) => (v ? fmtMins(v) : 'Off')} disabled={dis} />
-          <Toggle label="Endgame rush" sub="Pings every minute in the last 5 minutes" checked={s.endgameRush} onChange={(v) => onPatch({ endgameRush: v })} disabled={dis} />
+          <Toggle label="Endgame rush" sub={`Pings every minute in the last ${RULES.rushLastMin} minutes`} checked={s.endgameRush} onChange={(v) => onPatch({ endgameRush: v })} disabled={dis} />
           <h4>Teams</h4>
           <Stepper label="Taggers" value={s.taggers} steps={TAGGERS} onChange={(v) => onPatch({ taggers: v })} format={(v) => (v ? String(v) : 'Auto')} disabled={dis} />
           <h4>Tagging</h4>
@@ -130,7 +131,13 @@ export function RulesSheet({ settings: s, canEdit, onPatch, onClose }: { setting
       )}
       <h4>Extras</h4>
       {s.mode !== 'undercover' && (
-        <Toggle label="Quest drops" sub="Power-ups land in the zone. Stand on one for 5 s to grab it." checked={s.drops} onChange={(v) => onPatch({ drops: v })} disabled={dis} />
+        <Toggle
+          label="Quest drops"
+          sub={s.zone.kind === 'none' ? 'Drops land inside the zone, so they need one.' : `Power-ups land in the zone. Stand on one for ${RULES.dropHoldSec} s to grab it.`}
+          checked={s.drops && s.zone.kind !== 'none'}
+          onChange={(v) => onPatch({ drops: v })}
+          disabled={dis || s.zone.kind === 'none'}
+        />
       )}
       <div class="field-label">Voice clips on Radio</div>
       <Segmented

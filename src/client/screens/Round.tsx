@@ -3,7 +3,7 @@ import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { FeedItem, PlayerView, PowerId, PublicPlayer } from '../../engine/types';
 import type { SessionBase } from '../../net/session';
-import { POWER_INFO } from '../../engine/room';
+import { POWER_INFO, RULES } from '../../engine/room';
 import { signedDistance, isInside } from '../../engine/zone';
 import { bearing, formatDistance, haversine, plusCode } from '../../engine/geo';
 import { QUICK_CHIPS } from '../../engine/words';
@@ -46,6 +46,8 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen }: Props) {
   const [headingUp, setHeadingUp] = useState(false);
   const [compassDeg, setCompassDeg] = useState<number | null>(null);
   const lastPingSeen = useRef(v.timers.pingN);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const hudRef = useRef<HTMLDivElement>(null);
 
   const g = s.gameNow();
   const now = s.refNow();
@@ -73,8 +75,10 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen }: Props) {
   useEffect(() => {
     const m = api.current;
     if (!m) return;
-    m.setData('tq-pings', pingsFC(v.pings, v.players, now));
-    m.setData('tq-players', playersFC(s.livePositions(), v.players, v.me, now));
+    const live = s.livePositions();
+    const liveIds = new Set(live.filter((l) => l.why !== 'self').map((l) => l.pid));
+    m.setData('tq-pings', pingsFC(v.pings.filter((p) => !liveIds.has(p.pid)), v.players, now));
+    m.setData('tq-players', playersFC(live, v.players, v.me, now));
     m.setData('tq-trail', trailFC([{ pts: trail, color: myColour }]));
   }, [ready, v.rev, secondTick, theme]);
 
@@ -109,6 +113,19 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen }: Props) {
     };
   }, []);
 
+  // The top card grows with extra lines; banners and the map buttons sit just below it.
+  useEffect(() => {
+    const hud = hudRef.current;
+    const root = rootRef.current;
+    if (!hud || !root) return;
+    const set = () => root.style.setProperty('--hud-h', `${Math.round(hud.offsetHeight)}px`);
+    set();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(set);
+    ro.observe(hud);
+    return () => ro.disconnect();
+  }, []);
+
   const toggleCompass = async () => {
     if (headingUp) {
       setHeadingUp(false);
@@ -131,7 +148,8 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen }: Props) {
   const phaseLabel = v.paused ? 'PAUSED' : v.phase === 'headstart' ? 'HEAD START' : v.phase === 'huddle' ? 'HUDDLE' : 'HUNT';
   const clockMs = v.phase === 'headstart' ? (v.timers.headEndG ?? 0) - g : (v.timers.roundEndG ?? 0) - g;
   const pingIn = v.timers.nextPingG != null && set.pingMin > 0 && !undercover ? v.timers.nextPingG - g : null;
-  const zoneIn = v.zone.next ? v.zone.next.atG - g : null;
+  const zoneNext = v.zone.next ?? v.zone.upcoming;
+  const zoneIn = zoneNext ? zoneNext.atG - g : null;
   const sd = fix && v.zone.cur.kind !== 'none' ? signedDistance(v.zone.cur, fix) : null;
   const outsideNext = fix && v.zone.next ? !isInside(v.zone.next.shape, fix, fix.acc) : false;
   const latestPings = latestPerRunner(v);
@@ -142,7 +160,7 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen }: Props) {
   const units = set.units;
 
   return (
-    <div class={`round role-${role.key} ${v.paused ? 'is-paused' : ''}`}>
+    <div class={`round role-${role.key} ${v.paused ? 'is-paused' : ''}`} ref={rootRef}>
       <MapView
         theme={theme}
         center={v.zone.cur.kind === 'circle' ? v.zone.cur.c : fix ?? undefined}
@@ -155,7 +173,7 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen }: Props) {
       />
 
       {/* ---------- top card ---------- */}
-      <div class="hud">
+      <div class="hud" ref={hudRef}>
         <div class="hud-main">
           <div class="hud-left">
             <span class={`phase-pill ph-${v.paused ? 'paused' : v.phase}`}>{phaseLabel}</span>
@@ -171,19 +189,19 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen }: Props) {
               <Icon name="radar" size={15} /> {v.phase === 'headstart' ? 'First ping' : 'Ping'} {fmtClock(pingIn)}
             </span>
           )}
-          {zoneIn != null && (
+          {zoneIn != null && zoneNext && v.phase !== 'huddle' && (
             <span class={`hud-stat ${zoneIn < 30_000 ? 'soon' : ''}`}>
-              <Icon name="zone" size={15} /> {v.zone.next!.kind === 'surge' ? 'Surge' : 'Shrink'} {fmtClock(zoneIn)}
+              <Icon name="zone" size={15} /> {zoneNext.kind === 'surge' ? 'Surge' : 'Shrink'} {fmtClock(zoneIn)}
             </span>
           )}
           {!undercover && (
-            <span class="hud-stat">
-              <Icon name="run" size={15} /> {v.counts.runnersFree}/{v.counts.runnersTotal}
+            <span class="hud-stat" title="Runners still free">
+              <Icon name="run" size={15} /> {v.counts.runnersFree}/{v.counts.runnersTotal} free
             </span>
           )}
           {!undercover && (
-            <span class="hud-stat">
-              <Icon name="tag" size={15} /> {v.counts.taggers}
+            <span class="hud-stat" title="Taggers">
+              <Icon name="tag" size={15} /> {v.counts.taggers} tagger{v.counts.taggers === 1 ? '' : 's'}
             </span>
           )}
           {undercover && (
@@ -193,7 +211,7 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen }: Props) {
           )}
           {undercover && (
             <span class="hud-stat">
-              <Icon name="people" size={15} /> {v.counts.runnersFree} in
+              <Icon name="people" size={15} /> {v.counts.runnersFree} still in
             </span>
           )}
         </div>
@@ -251,6 +269,7 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen }: Props) {
         {y.sonarM != null && (
           <div class="banner b-good">
             <Icon name="sonar" size={18} /> Sonar: nearest runner about {formatDistance(y.sonarM, units)} away
+            {y.effects.sonarUntilG != null && y.effects.sonarUntilG > g && <b> {fmtClock(y.effects.sonarUntilG - g)}</b>}
           </div>
         )}
         {(y.effects.ghostNext || y.effects.decoyNext) && (
@@ -443,11 +462,11 @@ function MainAction({ s, v, g, openCode, openAgent }: { s: SessionBase; v: Playe
   if (role.key === 'crew' || role.key === 'ghost') {
     return (
       <div class="dock-note">
-        Quests {v.counts.questsDone}/{v.counts.questsTotal}. Stand on a quest spot for 10 s.
+        Quests {v.counts.questsDone}/{v.counts.questsTotal}. Stand on a quest spot for {RULES.questHoldSec} s.
       </div>
     );
   }
-  return <div class="dock-note">{role.key === 'out' ? "You're out. Watching live." : 'Spectating live.'}</div>;
+  return <div class="dock-note">{role.key === 'out' ? "You're out. Watching live." : role.label === 'Referee' ? 'Refereeing live. Players and tags are in Menu.' : 'Spectating live.'}</div>;
 }
 
 // ---------- extra row: tag code, quests, drops, powers ----------
@@ -466,12 +485,15 @@ function Extras({ s, v, g, fix, onPowers }: { s: SessionBase; v: PlayerView; g: 
     const open = v.quests.filter((q) => !q.done);
     const near = open.map((q) => ({ q, d: haversine(fix, q.at) })).sort((a, b) => a.d - b.d)[0];
     if (near) {
+      const hold = RULES.questHoldSec * 1000;
       const working = near.q.workBy === v.me && near.q.workSince != null;
-      const pct = working ? Math.min(100, ((g - near.q.workSince!) / 10_000) * 100) : 0;
+      const done = working ? Math.max(0, g - near.q.workSince!) : 0;
+      const other = !working && near.q.workBy && near.d <= RULES.questRadiusM + 10 ? playerName(v, near.q.workBy) : null;
       items.push(
-        <span class="xchip quest">
-          <Icon name="flag" size={14} /> {near.q.name} · {formatDistance(near.d, units)} {dir(bearing(fix, near.q.at))}
-          {working && <span class="xbar" style={{ width: `${pct}%` }} />}
+        <span class={`xchip quest ${working ? 'is-working' : ''}`}>
+          <Icon name="flag" size={14} /> {near.q.name} ·{' '}
+          {working ? `stay ${Math.max(1, Math.ceil((hold - done) / 1000))} s` : other ? `${other} is on it` : `${formatDistance(near.d, units)} ${dir(bearing(fix, near.q.at))}`}
+          {working && <span class="xbar" style={{ width: `${Math.min(100, (done / hold) * 100)}%` }} />}
         </span>,
       );
     }
@@ -480,12 +502,13 @@ function Extras({ s, v, g, fix, onPowers }: { s: SessionBase; v: PlayerView; g: 
     const mine = v.drops.filter((d) => d.for === 'any' || d.for === y.team);
     const near = mine.map((d) => ({ d, m: haversine(fix, d.at) })).sort((a, b) => a.m - b.m)[0];
     if (near) {
+      const hold = RULES.dropHoldSec * 1000;
       const claiming = near.d.claimBy === v.me && near.d.claimSince != null;
-      const pct = claiming ? Math.min(100, ((g - near.d.claimSince!) / 5000) * 100) : 0;
+      const done = claiming ? Math.max(0, g - near.d.claimSince!) : 0;
       items.push(
-        <span class="xchip drop">
-          <Icon name="star" size={14} /> Drop {formatDistance(near.m, units)} {dir(bearing(fix, near.d.at))}
-          {claiming && <span class="xbar" style={{ width: `${pct}%` }} />}
+        <span class={`xchip drop ${claiming ? 'is-working' : ''}`}>
+          <Icon name="star" size={14} /> {claiming ? `Grabbing drop · stay ${Math.max(1, Math.ceil((hold - done) / 1000))} s` : `Drop ${formatDistance(near.m, units)} ${dir(bearing(fix, near.d.at))}`}
+          {claiming && <span class="xbar" style={{ width: `${Math.min(100, (done / hold) * 100)}%` }} />}
         </span>,
       );
     }
@@ -654,7 +677,7 @@ function PlayersSheet({ s, v, onClose }: { s: SessionBase; v: PlayerView; onClos
                     </span>
                     <span class="pr-side">
                       {p.tags > 0 && <span class="pill">{p.tags} tag{p.tags === 1 ? '' : 's'}</span>}
-                      <span class={`pill st-${p.status}`}>{p.status === 'free' ? (p.help ? 'Needs help' : 'In') : p.status === 'caught' ? 'Out' : p.status === 'ghost' ? 'Ghost' : 'Left'}</span>
+                      <span class={`pill st-${p.status}`}>{p.status === 'free' ? (p.help ? 'Needs help' : p.infected ? 'Infected' : 'In') : p.status === 'caught' ? 'Out' : p.status === 'ghost' ? 'Ghost' : 'Left'}</span>
                       <span class={`conn-dot ${p.connected ? 'on' : ''}`} />
                     </span>
                   </button>
@@ -678,7 +701,7 @@ function PlayersSheet({ s, v, onClose }: { s: SessionBase; v: PlayerView; onClos
                 Mark as tagged
               </Btn>
             )}
-            {(selected.status === 'caught' || selected.status === 'ghost' || (v.settings.mode === 'infection' && selected.team === 'tagger')) && (
+            {(selected.status === 'caught' || selected.status === 'ghost' || selected.infected) && (
               <Btn
                 kind="ghost"
                 onClick={() => {
@@ -772,7 +795,9 @@ function RadioSheet({ s, v, onClose }: { s: SessionBase; v: PlayerView; onClose:
   const chipsKey = role.key === 'tagger' || role.key === 'agent' ? 'tagger' : role.key === 'runner' || role.key === 'crew' ? 'runner' : 'spec';
   const chips = QUICK_CHIPS[chipsKey];
   const undercover = v.settings.mode === 'undercover';
-  const channel = !v.you.team || v.you.status === 'caught' ? 'Spectators' : undercover ? 'Everyone' : v.you.team === 'tagger' ? 'Taggers only' : 'Runners only';
+  // Matches the referee's channels: anyone not still playing talks with the spectators.
+  const watching = !v.you.team || v.you.status === 'caught' || v.you.status === 'ghost' || v.you.status === 'left';
+  const channel = v.phase === 'lobby' || v.phase === 'over' ? 'Everyone' : watching ? 'Spectators' : undercover ? 'Everyone' : v.you.team === 'tagger' ? 'Taggers only' : 'Runners only';
   const voiceOk = voiceSupported() && v.you.status === 'free' && (v.settings.voice === 'all' || (v.settings.voice === 'taggers' && v.you.team === 'tagger'));
 
   useEffect(() => {
