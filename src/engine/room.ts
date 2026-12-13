@@ -1573,7 +1573,7 @@ export function describeCatch(how: CaughtHow | undefined): string {
     case 'host':
       return 'marked by host';
     case 'agent':
-      return 'tagged undercover';
+      return 'tagged by an agent';
     case 'vote':
       return 'voted out';
     default:

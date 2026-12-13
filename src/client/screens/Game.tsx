@@ -120,10 +120,12 @@ export function Game({ s }: { s: SessionBase }) {
       app.toasts = [];
       app.emit();
     }
+    // The huddle card already says who called it and how the vote went.
+    const huddleCard = v.phase === 'huddle' && !!v.huddle;
     for (const f of fresh) {
       if (f.kind === 'chat') {
         if (f.from !== v.me) chats++;
-      } else if (f.alert && !quiet) app.toast(f.text, f.tone);
+      } else if (f.alert && !quiet && !(huddleCard && f.kind === 'huddle')) app.toast(f.text, f.tone);
       const c = cueFor(f, v.me);
       if (c && !played) played = c;
     }

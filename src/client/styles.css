@@ -2577,6 +2577,10 @@ body.ping-flash .round::after {
   border-color: var(--tagger);
   background: rgba(255, 79, 123, 0.18);
 }
+.vote:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
 .tally {
   display: flex;
   flex-wrap: wrap;
