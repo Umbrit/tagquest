@@ -67,11 +67,11 @@ function serviceState() {
 /** The game service's foreground types (location = 0x8, microphone = 0x80), from dumpsys. */
 function serviceTypes() {
   const out = sh(`dumpsys activity services ${PKG}`);
-  return [...out.matchAll(/(?:foregroundServiceType|types|fgsType|ServiceType)=(0x[0-9a-fA-F]+)/gi)].map((m) => parseInt(m[1], 16));
+  return [...out.matchAll(/(?:foregroundServiceType|types|fgsType|ServiceType)=(?:0x)?([0-9a-fA-F]+)\b/gi)].map((m) => parseInt(m[1], 16));
 }
 function micService() {
   if (serviceTypes().some((t) => (t & 0x80) !== 0)) return true;
-  // Some Android versions spell the types out instead.
+  // Android 14 prints "types=00000088" (no 0x); others may spell the types out.
   return /(?:types|ServiceType)[=:][^\n]*microphone/i.test(sh(`dumpsys activity services ${PKG}`));
 }
 
