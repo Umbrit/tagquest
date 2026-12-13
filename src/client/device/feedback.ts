@@ -11,6 +11,12 @@ export function setFeedbackPrefs(sound: boolean, vibrate: boolean) {
   vibrateOn = vibrate;
 }
 
+/** The shared audio context (unlocked by the first tap), for playing voice messages. */
+export function audioContext(): AudioContext | null {
+  unlockAudio();
+  return ctx;
+}
+
 /** Call from a tap so browsers allow audio later. */
 export function unlockAudio() {
   try {
@@ -33,7 +39,7 @@ function tone(freq: number, start: number, dur: number, type: OscillatorType = '
   o.stop(ctx.currentTime + start + dur + 0.05);
 }
 
-export type Cue = 'ping' | 'pinged' | 'tag' | 'zone' | 'start' | 'good' | 'urgent' | 'tick' | 'msg';
+export type Cue = 'ping' | 'pinged' | 'tag' | 'zone' | 'start' | 'good' | 'urgent' | 'tick' | 'msg' | 'shout';
 
 const PATTERNS: Record<Cue, { v: number[]; play: () => void }> = {
   ping: { v: [80, 60, 80], play: () => (tone(880, 0, 0.12), tone(1320, 0.14, 0.18)) },
@@ -45,6 +51,7 @@ const PATTERNS: Record<Cue, { v: number[]; play: () => void }> = {
   urgent: { v: [300, 100, 300, 100, 300], play: () => (tone(988, 0, 0.15, 'square', 0.1), tone(784, 0.18, 0.15, 'square', 0.1), tone(988, 0.36, 0.15, 'square', 0.1)) },
   tick: { v: [30], play: () => tone(1200, 0, 0.05, 'sine', 0.08) },
   msg: { v: [40], play: () => tone(1046, 0, 0.08, 'sine', 0.1) },
+  shout: { v: [120, 60, 120], play: () => (tone(1046, 0, 0.1, 'triangle', 0.16), tone(1318, 0.12, 0.16, 'triangle', 0.16)) },
 };
 
 export function cue(c: Cue) {

@@ -119,7 +119,7 @@ export function guideSections(): Section[] {
             'One person taps **Host a game**. The game gets a 6-character code (letters and numbers), a QR code and an invite link to share.',
             'Everyone else taps **Join** and types the code, scans the QR code, or opens the invite link.',
             `The host picks a mode, sets the zone on the map (a circle, a shape drawn with up to ${MAX_POLY_POINTS} corners, or no zone; Surge and Undercover need one) and chooses the house rules, or picks a preset such as Quick test or Standard.`,
-            'Each player says whether they want to be a **Runner**, a **Tagger** or **Either**. The host taps **Start** and the game splits everyone into teams.',
+            'The host decides who tags: **Random** (the default; the game picks the taggers, or a set number of them, when the round starts) or **Host picks** (the host taps the players who will tag and everyone else runs). Players don\'t choose their own side. The host taps **Start**.',
             "**Head start:** the runners scatter and hide while the taggers wait. The phones count down, so nobody has to count to ten.",
             "**The hunt:** the taggers chase. Every few minutes a ping shows each runner's position on the taggers' maps, with how old it is.",
             "**Tags happen for real, with a touch.** The runner holds **Hold if you got tagged** on their phone, or the tagger types the runner's secret 3-digit tag code.",
@@ -202,7 +202,7 @@ export function guideSections(): Section[] {
           p: `The zone can stay the same or shrink (shrinking is the default). It first shrinks ${mins(sh.startMin)} into the hunt, then every ${mins(sh.everyMin)}, down to ${sh.finalPct}% of its size by the end, closing in on the middle or on a random spot. A warning comes before each shrink and the next edge is drawn on the map. In Surge mode the zone jumps instead of shrinking.`,
         },
         {
-          p: `Leaving the zone: a runner outside it gets a warning. After ${secs(S.outExposeSec)} outside, they show up live on the taggers' maps. After ${secs(S.outCatchSec)} outside, they count as caught (in Infection they switch sides; in Undercover a crew member becomes a ghost and an agent is out). The host can change both times or turn them off. GPS can drift, so the edge allows for it (up to 25 m, depending on how accurate the phone's fix is).`,
+          p: `Leaving the zone: a runner outside it gets a warning. After ${secs(S.outExposeSec)} outside, they show up live on the taggers' maps. After ${secs(S.outCatchSec)} outside, they count as caught (in Infection they switch sides; in Undercover a crew member becomes a ghost and an agent is out). GPS can drift, so the edge allows for it (up to 25 m, depending on how accurate the phone's fix is).`,
         },
       ],
     },
@@ -210,12 +210,11 @@ export function guideSections(): Section[] {
       id: 'tagging',
       title: 'Tagging',
       blocks: [
-        { p: 'A tag is a real touch. The phones just record it, in the way the host chose:' },
+        { p: 'A tag is a real touch. The phones just record it, either way:' },
         {
           ul: [
             '**Runner confirms:** the tagged runner holds **Hold if you got tagged** on their own phone, and the game credits the nearest tagger.',
             `**Tag code:** every runner has a secret 3-digit code on their phone. The tagger types it in to make the tag count. ${plural(RULES.codeTries, 'wrong code')} in a row lock code entry for ${secs(RULES.codeLockSec)}.`,
-            '**Either** (the default): both ways work.',
           ],
         },
         { p: 'The host can rule a runner tagged or undo a tag if there is a dispute. In Undercover, agents tag from close range in secret instead (see Game modes).' },
@@ -236,10 +235,16 @@ export function guideSections(): Section[] {
     },
     {
       id: 'radio',
-      title: 'Team radio',
+      title: 'Radio and team voice chat',
       blocks: [
         {
-          p: 'Each team has its own private radio channel inside the game: runners only hear runners and taggers only hear taggers, while out players and spectators share their own channel. In Undercover everyone shares one channel, so agents can bluff. Players can type messages or tap quick messages, and send short hold-to-talk voice clips if the host allows them (voice clips: off, taggers only, or everyone; the default is taggers only). Names and messages go through a profanity filter.',
+          p: 'The Radio has two channels. **Everyone** is typed messages to the whole game, for things everybody needs to know: each one pops up and buzzes on every phone. The game also alerts every phone whenever anyone is tagged. The **team** channel is private to your team: runners only hear runners and taggers only hear taggers, while out players and spectators share their own. In Undercover the crew type on the Everyone channel, so agents can bluff. Names and messages go through a profanity filter.',
+        },
+        {
+          p: `**Team voice chat:** each team has a live voice call, like a phone call, that anyone on the team can join or leave at any time, with mute. Only your own team can hear it. Phones talk to each other directly (WebRTC, encrypted), up to 10 people in a call. Tagged players move to the spectators' call. On a few mobile networks two phones can't connect directly, and the call shows "can't connect" for that person.`,
+        },
+        {
+          p: '**Host broadcast:** only the host can send a voice message to everyone (hold to talk, up to 10 seconds). It plays out loud on every phone in the game.',
         },
         {
           dl: [
@@ -319,7 +324,7 @@ export function guideSections(): Section[] {
       id: 'hosting',
       title: 'Hosting: presets and house rules',
       blocks: [
-        { p: 'The host can start from a preset and then change anything:' },
+        { p: 'The host can start from a preset and then change what matters. The settings are kept short on purpose:' },
         { ul: PRESETS.map(presetText) },
         { p: 'The house rules, with their defaults:' },
         {
@@ -329,22 +334,16 @@ export function guideSections(): Section[] {
             ['Head start', `None, or ${minRange(HEAD_STEPS)}. Default ${mins(S.headStartMin)}.`],
             ['Pings', `Every ${minRange(PING_STEPS)}, or off. Default every ${mins(S.pingMin)}, with the endgame rush on.`],
             ['Zone', `Circle (radius ${metres(RADIUS_STEPS[0])} to ${metres(RADIUS_STEPS[RADIUS_STEPS.length - 1])}), drawn shape, or none. Default: a circle with ${an(metres(S.zone.kind === 'circle' ? S.zone.r : 400))} radius.`],
-            ['Zone changes', `Stays the same, or shrinks (default: first after ${mins(sh.startMin)}, then every ${mins(sh.everyMin)}, to ${sh.finalPct}%, ending in the middle or somewhere random). Surge: jumps every ${mins(S.surge.everyMin)}, keeping ${S.surge.keepPct}%.`],
-            ['Outside the zone', `Exposed to taggers after ${secs(S.outExposeSec)}, caught after ${secs(S.outCatchSec)}. Either can be turned off.`],
-            ['Taggers', 'Auto (default) or a set number.'],
-            ['Tagging', 'Runner confirms, tag code, or either (default).'],
+            ['Zone shrinks', `On (default) or off. The timing follows the round length: for a ${mins(S.roundMin)} round, the first shrink comes after ${mins(sh.startMin)}, then every ${mins(sh.everyMin)}, down to ${sh.finalPct}%. In Surge the zone jumps every few minutes instead (every ${mins(S.surge.everyMin)} in a ${mins(S.roundMin)} round).`],
+            ['Taggers', 'Random (default: auto, or a set number) or picked by the host in the lobby.'],
             ['Quest drops', `On or off (default ${S.drops ? 'on' : 'off'}).`],
-            ['Voice clips on radio', 'Off, taggers only (default) or everyone.'],
             ['Host', 'Plays (default) or referees only.'],
-            [
-              'Undercover',
-              `Agents: auto or a set number. Quests: ${u.quests}. Huddles each: ${u.huddles}. Agent tag range: ${metres(u.tagRangeM)}. Agent tag cooldown: ${secs(u.tagCooldownSec)}. Voting time: ${secs(u.voteSec)}.`,
-            ],
+            ['Undercover', `Agents: auto or a set number. Quests: ${u.quests} by default.`],
             ['Units', 'Metric or imperial.'],
           ],
         },
         {
-          p: 'Other host tools: invite by code, QR code or link; move players between teams; remove a player; rule a runner tagged or undo a tag; pause, resume or end a round; end the game. **Plan a game** (on the home screen) makes a calendar invite with the time, place and link to send to friends.',
+          p: 'Other host tools: invite by code, QR code or link; pick the taggers; remove a player; rule a runner tagged or undo a tag; pause, resume or end a round; end the game. **Plan a game** (on the home screen) makes a calendar invite with the time, place and link to send to friends.',
         },
       ],
     },
@@ -360,6 +359,7 @@ export function guideSections(): Section[] {
             '**Location is shared only during a round**, only with the players the rules allow, and is never stored on a server.',
             "**The host's phone saves the running game** so a reload doesn't end it, and deletes it when the game ends or after 6 hours idle.",
             'The map tiles come from OpenFreeMap, which, like any web map, sees roughly which area is being looked at.',
+            "**Team voice chat** goes straight between teammates' phones, encrypted, and is never recorded. Like any internet call, phones in a call can see each other's internet address, and public STUN servers (Google's and Cloudflare's) help them find each other. The microphone is only on while you are in a call, or while the host holds the broadcast button.",
             'To offer the Android app, the site asks GitHub once per visit whether a new app release is out. The app asks for location only "while using the app" and uses it only during a game.',
           ],
         },
@@ -589,7 +589,7 @@ export function jsonLd(): object {
           'Shrinking zone or surge zone',
           'Real tags confirmed by the runner or with a secret code',
           'Quest drops: power-ups on the map',
-          'Team radio with quick messages and voice clips',
+          'Radio: messages to everyone, private team chat, live team voice chat and host voice broadcasts',
           'SOS button that pauses the game',
           'Android app that keeps playing with the screen off',
           `${AVATARS.length} characters to play as`,

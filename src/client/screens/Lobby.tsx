@@ -1,6 +1,6 @@
 // The lobby: share the code, pick the mode, zone and rules, choose teams, start.
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { Pref, PlayerView, PublicPlayer, Settings, Team, ZoneShape } from '../../engine/types';
+import type { PlayerView, PublicPlayer, Settings, Team, ZoneShape } from '../../engine/types';
 import type { SessionBase } from '../../net/session';
 import { MODES, modeName } from '../../engine/settings';
 import { formatCode } from '../../engine/words';
@@ -8,7 +8,7 @@ import { formatDistance } from '../../engine/geo';
 import { signedDistance, zoneLabel } from '../../engine/zone';
 import { app } from '../state';
 import { act } from '../ui/actions';
-import { Avatar, Btn, HoldButton, Icon, Segmented, Sheet } from '../ui/kit';
+import { Avatar, Btn, HoldButton, Icon, Segmented, Sheet, Stepper } from '../ui/kit';
 import { QrCode } from '../ui/qr';
 import { MapView, type MapApi } from '../map/MapView';
 import { maskFC, zoneFC } from '../map/geojson';
@@ -76,12 +76,14 @@ function MiniMap({ zone }: { zone: ZoneShape }) {
   );
 }
 
-function teamTag(p: PublicPlayer, v: PlayerView): string {
-  if (v.settings.mode === 'undercover') return '';
-  if (p.forced) return p.forced === 'tagger' ? 'Tagger' : 'Runner';
-  if (p.pref === 'random') return 'Either';
-  return p.pref === 'tagger' ? 'Wants tagger' : 'Wants runner';
+/** The side a player will be on, when the host is picking the taggers. */
+function teamTag(p: PublicPlayer, v: PlayerView): Team | null {
+  if (v.settings.mode === 'undercover' || !v.settings.pickTaggers) return null;
+  if (p.isHost && !v.settings.hostPlays) return null;
+  return p.forced === 'tagger' ? 'tagger' : 'runner';
 }
+
+const TAGGER_COUNTS = [0, 1, 2, 3, 4, 5, 6, 8, 10];
 
 export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
   const [open, setOpen] = useState<Open>(null);
@@ -96,6 +98,9 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
   const participants = players.filter((p) => p.connected);
   const offline = players.filter((p) => !p.connected);
   const minPlayers = set.mode === 'undercover' ? 3 : 2;
+  const picking = set.mode !== 'undercover' && set.pickTaggers;
+  const pickedTaggers = participants.filter((p) => p.forced === 'tagger').length;
+  const pickProblem = !picking ? null : pickedTaggers === 0 ? 'Pick at least one tagger' : pickedTaggers >= participants.length ? 'Leave at least one runner' : null;
   // Surge moves the zone and Undercover puts quests in it: both need one.
   const needsZone = set.zone.kind === 'none' && (set.mode === 'surge' || set.mode === 'undercover');
   const link = inviteLink(v.code);
@@ -157,19 +162,31 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
           {isHost && <Icon name="edit" class="card-corner" size={18} />}
         </button>
 
-        {set.mode !== 'undercover' && (me && (me.id !== v.hostId || set.hostPlays)) && (
-          <div class="card">
-            <div class="card-kicker">I want to be</div>
-            <Segmented<Pref>
-              value={me.pref}
-              onChange={(pref) => void act(s, { t: 'pref', pref }, false)}
+        {set.mode !== 'undercover' && (
+          <div class="card taggers-card">
+            <div class="card-kicker">Taggers</div>
+            <Segmented<'random' | 'pick'>
+              value={set.pickTaggers ? 'pick' : 'random'}
+              disabled={!isHost}
+              onChange={(m) => patch({ pickTaggers: m === 'pick' })}
               options={[
-                { id: 'runner', label: 'Runner', icon: 'run', tone: 'runner' },
-                { id: 'random', label: 'Either', icon: 'shuffle' },
-                { id: 'tagger', label: 'Tagger', icon: 'tag', tone: 'tagger' },
+                { id: 'random', label: 'Random', icon: 'shuffle' },
+                { id: 'pick', label: 'Host picks', icon: 'tag', tone: 'tagger' },
               ]}
             />
-            {me.forced && <p class="muted small">The host put you on {me.forced === 'tagger' ? 'taggers' : 'runners'}.</p>}
+            {set.pickTaggers ? (
+              <p class="muted small">
+                {isHost
+                  ? pickedTaggers === 0
+                    ? 'Tap Tagger next to the players you want hunting. Everyone else runs.'
+                    : `${pickedTaggers} tagger${pickedTaggers === 1 ? '' : 's'} picked. Everyone else runs.`
+                  : `${v.players.find((p) => p.isHost)?.name ?? 'The host'} is picking the taggers.`}
+              </p>
+            ) : isHost ? (
+              <Stepper label="How many" value={set.taggers} steps={TAGGER_COUNTS} onChange={(n) => patch({ taggers: n })} format={(n) => (n ? String(n) : 'Auto')} />
+            ) : (
+              <p class="muted small">{set.taggers ? `${set.taggers} picked at random when the round starts.` : 'Picked at random when the round starts.'}</p>
+            )}
           </div>
         )}
 
@@ -179,7 +196,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
           </div>
           <ul class="player-list">
             {v.players.map((p) => (
-              <li>
+              <li class="player-li">
                 <button class="player-row" disabled={!isHost || p.id === v.me} onClick={() => setOpen({ player: p.id })}>
                   <Avatar emoji={p.emoji} color={p.color} size={38} />
                   <span class="pr-name">
@@ -189,10 +206,20 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
                   </span>
                   <span class="pr-side">
                     {p.isHost && !set.hostPlays && <span class="pill">Referee</span>}
-                    {!(p.isHost && !set.hostPlays) && teamTag(p, v) && <span class={`pill ${p.forced ? 'pill-' + p.forced : ''}`}>{teamTag(p, v)}</span>}
+                    {!isHost && teamTag(p, v) && <span class={`pill pill-${teamTag(p, v)}`}>{teamTag(p, v) === 'tagger' ? 'Tagger' : 'Runner'}</span>}
                     <span class={`conn-dot ${p.connected ? 'on' : ''}`} title={p.connected ? 'Connected' : 'Not connected'} />
                   </span>
                 </button>
+                {isHost && teamTag(p, v) && (
+                  <button
+                    class={`pick-btn ${teamTag(p, v) === 'tagger' ? 'on' : ''}`}
+                    aria-pressed={teamTag(p, v) === 'tagger'}
+                    aria-label={`${p.name} is a tagger`}
+                    onClick={() => void act(s, { t: 'assign', pid: p.id, team: teamTag(p, v) === 'tagger' ? null : 'tagger' }, false)}
+                  >
+                    <Icon name="tag" size={15} /> Tagger
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -246,12 +273,14 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
           </p>
         )}
         {isHost ? (
-          <Btn big block icon="play" disabled={starting || participants.length < minPlayers || needsZone} onClick={start}>
+          <Btn big block icon="play" disabled={starting || participants.length < minPlayers || needsZone || !!pickProblem} onClick={start}>
             {participants.length < minPlayers
               ? `Need ${minPlayers - participants.length} more player${minPlayers - participants.length === 1 ? '' : 's'}`
               : needsZone
                 ? 'Add a zone to start'
-                : `Start ${modeName(set.mode)}`}
+                : pickProblem
+                  ? pickProblem
+                  : `Start ${modeName(set.mode)}`}
           </Btn>
         ) : (
           <div class="waiting">
@@ -351,20 +380,6 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
           }
           onClose={() => setOpen(null)}
         >
-          {set.mode !== 'undercover' && (
-            <>
-              <div class="field-label">Team</div>
-              <Segmented<'auto' | Team>
-                value={selected.forced ?? 'auto'}
-                onChange={(t) => void act(s, { t: 'assign', pid: selected.id, team: t === 'auto' ? null : t }, false)}
-                options={[
-                  { id: 'runner', label: 'Runner', tone: 'runner' },
-                  { id: 'auto', label: 'Their choice' },
-                  { id: 'tagger', label: 'Tagger', tone: 'tagger' },
-                ]}
-              />
-            </>
-          )}
           <div class="sheet-actions">
             <HoldButton
               icon="close"

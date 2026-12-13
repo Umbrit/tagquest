@@ -7,6 +7,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.location.Location;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
@@ -50,13 +52,17 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
     public void load() {
         LocationTracker.get(getContext()).addListener(this);
         GameService.createChannel(getContext());
+        GameService.createAlertChannel(getContext());
     }
 
     @Override
     protected void handleOnDestroy() {
         LocationTracker.get(getContext()).removeListener(this);
         // The page is gone, so nothing would referee or report: end the game service with it.
-        if (getActivity() != null && getActivity().isFinishing()) stopService();
+        if (getActivity() != null && getActivity().isFinishing()) {
+            routeAudio(false);
+            stopService();
+        }
     }
 
     @Override
@@ -95,6 +101,7 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
         PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
         r.put("batteryUnrestricted", pm != null && pm.isIgnoringBatteryOptimizations(c.getPackageName()));
         r.put("visible", TagQuestWebView.isReallyVisible());
+        r.put("mic", Permissions.hasMic(c));
         r.put("site", getBridge().getServerUrl());
         call.resolve(r);
     }
@@ -219,6 +226,7 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
 
     private void stopService() {
         Context c = getContext();
+        GameService.micWanted = false;
         c.stopService(new Intent(c, GameService.class));
         if (getBridge() != null) getBridge().executeOnMainThread(() -> TagQuestWebView.setKeepAlive(false));
         else TagQuestWebView.setKeepAlive(false);
@@ -240,6 +248,82 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
     private void notificationsAnswered(PluginCall call) {
         JSObject r = new JSObject();
         r.put("granted", Permissions.notificationsAllowed(getContext()));
+        call.resolve(r);
+    }
+
+    // ---------- voice chat and alerts ----------
+
+    /**
+     * The player joined (on: true) or left a team voice call. While in one, the game service also counts as a
+     * microphone service, so the call keeps going with the screen off, and the call plays on the loudspeaker
+     * (or a headset, when one is connected) like a walkie-talkie.
+     */
+    @PluginMethod
+    public void voice(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        Context c = getContext();
+        GameService.micWanted = on;
+        if (GameService.isRunning() && TagQuestWebView.isReallyVisible()) {
+            try {
+                ContextCompat.startForegroundService(c, new Intent(c, GameService.class));
+            } catch (RuntimeException ignored) {}
+        }
+        routeAudio(on);
+        JSObject r = new JSObject();
+        r.put("mic", Permissions.hasMic(c));
+        call.resolve(r);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void routeAudio(boolean call) {
+        AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) return;
+        try {
+            if (!call) {
+                if (Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice();
+                else am.setSpeakerphoneOn(false);
+                am.setMode(AudioManager.MODE_NORMAL);
+                return;
+            }
+            am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+            if (Build.VERSION.SDK_INT >= 31) {
+                AudioDeviceInfo pick = null;
+                for (AudioDeviceInfo d : am.getAvailableCommunicationDevices()) {
+                    int t = d.getType();
+                    boolean headset =
+                        t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                        t == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                        t == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                        t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                        t == AudioDeviceInfo.TYPE_USB_HEADSET;
+                    if (headset) {
+                        pick = d;
+                        break;
+                    }
+                    if (t == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER && pick == null) pick = d;
+                }
+                if (pick != null) am.setCommunicationDevice(pick);
+            } else {
+                boolean headset = am.isWiredHeadsetOn() || am.isBluetoothScoOn() || am.isBluetoothA2dpOn();
+                am.setSpeakerphoneOn(!headset);
+            }
+        } catch (RuntimeException ignored) {}
+    }
+
+    /** A game alert (a tag, a ping, a message to everyone) as a pop-up notification, only while the app is off screen. */
+    @SuppressLint("MissingPermission")
+    @PluginMethod
+    public void alert(PluginCall call) {
+        Context c = getContext();
+        boolean shown = false;
+        if (!TagQuestWebView.isReallyVisible() && Permissions.notificationsAllowed(c)) {
+            String title = call.getString("title", "Tag Quest");
+            String text = call.getString("text", "");
+            NotificationManagerCompat.from(c).notify(GameService.ALERT_ID, GameService.buildAlert(c, title, text));
+            shown = true;
+        }
+        JSObject r = new JSObject();
+        r.put("shown", shown);
         call.resolve(r);
     }
 

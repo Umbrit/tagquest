@@ -147,7 +147,7 @@ try {
     const ids = (await A.view()).players;
     const ada = ids.find((p) => p.name === 'Ada');
     const bob = ids.find((p) => p.name === 'Bob');
-    assert((await A.send({ t: 'settings', patch: { roundMin: 10, pingMin: 0.25, headStartMin: 0.1, zone: { kind: 'circle', c: CENTRE, r: 400 }, zoneBehaviour: 'fixed' } })).ok, 'settings');
+    assert((await A.send({ t: 'settings', patch: { roundMin: 10, pingMin: 0.25, headStartMin: 0.1, zone: { kind: 'circle', c: CENTRE, r: 400 }, zoneBehaviour: 'fixed', pickTaggers: true } })).ok, 'settings');
     assert((await A.send({ t: 'assign', pid: bob.id, team: 'tagger' })).ok, 'Bob tagger');
     assert((await A.send({ t: 'assign', pid: ada.id, team: 'runner' })).ok, 'Ada runner');
     await A.page.getByRole('button', { name: /Start Classic/ }).click();
@@ -172,6 +172,18 @@ try {
     );
     console.log(`\n  ping #${ping.n} at ${ping.at.lat.toFixed(5)}, ${ping.at.lng.toFixed(5)}`);
     await A.page.screenshot({ path: join(OUT, 'android-3-app-round.png') });
+  });
+
+  await step('app 1.0 asks for an update before voice chat; game alerts go to the app as notifications', async () => {
+    await A.page.getByRole('button', { name: 'Radio' }).click();
+    await A.page.getByRole('tab', { name: /Runners/ }).click();
+    await A.page.locator('.call-panel').getByRole('button', { name: 'Join' }).click();
+    await waitFor(async () => /Update the Tag Quest app to use voice chat/.test(await A.text()), { msg: 'update needed for voice chat' });
+    assert(!(await A.page.evaluate(() => window.__tq.call.joined)), 'not in the call');
+    await A.page.getByRole('button', { name: 'Close', exact: true }).click();
+    await waitFor(async () => (await calls(A, 'alert')).some((o) => /Ping/.test(o.text)), { timeout: 30000, msg: 'a ping reaches the app as a notification' });
+    await B.send({ t: 'radio', text: 'Everyone back to the gate', ch: 'all' });
+    await waitFor(async () => (await calls(A, 'alert')).some((o) => /Bob: Everyone back to the gate/.test(o.text)), { msg: 'a message to everyone reaches the app as a notification' });
   });
 
   await step('leaving the game stops the service and lets the screen sleep', async () => {

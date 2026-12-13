@@ -2,6 +2,7 @@
 // HostSession (this phone runs the referee) or
 // RelayClientSession (joined someone else's game over encrypted relay messages).
 import type { Command, CommandResult, Fix, LivePos, PlayerView } from '../engine/types';
+import type { SignalBody } from './protocol';
 
 export type ConnState = 'connecting' | 'online' | 'waiting-host' | 'offline' | 'error' | 'closed';
 
@@ -63,7 +64,10 @@ export abstract class SessionBase {
   private offsets: number[] = [];
   /** Positions received directly from teammates (fresher than the last view). */
   direct = new Map<string, LivePos>();
+  /** The host's voice broadcasts (every phone plays them). */
   onVoice?: (clip: VoiceClip) => void;
+  /** Team voice chat signalling from a teammate. */
+  onSignal?: (from: string, body: SignalBody) => void;
   private listeners = new Set<() => void>();
   private lastEmit = 0;
 
@@ -138,6 +142,13 @@ export abstract class SessionBase {
 
   abstract send(cmd: Command): Promise<CommandResult>;
   abstract sendFix(fix: Fix): void;
+  /** Host only: play a short clip on every phone in the game. */
   sendVoice(_clip: Omit<VoiceClip, 'from' | 'at'>): void {}
+  /** The team audience this phone's voice chat belongs to right now (null: no team call, e.g. in the lobby). */
+  voiceRoom(): string | null {
+    return null;
+  }
+  /** Send team voice chat signalling to this phone's team. */
+  sendSignal(_body: SignalBody): void {}
   abstract close(): void;
 }

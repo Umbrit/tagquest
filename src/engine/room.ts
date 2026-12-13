@@ -478,7 +478,7 @@ export class GameRoom {
         return { ok: true, msg: `${r.name} marked as tagged.` };
       }
       case 'radio':
-        return this.radio(p, cmd.text, now);
+        return this.radio(p, cmd.text, now, cmd.ch === 'all' ? 'all' : 'team');
       case 'help':
         return this.help(p, !!cmd.on, now);
       case 'huddle':
@@ -516,6 +516,11 @@ export class GameRoom {
     const parts = this.participants();
     const minPlayers = s.mode === 'undercover' ? 3 : 2;
     if (parts.length < minPlayers) return { ok: false, error: 'not-enough', msg: `You need at least ${minPlayers} players.` };
+    if (s.mode !== 'undercover' && s.pickTaggers) {
+      const picked = parts.filter((p) => p.forced === 'tagger').length;
+      if (picked === 0) return { ok: false, error: 'no-taggers', msg: 'Pick at least one tagger, or switch taggers to Random.' };
+      if (picked >= parts.length) return { ok: false, error: 'no-runners', msg: 'Leave at least one runner.' };
+    }
 
     this.s.round++;
     this.s.startedAt = now;
@@ -596,23 +601,16 @@ export class GameRoom {
   private assignTeams(parts: PlayerState[]) {
     const s = this.s.settings;
     const n = parts.length;
-    const forcedT = parts.filter((p) => p.forced === 'tagger');
-    const forcedR = parts.filter((p) => p.forced === 'runner');
-    const free = parts.filter((p) => !p.forced);
-    const wantT = this.rng.shuffle(free.filter((p) => p.pref === 'tagger'));
-    const wantR = this.rng.shuffle(free.filter((p) => p.pref === 'runner'));
-    const rand = this.rng.shuffle(free.filter((p) => p.pref === 'random'));
-    const maxT = Math.max(1, n - Math.max(1, forcedR.length));
-    let nT: number;
-    if (s.taggers > 0) nT = Math.min(s.taggers, n - 1);
-    else {
-      const auto = Math.max(1, Math.min(Math.floor(n / 2), Math.round(n / 4)));
-      nT = Math.max(auto, Math.min(Math.floor(n / 2), forcedT.length + wantT.length));
+    let taggers: PlayerState[];
+    if (s.pickTaggers) {
+      // The host picked them in the lobby; everyone else runs.
+      taggers = parts.filter((p) => p.forced === 'tagger');
+    } else {
+      // Random: players don't choose a side, so nobody can always grab the role they like.
+      let nT = s.taggers > 0 ? s.taggers : Math.max(1, Math.min(Math.floor(n / 2), Math.round(n / 4)));
+      nT = Math.max(1, Math.min(nT, n - 1));
+      taggers = this.rng.shuffle([...parts]).slice(0, nT);
     }
-    nT = Math.max(1, Math.min(nT, maxT, n - 1));
-    const taggers: PlayerState[] = [...forcedT];
-    const pool = [...wantT, ...rand, ...wantR];
-    while (taggers.length < nT && pool.length) taggers.push(pool.shift()!);
     const tSet = new Set(taggers.map((p) => p.id));
     for (const p of parts) {
       p.team = tSet.has(p.id) ? 'tagger' : 'runner';
@@ -855,13 +853,16 @@ export class GameRoom {
     return p.team === 'tagger' ? 'team:tagger' : 'team:runner';
   }
 
-  private radio(p: PlayerState, text: string, now: number): CommandResult {
+  private radio(p: PlayerState, text: string, now: number, ch: 'all' | 'team' = 'team'): CommandResult {
     const clean = cleanText(String(text || '').replace(/[\u0000-\u001f]/g, ' ').trim()).slice(0, 200);
     if (!clean) return { ok: false, error: 'empty' };
     const g = this.gameNow(now);
     const recent = this.s.feed.filter((f) => f.from === p.id && now - f.t < 10_000).length;
     if (recent >= 6) return { ok: false, error: 'slow-down', msg: 'Slow down a little.' };
-    this.addFeed({ kind: 'chat', to: this.channelFor(p), from: p.id, text: clean }, now);
+    // Everyone radio is for things the whole game must hear, so it pops up on every phone during a round.
+    const to = ch === 'all' ? 'all' : this.channelFor(p);
+    const loud = ch === 'all' && this.playing;
+    this.addFeed({ kind: 'chat', to, from: p.id, text: clean, ...(loud ? { alert: true, tone: 'info' as const } : {}) }, now);
     void g;
     return { ok: true };
   }
@@ -1351,15 +1352,21 @@ export class GameRoom {
 
   // ---------- visibility ----------
   /** Which encrypted channel a player publishes live positions on, and which they can read. */
+  /**
+   * Which encryption audiences a player belongs to. `pub` is the team they share their position (and voice chat) with;
+   * `read` lists the audiences whose messages they may open. 'E' is everyone in the game, for the host's voice
+   * broadcasts.
+   */
   audiences(id: string): { pub: string | null; read: string[] } {
     const p = this.s.players[id];
-    if (!p || !this.playing) return { pub: null, read: [] };
+    if (!p || p.status === 'left') return { pub: null, read: [] };
+    if (!this.playing) return { pub: null, read: ['E'] };
     if (this.undercover) {
-      if (p.status === 'free' && p.team) return { pub: 'A', read: ['A'] };
-      return { pub: 'G', read: ['A', 'G'] };
+      if (p.status === 'free' && p.team) return { pub: 'A', read: ['A', 'E'] };
+      return { pub: 'G', read: ['A', 'G', 'E'] };
     }
-    if (this.isSpectator(p)) return { pub: 'S', read: ['R', 'T', 'S'] };
-    return p.team === 'tagger' ? { pub: 'T', read: ['T'] } : { pub: 'R', read: ['R'] };
+    if (this.isSpectator(p)) return { pub: 'S', read: ['R', 'T', 'S', 'E'] };
+    return p.team === 'tagger' ? { pub: 'T', read: ['T', 'E'] } : { pub: 'R', read: ['R', 'E'] };
   }
 
   private canSeeFeed(p: PlayerState, f: FeedItem, spectator: boolean): boolean {

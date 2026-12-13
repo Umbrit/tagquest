@@ -52,6 +52,11 @@ export function HowToSheet({ onClose }: { onClose: () => void }) {
       ))}
       <h4>Quest drops</h4>
       <p class="muted">Turn on quest drops and power-ups land in the zone. Stand on one for {RULES.dropHoldSec} seconds to grab it. Runners can get Ghost (skip a ping), Decoy (fake ping) or Radar (see taggers for 20 s). Taggers can get Scan (instant ping) or Sonar (distance to the nearest runner).</p>
+      <h4>Radio</h4>
+      <p class="muted">
+        <b>Everyone</b> is typed messages that pop up on every phone, for things the whole game needs to know. Every phone is also told whenever someone is tagged. Your <b>team</b> channel is
+        private: type, or join your team's voice chat and talk live, like a call. Join or leave it any time. Only the host can send a voice message to everyone.
+      </p>
       <h4>Keep it safe</h4>
       <ul class="safety-list">
         <li>Keep Tag Quest open with the screen on during a round. Use Pocket mode to darken it.</li>

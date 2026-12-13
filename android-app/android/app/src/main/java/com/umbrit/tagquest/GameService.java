@@ -27,8 +27,14 @@ public class GameService extends Service {
     static final int NOTIFICATION_ID = 7;
     static final String EXTRA_TITLE = "title";
     static final String EXTRA_TEXT = "text";
+    static final String ALERT_CHANNEL_ID = "alerts";
+    static final int ALERT_ID = 8;
 
     private static volatile boolean running = false;
+    /** The player is in a team voice call (set by the plugin; the service then also counts as a microphone service). */
+    static volatile boolean micWanted = false;
+    private static String lastTitle = null;
+    private static String lastText = null;
 
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
@@ -45,6 +51,37 @@ public class GameService extends Service {
         ch.setDescription(c.getString(R.string.channel_game_description));
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
+    }
+
+    /** Loud channel for game alerts (tags, pings, messages to everyone) while the app is off screen. */
+    static void createAlertChannel(Context c) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null || nm.getNotificationChannel(ALERT_CHANNEL_ID) != null) return;
+        NotificationChannel ch = new NotificationChannel(ALERT_CHANNEL_ID, c.getString(R.string.channel_alerts), NotificationManager.IMPORTANCE_HIGH);
+        ch.setDescription(c.getString(R.string.channel_alerts_description));
+        ch.enableVibration(true);
+        ch.setShowBadge(false);
+        nm.createNotificationChannel(ch);
+    }
+
+    static Notification buildAlert(Context c, String title, String text) {
+        createAlertChannel(c);
+        Intent open = new Intent(c, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        PendingIntent pi = PendingIntent.getActivity(c, 1, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return new NotificationCompat.Builder(c, ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_tagquest)
+            .setColor(0xFF2F6BFF)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setTimeoutAfter(60_000)
+            .build();
     }
 
     static Notification build(Context c, String title, String text) {
@@ -71,11 +108,32 @@ public class GameService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String title = intent != null ? intent.getStringExtra(EXTRA_TITLE) : null;
         String text = intent != null ? intent.getStringExtra(EXTRA_TEXT) : null;
+        // A restart just to change the mic keeps the last notification text.
+        if (intent != null && intent.hasExtra(EXTRA_TITLE)) {
+            lastTitle = title;
+            lastText = text;
+        } else {
+            title = lastTitle;
+            text = lastText;
+        }
+        boolean mic = micWanted && Permissions.hasMic(this);
         Notification n = build(this, title, text);
         int type = Build.VERSION.SDK_INT >= 29 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION : 0;
+        // In a team call: the mic keeps working with the screen off (Android 11+ needs the service to say so).
+        if (mic && Build.VERSION.SDK_INT >= 30) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, n, type);
         } catch (RuntimeException e) {
+            if (mic) {
+                // The mic type was refused (no permission, or the app is off screen): carry on with GPS only.
+                try {
+                    ServiceCompat.startForeground(this, NOTIFICATION_ID, n, Build.VERSION.SDK_INT >= 29 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION : 0);
+                    running = true;
+                    acquireLocks();
+                    LocationTracker.get(this).start();
+                    return START_NOT_STICKY;
+                } catch (RuntimeException ignored) {}
+            }
             // Not allowed right now (no location permission, or started from the background): give up quietly.
             running = false;
             stopSelf();

@@ -15,6 +15,9 @@ import { dropsFC, maskFC, pingsFC, playersFC, questsFC, trailFC, zoneFC } from '
 import { mapTheme, playerName, roleOf, teamColour, useLocator } from '../hooks';
 import { startCompass, stopCompass, cue } from '../device/feedback';
 import { VoiceRecorder, voiceSupported } from '../device/voice';
+import { MAX_IN_CALL, type TeamCall } from '../device/teamcall';
+import { appNeedsMicUpdate } from '../device/native';
+import { useTeamCall } from '../hooks';
 import { RulesSheet } from './RulesSheet';
 import { HuddleOverlay } from './Huddle';
 import { ConnChip } from './Lobby';
@@ -31,9 +34,10 @@ interface Props {
   unread: number;
   radioOpen: boolean;
   setRadioOpen: (o: boolean) => void;
+  call: TeamCall | null;
 }
 
-export function Round({ s, v, trail, unread, radioOpen, setRadioOpen }: Props) {
+export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Props) {
   useTicker(500);
   const loc = useLocator();
   const fix = loc.fix;
@@ -302,6 +306,7 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen }: Props) {
 
       {/* ---------- bottom dock ---------- */}
       <div class="dock">
+        <CallBar v={v} call={call} onOpen={() => setRadioOpen(true)} />
         <Extras s={s} v={v} g={g} fix={fix} onPowers={() => setSheet('powers')} />
         <div class="dock-row">
           <button class="dock-btn" onClick={() => setRadioOpen(true)} aria-label="Radio">
@@ -319,7 +324,7 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen }: Props) {
         </div>
       </div>
 
-      {radioOpen && <RadioSheet s={s} v={v} onClose={() => setRadioOpen(false)} />}
+      {radioOpen && <RadioSheet s={s} v={v} call={call} onClose={() => setRadioOpen(false)} />}
       {sheet === 'help' && <HelpSheet s={s} v={v} onClose={() => setSheet(null)} />}
       {sheet === 'code' && <CodeSheet s={s} v={v} g={g} onClose={() => setSheet(null)} />}
       {sheet === 'agent' && <AgentSheet s={s} v={v} g={g} onClose={() => setSheet(null)} />}
@@ -787,90 +792,228 @@ function HelpSheet({ s, v, onClose }: { s: SessionBase; v: PlayerView; onClose: 
   );
 }
 
-function RadioSheet({ s, v, onClose }: { s: SessionBase; v: PlayerView; onClose: () => void }) {
-  const [text, setText] = useState('');
+/** Name of a team call room (the team key the call is sealed with). */
+export function roomName(room: string | null): string {
+  return room === 'T' ? 'Taggers' : room === 'R' ? 'Runners' : room === 'A' ? 'Crew' : room === 'G' ? 'Ghosts' : 'Spectators';
+}
+
+const JOIN_ERR: Record<string, string> = {
+  unsupported: "This browser can't do voice chat. Try Chrome, or the Tag Quest app.",
+  'no-mic': 'Microphone blocked. Allow it for Tag Quest in your settings, then try again.',
+  'no-room': 'Voice chat opens when the round starts.',
+  full: `The call is full (${MAX_IN_CALL} people).`,
+};
+
+async function joinCall(call: TeamCall) {
+  if ((await appNeedsMicUpdate()) === true) {
+    app.toast('Update the Tag Quest app to use voice chat.', 'bad', 5000);
+    return;
+  }
+  const r = await call.join();
+  if (r !== 'ok') app.toast(JOIN_ERR[r] ?? "Couldn't join the call.", 'bad', 4000);
+}
+
+/** The team call: who is in it, and join / mute / leave. */
+function CallPanel({ v, call }: { v: PlayerView; call: TeamCall }) {
+  useTeamCall(call);
+  const others = call.others();
+  const full = others.length >= MAX_IN_CALL - 1;
+  const label = roomName(call.room);
+  return (
+    <div class={`call-panel ${call.joined ? 'on' : ''}`}>
+      <div class="call-head">
+        <div>
+          <b>{label} voice chat</b>
+          <div class="muted small">
+            {call.joined ? 'You are in the call. Only your team can hear it.' : others.length ? `${others.length} in the call now` : 'Nobody in the call yet. Talk live with your team.'}
+          </div>
+        </div>
+        {call.joined ? (
+          <div class="row gap-s">
+            <button class={`icon-btn solid ${call.muted ? 'muted-on' : ''}`} aria-label={call.muted ? 'Unmute' : 'Mute'} onClick={() => call.setMuted(!call.muted)}>
+              <Icon name={call.muted ? 'micOff' : 'mic'} />
+            </button>
+            <button class="icon-btn solid hangup" aria-label="Leave the call" onClick={() => call.leave()}>
+              <Icon name="hangup" />
+            </button>
+          </div>
+        ) : (
+          <Btn icon="phone" disabled={call.joining || full} onClick={() => void joinCall(call)}>
+            {call.joining ? 'Joining…' : full ? 'Full' : 'Join'}
+          </Btn>
+        )}
+      </div>
+      {(others.length > 0 || call.joined) && (
+        <div class="call-people">
+          {call.joined && (
+            <span class={`call-person ${call.speaking() ? 'talking' : ''}`}>
+              <Avatar emoji={v.players.find((p) => p.id === v.me)?.emoji} color={v.players.find((p) => p.id === v.me)?.color ?? '#3D7BFF'} size={30} />
+              <small>You{call.muted ? ' (muted)' : ''}</small>
+            </span>
+          )}
+          {others.map((o) => {
+            const p = v.players.find((x) => x.id === o.pid);
+            const st = call.joined ? (o.state === 'connected' ? '' : o.state === 'failed' ? " · can't connect" : ' · connecting') : '';
+            return (
+              <span class={`call-person ${o.speaking ? 'talking' : ''} ${call.joined && o.state === 'failed' ? 'failed' : ''}`}>
+                <Avatar emoji={p?.emoji} color={p?.color ?? '#3D7BFF'} size={30} />
+                <small>
+                  {p?.name ?? 'Someone'}
+                  {o.muted ? ' (muted)' : ''}
+                  {st}
+                </small>
+              </span>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A slim bar over the map while you're in your team's call, so mute and leave are one tap away. */
+export function CallBar({ v, call, onOpen }: { v: PlayerView; call: TeamCall | null; onOpen: () => void }) {
+  useTeamCall(call);
+  if (!call?.joined) return null;
+  const talking = call.others().filter((o) => o.speaking);
+  const who = talking.length ? talking.map((o) => playerName(v, o.pid)).join(', ') : call.speaking() ? 'You' : null;
+  return (
+    <div class="call-bar">
+      <button class="call-bar-main" onClick={onOpen}>
+        <span class={`live-dot ${who ? 'talking' : ''}`} />
+        <span>
+          <b>{roomName(call.room)} call</b> · {call.others().length + 1} in
+          {who ? <small> · {who} talking</small> : null}
+        </span>
+      </button>
+      <button class={`icon-btn ${call.muted ? 'muted-on' : ''}`} aria-label={call.muted ? 'Unmute' : 'Mute'} onClick={() => call.setMuted(!call.muted)}>
+        <Icon name={call.muted ? 'micOff' : 'mic'} size={18} />
+      </button>
+      <button class="icon-btn hangup" aria-label="Leave the call" onClick={() => call.leave()}>
+        <Icon name="hangup" size={18} />
+      </button>
+    </div>
+  );
+}
+
+/** The host's voice broadcast: hold to record up to 10 seconds; every phone in the game plays it. */
+function BroadcastButton({ s }: { s: SessionBase }) {
   const [rec, setRec] = useState<VoiceRecorder | null>(null);
+  const recRef = useRef<VoiceRecorder | null>(null);
+  const startRec = async () => {
+    const r = new VoiceRecorder();
+    recRef.current = r;
+    const ok = await r.start(() => void stopRec());
+    if (!ok) {
+      recRef.current = null;
+      app.toast('Microphone not available. Allow it in your settings.', 'bad');
+      return;
+    }
+    if (recRef.current === r) setRec(r);
+    else void r.stop(); // let go before the mic started
+  };
+  const stopRec = async () => {
+    const r = recRef.current;
+    recRef.current = null;
+    setRec(null);
+    if (!r) return;
+    const clip = await r.stop();
+    if (clip) {
+      s.sendVoice(clip);
+      app.toast('Voice message sent to everyone', 'good', 1800);
+    } else app.toast('Hold the button while you talk', 'info', 1800);
+  };
+  if (!voiceSupported()) return null;
+  return (
+    <button
+      type="button"
+      class={`broadcast-btn ${rec ? 'rec' : ''}`}
+      aria-label="Hold to broadcast to everyone"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        void startRec();
+      }}
+      onPointerUp={() => void stopRec()}
+      onPointerCancel={() => void stopRec()}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <Icon name="megaphone" size={18} /> {rec ? 'Recording… let go to send' : 'Hold to talk to everyone'}
+    </button>
+  );
+}
+
+type RadioTab = 'all' | 'team';
+
+function RadioSheet({ s, v, call, onClose }: { s: SessionBase; v: PlayerView; call: TeamCall | null; onClose: () => void }) {
+  const [text, setText] = useState('');
+  const [tab, setTab] = useState<RadioTab>(() => (call?.joined ? 'team' : 'all'));
   const list = useRef<HTMLDivElement>(null);
   const role = roleOf(v);
+  const isHost = v.hostId === v.me;
   const chipsKey = role.key === 'tagger' || role.key === 'agent' ? 'tagger' : role.key === 'runner' || role.key === 'crew' ? 'runner' : 'spec';
   const chips = QUICK_CHIPS[chipsKey];
   const undercover = v.settings.mode === 'undercover';
-  // Matches the referee's channels: anyone not still playing talks with the spectators.
   const watching = !v.you.team || v.you.status === 'caught' || v.you.status === 'ghost' || v.you.status === 'left';
-  const channel = v.phase === 'lobby' || v.phase === 'over' ? 'Everyone' : watching ? 'Spectators' : undercover ? 'Everyone' : v.you.team === 'tagger' ? 'Taggers only' : 'Runners only';
-  const voiceOk = voiceSupported() && v.you.status === 'free' && (v.settings.voice === 'all' || (v.settings.voice === 'taggers' && v.you.team === 'tagger'));
+  // In Undercover the crew's team text is everyone's text (agents bluff in the open); the call is still the crew's.
+  const teamText = !(undercover && !watching);
+  const room = call?.room ?? s.voiceRoom();
+  const items = v.feed.filter((f: FeedItem) => (tab === 'all' ? f.kind !== 'chat' || f.to === 'all' : f.kind === 'chat' && f.to !== 'all'));
 
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [v.feed.length]);
+  }, [v.feed.length, tab]);
 
   const send = async (t: string) => {
     const clean = t.trim();
     if (!clean) return;
-    const r = await act(s, { t: 'radio', text: clean }, false);
+    const r = await act(s, { t: 'radio', text: clean, ch: tab === 'all' ? 'all' : 'team' }, false);
     if (r.ok) setText('');
   };
 
-  const startRec = async () => {
-    const r = new VoiceRecorder();
-    const ok = await r.start(() => void stopRec(r));
-    if (!ok) {
-      app.toast('Microphone not available. Allow it in your browser settings.', 'bad');
-      return;
-    }
-    setRec(r);
-  };
-  const stopRec = async (r = rec) => {
-    if (!r) return;
-    setRec(null);
-    const clip = await r.stop();
-    if (clip) {
-      s.sendVoice(clip);
-      app.toast('Voice clip sent', 'good', 1500);
-    }
-  };
-
   return (
-    <Sheet title={`Radio · ${channel}`} onClose={onClose} tall class="radio-sheet">
-      <div class="radio-log" ref={list}>
-        {v.feed.length === 0 && <p class="muted">Nothing yet. Messages here only go to your channel.</p>}
-        {v.feed.map((f: FeedItem) => (f.kind === 'chat' ? <ChatLine v={v} f={f} /> : <LogLine f={f} />))}
-      </div>
-      <div class="chips">
-        {chips.map((c) => (
-          <button class="chip chip-quick" onClick={() => void send(c)}>
-            {c}
-          </button>
-        ))}
-      </div>
-      <form
-        class="radio-input"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void send(text);
-        }}
-      >
-        <input value={text} maxLength={200} placeholder="Message your channel" onInput={(e) => setText((e.target as HTMLInputElement).value)} enterKeyHint="send" />
-        {voiceOk && (
-          <button
-            type="button"
-            class={`icon-btn solid mic ${rec ? 'rec' : ''}`}
-            aria-label="Hold to talk"
-            onPointerDown={(e) => {
-              e.preventDefault();
-              void startRec();
-            }}
-            onPointerUp={() => void stopRec()}
-            onPointerLeave={() => rec && void stopRec()}
-            onContextMenu={(e) => e.preventDefault()}
-          >
-            <Icon name="mic" />
-          </button>
-        )}
-        <button type="submit" class="icon-btn solid" aria-label="Send" disabled={!text.trim()}>
-          <Icon name="send" />
+    <Sheet title="Radio" onClose={onClose} tall class="radio-sheet">
+      <div class="radio-tabs" role="tablist">
+        <button role="tab" aria-selected={tab === 'all'} class={tab === 'all' ? 'on' : ''} onClick={() => setTab('all')}>
+          <Icon name="megaphone" size={16} /> Everyone
         </button>
-      </form>
+        <button role="tab" aria-selected={tab === 'team'} class={tab === 'team' ? 'on' : ''} onClick={() => setTab('team')}>
+          <Icon name="people" size={16} /> {roomName(room)}
+          {call?.joined && <span class="live-dot" />}
+        </button>
+      </div>
+      {tab === 'team' && call && <CallPanel v={v} call={call} />}
+      <div class="radio-log" ref={list}>
+        {items.length === 0 && (
+          <p class="muted">{tab === 'all' ? 'Messages here pop up on every phone in the game. Keep them for things everyone needs to know.' : teamText ? `Only ${roomName(room).toLowerCase()} see messages here.` : 'In Undercover, typed messages go to everyone: use the Everyone tab.'}</p>
+        )}
+        {items.map((f: FeedItem) => (f.kind === 'chat' ? <ChatLine v={v} f={f} /> : <LogLine f={f} />))}
+      </div>
+      {tab === 'all' && isHost && <BroadcastButton s={s} />}
+      {(tab === 'all' || teamText) && (
+        <>
+          {tab === 'team' && (
+            <div class="chips">
+              {chips.map((c) => (
+                <button class="chip chip-quick" onClick={() => void send(c)}>
+                  {c}
+                </button>
+              ))}
+            </div>
+          )}
+          <form
+            class="radio-input"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void send(text);
+            }}
+          >
+            <input value={text} maxLength={200} placeholder={tab === 'all' ? 'Message everyone' : `Message ${roomName(room).toLowerCase()}`} onInput={(e) => setText((e.target as HTMLInputElement).value)} enterKeyHint="send" />
+            <button type="submit" class="icon-btn solid" aria-label="Send" disabled={!text.trim()}>
+              <Icon name="send" />
+            </button>
+          </form>
+        </>
+      )}
     </Sheet>
   );
 }

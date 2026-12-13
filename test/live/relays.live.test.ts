@@ -105,8 +105,8 @@ describe('live public relays', () => {
       const joined = await until(() => !!a.view && !!b.view && host.view!.players.length === 3, 40000);
       note(`both phones joined in ${((Date.now() - t0) / 1000).toFixed(1)} s; host sees ${host.relayInfo().filter((r) => r.state === 'open').length} relays open`);
       expect(joined).toBe(true);
-      expect((await a.send({ t: 'pref', pref: 'tagger' })).ok).toBe(true);
-      expect((await host.send({ t: 'assign', pid: 'live-host', team: 'runner' })).ok).toBe(true);
+      expect((await host.send({ t: 'settings', patch: { pickTaggers: true } })).ok).toBe(true);
+      expect((await host.send({ t: 'assign', pid: a.pid, team: 'tagger' })).ok).toBe(true);
       const fixFor = (n: number, e: number) => ({ ...offset(C, n, e), acc: 6, t: Date.now() });
       const feed = setInterval(() => {
         host.sendFix(fixFor(80, 0));

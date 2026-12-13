@@ -3,7 +3,7 @@ import type { Command, CommandResult, Fix, Profile } from '../engine/types';
 import { SessionBase, defaultStore, type KeyStore } from './session';
 import { RelayPool, pickRelays } from './nostr';
 import { importAesKey, importKeyPair, newKeyPair, pairKey, randomId, roomKey, roomTopic, seal, tryOpen, type KeyPair } from './crypto';
-import { parseWire, type AudKey, type CmdBody, type FramePayload, type HelloBody, type VoiceBody, type WelcomeBody, type Wire } from './protocol';
+import { parseWire, type AudKey, type CmdBody, type FramePayload, type HelloBody, type SignalBody, type VoiceBody, type WelcomeBody, type Wire } from './protocol';
 
 export const JOIN_SAVE_KEY = 'tq.join';
 const HELLO_EVERY = 2500;
@@ -293,11 +293,21 @@ export class RelayClientSession extends SessionBase {
         return;
       }
       case 'v': {
-        if (w.pid === this.pid) return;
+        // Only the host broadcasts voice, to everyone.
+        if (w.pid === this.pid || w.aud !== 'E' || !this.view || w.pid !== this.view.hostId) return;
         const key = this.audKeys.get(`${w.aud}:${w.ep}`);
         if (!key) return;
         const body = await tryOpen<VoiceBody>(await key, w.a);
         if (body) this.onVoice?.({ from: w.pid, mime: body.mime, data: body.data, dur: body.dur, at: Date.now() });
+        return;
+      }
+      case 's': {
+        // Voice chat signalling, only from this phone's own team.
+        if (w.pid === this.pid || !this.keys.pub || w.aud !== this.keys.pub.aud) return;
+        const key = this.audKeys.get(`${w.aud}:${w.ep}`);
+        if (!key) return;
+        const body = await tryOpen<SignalBody>(await key, w.a);
+        if (body && typeof body.t === 'string' && typeof body.n === 'string') this.onSignal?.(w.pid, body);
         return;
       }
       case 'b': {
@@ -378,13 +388,17 @@ export class RelayClientSession extends SessionBase {
     this.pool.publish(JSON.stringify(w));
   }
 
-  override sendVoice(clip: { mime: string; data: string; dur: number }) {
+  override voiceRoom(): string | null {
+    return this.keys.pub?.aud ?? null;
+  }
+
+  override sendSignal(body: SignalBody) {
     void (async () => {
       const pub = this.keys.pub;
-      if (!this.pool || !pub) return;
+      if (!this.pool || !pub || this.closed) return;
       const key = this.audKeys.get(`${pub.aud}:${pub.ep}`);
       if (!key) return;
-      const w: Wire = { v: 1, k: 'v', pid: this.pid, aud: pub.aud, ep: pub.ep, a: await seal(await key, clip) };
+      const w: Wire = { v: 1, k: 's', pid: this.pid, aud: pub.aud, ep: pub.ep, a: await seal(await key, body) };
       this.pool.publish(JSON.stringify(w));
     })();
   }

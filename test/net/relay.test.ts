@@ -69,12 +69,12 @@ describe('serverless multiplayer over relays', () => {
     expect(host.view!.players.map((p) => p.name).sort()).toEqual(['Amy', 'Ben', 'Cal', 'Dee']);
     for (const c of clients) expect(c.status.state).toBe('online');
 
-    // Players pick teams; host forces one runner. Commands are acknowledged.
-    const res = await clients[0].send({ t: 'pref', pref: 'tagger' });
+    // The host picks the tagger. Commands are acknowledged.
+    expect((await host.send({ t: 'settings', patch: { pickTaggers: true } })).ok).toBe(true);
+    const res = await host.send({ t: 'assign', pid: clients[0].pid, team: 'tagger' });
     expect(res.ok).toBe(true);
-    await clients[1].send({ t: 'pref', pref: 'runner' });
-    await clients[2].send({ t: 'pref', pref: 'runner' });
-    await host.send({ t: 'assign', pid: 'host-1', team: 'runner' });
+    // Players can't pick for themselves.
+    expect((await clients[1].send({ t: 'assign', pid: clients[1].pid, team: 'tagger' })).ok).toBe(false);
     // A non-host can't change the rules.
     const denied = await clients[1].send({ t: 'settings', patch: { roundMin: 99 } });
     expect(denied.ok).toBe(false);
@@ -183,6 +183,66 @@ describe('serverless multiplayer over relays', () => {
     host2.close();
     await until('phones see the end', () => cal.status.state === 'closed');
     for (const c of [ben2, cal]) c.close();
+  }, 60000);
+
+  it("carries team voice chat signals only to teammates, and the host's voice broadcast to everyone", async () => {
+    const relays = [relayA.url];
+    const host = await HostSession.create({
+      code: 'VC3ALL',
+      pid: 'h-voice',
+      profile: { name: 'Hal', emoji: '🦊', color: '#3D7BFF' },
+      online: true,
+      relays,
+      store: new MemoryStore(),
+      tickMs: 250,
+      settings: { zone: { kind: 'circle', c: C, r: 400 }, roundMin: 5, pingMin: 0, headStartMin: 0, zoneBehaviour: 'fixed', pickTaggers: true },
+    });
+    await until('host online', () => host.status.state === 'online');
+    const names = ['Ivy', 'Jo', 'Kit'];
+    const [ivy, jo, kit] = await Promise.all(names.map((name) => RelayClientSession.join({ code: 'VC3ALL', profile: { name, emoji: '🐸', color: '#16C47F' }, relays, store: new MemoryStore() })));
+    await until('all joined', () => [ivy, jo, kit].every((c) => c.welcomed && c.view?.players.length === 4));
+    // In the lobby there's no team call, but everyone already has the everyone key.
+    expect(ivy.voiceRoom()).toBeNull();
+    // Hal and Kit tag; Ivy and Jo run.
+    await host.send({ t: 'assign', pid: 'h-voice', team: 'tagger' });
+    await host.send({ t: 'assign', pid: kit.pid, team: 'tagger' });
+    expect((await host.send({ t: 'start' })).ok).toBe(true);
+    await until('teams known', () => ivy.voiceRoom() === 'R' && jo.voiceRoom() === 'R' && kit.voiceRoom() === 'T' && host.voiceRoom() === 'T');
+
+    const got: Record<string, string[]> = { host: [], ivy: [], jo: [], kit: [] };
+    host.onSignal = (from, b) => got.host.push(`${from}:${b.t}:${b.n}`);
+    ivy.onSignal = (from, b) => got.ivy.push(`${from}:${b.t}:${b.n}`);
+    jo.onSignal = (from, b) => got.jo.push(`${from}:${b.t}:${b.n}`);
+    kit.onSignal = (from, b) => got.kit.push(`${from}:${b.t}:${b.n}`);
+    ivy.sendSignal({ t: 'here', n: 'ivy1' });
+    kit.sendSignal({ t: 'here', n: 'kit1' });
+    host.sendSignal({ t: 'offer', n: 'hal1', to: kit.pid, rn: 'kit1', sdp: 'v=0' });
+    await until('signals delivered', () => got.jo.length >= 1 && got.host.length >= 1 && got.kit.length >= 1);
+    await sleep(600);
+    expect(got.jo).toEqual([`${ivy.pid}:here:ivy1`]);
+    expect(got.ivy).toEqual([]); // not its own, and not the taggers'
+    expect(got.host).toEqual([`${kit.pid}:here:kit1`]);
+    expect(got.kit).toEqual(['h-voice:offer:hal1']);
+
+    // The host's broadcast plays on every phone; a player's clip goes nowhere.
+    const heard: string[] = [];
+    for (const [n, c] of [['ivy', ivy], ['jo', jo], ['kit', kit]] as const) c.onVoice = (clip) => heard.push(`${n}:${clip.from}:${clip.data}`);
+    host.sendVoice({ mime: 'audio/webm', data: 'AAAA', dur: 900 });
+    ivy.sendVoice({ mime: 'audio/webm', data: 'BBBB', dur: 900 });
+    await until('broadcast heard', () => heard.length >= 3);
+    await sleep(600);
+    expect(heard.sort()).toEqual(['ivy:h-voice:AAAA', 'jo:h-voice:AAAA', 'kit:h-voice:AAAA']);
+
+    // Tagged: Ivy leaves the runners' call room for the spectators'.
+    await ivy.send({ t: 'tagged' });
+    await until('Ivy is a spectator', () => ivy.voiceRoom() === 'S');
+    got.jo = [];
+    ivy.sendSignal({ t: 'here', n: 'ivy2' });
+    await sleep(1200);
+    expect(got.jo).toEqual([]);
+
+    host.close();
+    for (const c of [ivy, jo, kit]) c.close();
   }, 60000);
 
   it('reports a missing game instead of hanging', async () => {

@@ -1,5 +1,5 @@
 // House rules: defaults, presets, allowed steps and validation.
-import type { Mode, Settings, ZoneShape } from './types';
+import type { Mode, Settings, ShrinkRule, SurgeRule, ZoneShape } from './types';
 import { polygonSelfIntersects, polygonSpan } from './geo';
 
 export const ROUND_STEPS = [10, 12, 15, 20, 25, 30, 40, 45, 60, 75, 90, 120, 180];
@@ -24,6 +24,7 @@ export function defaultSettings(): Settings {
     shrink: { startMin: 10, everyMin: 4, finalPct: 40, endSpot: 'centre' },
     surge: { everyMin: 5, keepPct: 65 },
     taggers: 0,
+    pickTaggers: false,
     tagRule: 'both',
     outExposeSec: 30,
     outCatchSec: 120,
@@ -51,12 +52,6 @@ export const PRESETS: Preset[] = [
     patch: { roundMin: 10, pingMin: 1, headStartMin: 1, radius: 150, zoneBehaviour: 'shrink', shrink: { startMin: 4, everyMin: 2, finalPct: 50, endSpot: 'centre' } },
   },
   {
-    id: 'sprint',
-    name: 'Sprint',
-    blurb: '15 min · ping every 2 · small zone',
-    patch: { roundMin: 15, pingMin: 2, headStartMin: 1, radius: 250, zoneBehaviour: 'shrink', shrink: { startMin: 5, everyMin: 2, finalPct: 45, endSpot: 'centre' } },
-  },
-  {
     id: 'standard',
     name: 'Standard',
     blurb: '30 min · ping every 4 · 400 m',
@@ -75,6 +70,36 @@ export const PRESETS: Preset[] = [
     patch: { roundMin: 90, pingMin: 7, headStartMin: 5, radius: 1500, zoneBehaviour: 'shrink', shrink: { startMin: 30, everyMin: 7, finalPct: 30, endSpot: 'random' } },
   },
 ];
+
+/** Shrink timing that suits a round length (the host only chooses whether the zone shrinks). */
+export function autoShrink(roundMin: number, cur?: ShrinkRule): ShrinkRule {
+  return { endSpot: cur?.endSpot === 'random' ? 'random' : 'centre', startMin: Math.max(1, Math.round(roundMin / 3)), everyMin: Math.max(1, Math.round(roundMin / 8)), finalPct: 40 };
+}
+
+/** Surge timing that suits a round length. */
+export function autoSurge(roundMin: number): SurgeRule {
+  return { everyMin: Math.min(10, Math.max(2, Math.round(roundMin / 6))), keepPct: 65 };
+}
+
+/**
+ * The house rules the host can change are only the ones that matter (round length, head start, pings, zone shrink,
+ * taggers, drops, host plays, units). Everything else is set to sensible values that follow the round length, so a
+ * game saved by an older version can't carry a hidden odd rule.
+ */
+export function simplifySettings(s: Settings): Settings {
+  const d = defaultSettings();
+  return {
+    ...s,
+    tagRule: d.tagRule,
+    outExposeSec: d.outExposeSec,
+    outCatchSec: d.outCatchSec,
+    endgameRush: true,
+    voice: d.voice,
+    shrink: autoShrink(s.roundMin, s.shrink),
+    surge: autoSurge(s.roundMin),
+    undercover: { ...d.undercover, agents: s.undercover?.agents ?? 0, quests: s.undercover?.quests ?? d.undercover.quests },
+  };
+}
 
 export function applyPreset(s: Settings, p: Preset): Settings {
   const { radius, ...rest } = p.patch;
@@ -175,6 +200,7 @@ export function mergeSettings(cur: Settings, patch: Partial<Settings>): Settings
   n.endgameRush = !!n.endgameRush;
   n.drops = !!n.drops;
   n.hostPlays = n.hostPlays !== false;
+  n.pickTaggers = !!n.pickTaggers;
   return n;
 }
 

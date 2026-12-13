@@ -2,7 +2,7 @@
 // (in online games) serves every other phone over encrypted relay messages.
 import { GameRoom } from '../engine/room';
 import type { Command, CommandResult, Fix, PlayerView, Profile, RoomState, Settings } from '../engine/types';
-import { SessionBase, defaultStore, type KeyStore, type VoiceClip } from './session';
+import { SessionBase, defaultStore, type KeyStore } from './session';
 import { RelayPool, pickRelays } from './nostr';
 import {
   importAesKey,
@@ -17,7 +17,7 @@ import {
   tryOpen,
   type KeyPair,
 } from './crypto';
-import { MAX_EVENT_BYTES, parseWire, type AudKey, type CmdBody, type FramePayload, type HelloBody, type VoiceBody, type WelcomeBody, type Wire } from './protocol';
+import { MAX_EVENT_BYTES, parseWire, type AudKey, type CmdBody, type FramePayload, type HelloBody, type SignalBody, type VoiceBody, type WelcomeBody, type Wire } from './protocol';
 
 export const HOST_SAVE_KEY = 'tq.host';
 const FRAME_MIN_GAP = 1200;
@@ -226,15 +226,30 @@ export class HostSession extends SessionBase {
     this.pool.publish(JSON.stringify(w));
   }
 
+  /** Voice broadcast: one clip, sealed with the everyone key, that every phone in the game plays. */
   override sendVoice(clip: { mime: string; data: string; dur: number }) {
     void (async () => {
-      if (!this.pool) return;
-      const a = this.room.audiences(this.pid);
-      if (!a.pub) return;
-      const aud = this.aud.get(a.pub);
+      if (!this.pool || this.closed) return;
+      this.syncAudiences();
+      const aud = this.aud.get('E');
       if (!aud) return;
       const body: VoiceBody = clip;
-      const w: Wire = { v: 1, k: 'v', pid: this.pid, aud: a.pub, ep: aud.ep, a: await seal(await aud.key, body) };
+      const w: Wire = { v: 1, k: 'v', pid: this.pid, aud: 'E', ep: aud.ep, a: await seal(await aud.key, body) };
+      this.pool.publish(JSON.stringify(w));
+    })();
+  }
+
+  override voiceRoom(): string | null {
+    return this.room.audiences(this.pid).pub;
+  }
+
+  override sendSignal(body: SignalBody) {
+    void (async () => {
+      if (!this.pool || this.closed) return;
+      const pub = this.room.audiences(this.pid).pub;
+      const aud = pub ? this.aud.get(pub) : undefined;
+      if (!pub || !aud) return;
+      const w: Wire = { v: 1, k: 's', pid: this.pid, aud: pub, ep: aud.ep, a: await seal(await aud.key, body) };
       this.pool.publish(JSON.stringify(w));
     })();
   }
@@ -281,14 +296,14 @@ export class HostSession extends SessionBase {
         fix = undefined;
         return;
       }
-      case 'v': {
-        const mine = this.room.audiences(this.pid).read;
-        if (!mine.includes(w.aud)) return;
+      case 's': {
+        // Voice chat signalling from the host's own team.
+        if (w.pid === this.pid || w.aud !== this.room.audiences(this.pid).pub || !this.room.player(w.pid)) return;
         const aud = this.aud.get(w.aud);
         if (!aud) return;
         const key = aud.ep === w.ep ? await aud.key : aud.prev?.ep === w.ep ? await aud.prev.key : undefined;
-        const body = await tryOpen<VoiceBody>(key, w.a);
-        if (body) this.onVoice?.({ from: w.pid, mime: body.mime, data: body.data, dur: body.dur, at: now } as VoiceClip);
+        const body = await tryOpen<SignalBody>(key, w.a);
+        if (body && typeof body.t === 'string' && typeof body.n === 'string') this.onSignal?.(w.pid, body);
         return;
       }
       default:

@@ -46,7 +46,7 @@ export async function phone(browser, { name, pos, base, query, scale = 1, errors
     isMobile: true,
     hasTouch: true,
     geolocation: { latitude: pos.lat, longitude: pos.lng, accuracy: 6 },
-    permissions: noGeo ? [] : ['geolocation'],
+    permissions: noGeo ? ['microphone'] : ['geolocation', 'microphone'],
     locale: 'en-GB',
     timezoneId: 'Europe/London',
   });
