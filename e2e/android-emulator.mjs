@@ -67,10 +67,12 @@ function serviceState() {
 /** The game service's foreground types (location = 0x8, microphone = 0x80), from dumpsys. */
 function serviceTypes() {
   const out = sh(`dumpsys activity services ${PKG}`);
-  return [...out.matchAll(/(?:foregroundServiceType|types)=(0x[0-9a-fA-F]+)/g)].map((m) => parseInt(m[1], 16));
+  return [...out.matchAll(/(?:foregroundServiceType|types|fgsType|ServiceType)=(0x[0-9a-fA-F]+)/gi)].map((m) => parseInt(m[1], 16));
 }
 function micService() {
-  return serviceTypes().some((t) => (t & 0x80) !== 0);
+  if (serviceTypes().some((t) => (t & 0x80) !== 0)) return true;
+  // Some Android versions spell the types out instead.
+  return /(?:types|ServiceType)[=:][^\n]*microphone/i.test(sh(`dumpsys activity services ${PKG}`));
 }
 
 const srv = await startServer({ root: join(ROOT, 'dist'), port: PORT, centre: CENTRE });
@@ -160,7 +162,12 @@ try {
     // call carries on with the screen off.
     const joined = await app.page.evaluate(() => window.__tq.call.join());
     assert(joined === 'ok', 'the app joins its team voice chat: ' + joined);
-    await waitFor(() => micService(), { timeout: 15_000, msg: 'GameService counts as a microphone service during the call' });
+    try {
+      await waitFor(() => micService(), { timeout: 15_000, msg: 'GameService counts as a microphone service during the call' });
+    } catch (e) {
+      console.log('--- service dump ---\n' + sh(`dumpsys activity services ${PKG}`).split('\n').filter((l) => /oreground|type|GameService/i.test(l)).join('\n'));
+      throw e;
+    }
     note(`${label}: in voice chat, service types ${serviceTypes().map((t) => '0x' + t.toString(16)).join(', ')}`);
 
     // Off screen: home button, screen off, then Doze.
