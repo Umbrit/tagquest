@@ -10,6 +10,7 @@ import { Avatar, BannerLogo, Btn, HoldButton, Icon, Segmented, Sheet, Toggle, fm
 import { ProfileEditor, profileValid } from '../ui/ProfileEditor';
 import { TrailSketch } from '../ui/TrailSketch';
 import { HowToSheet } from './HowTo';
+import { POINTS } from '../../engine/room';
 import { AndroidAppLink, AndroidAppSettings, AppUpdateBanner, GetAndroidApp } from '../ui/AndroidApp';
 import { inAndroidApp } from '../device/native';
 import { badges } from '../badges';
@@ -361,12 +362,7 @@ function RanksTab() {
 
       <div class="card">
         <div class="card-kicker">How points work</div>
-        <ul class="points-list">
-          <li>Runners: +2 for every 5 minutes free (up to 12), +8 for surviving to the end.</li>
-          <li>Taggers: +3 per tag, +8 for catching everyone.</li>
-          <li>Undercover: crew +2 per quest and +6 for a win; agents +4 per tag and +8 for a win.</li>
-          <li>Quest drops: +1 each. Tiny games (fewer than 2 players or under 3 minutes) don't count.</li>
-        </ul>
+        <PointsTable />
       </div>
 
       <div class="card">
@@ -629,6 +625,60 @@ function YouTab() {
           </div>
         </Sheet>
       )}
+    </div>
+  );
+}
+
+const POINT_GROUPS: { icon: string; role: string; cls: string; rows: [string, string][] }[] = [
+  {
+    icon: 'run',
+    role: 'Runners',
+    cls: 'runner',
+    rows: [
+      [`Every 5 min free (max ${POINTS.runnerTimeCap})`, `+${POINTS.runnerPer5Min}`],
+      ['Survive to the end', `+${POINTS.runnerSurvived}`],
+    ],
+  },
+  {
+    icon: 'tag',
+    role: 'Taggers',
+    cls: 'tagger',
+    rows: [
+      ['Each tag', `+${POINTS.perTag}`],
+      ['Catch everyone', `+${POINTS.taggerSweep}`],
+    ],
+  },
+  {
+    icon: 'eye',
+    role: 'Undercover',
+    cls: 'agent',
+    rows: [
+      ['Crew: each quest', `+${POINTS.crewPerQuest}`],
+      ['Crew: win', `+${POINTS.crewWin}`],
+      ['Agent: each tag', `+${POINTS.agentPerTag}`],
+      ['Agent: win', `+${POINTS.agentsWin}`],
+    ],
+  },
+  { icon: 'star', role: 'Anyone', cls: 'any', rows: [['Each quest drop', `+${POINTS.perDrop}`]] },
+];
+
+function PointsTable() {
+  return (
+    <div class="points-table">
+      {POINT_GROUPS.map((g) => (
+        <div class={`pt-group ${g.cls}`}>
+          <div class="pt-role">
+            <Icon name={g.icon} size={16} /> {g.role}
+          </div>
+          {g.rows.map(([what, pts]) => (
+            <div class="pt-row">
+              <span>{what}</span>
+              <b class="pt-chip">{pts}</b>
+            </div>
+          ))}
+        </div>
+      ))}
+      <p class="muted small">Games under 3 min or with 1 player don't count.</p>
     </div>
   );
 }
