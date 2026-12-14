@@ -1,6 +1,7 @@
 // Home: play (host, join), ranks (season and badges) and you (profile, history, settings).
 import { useEffect, useState } from 'preact/hooks';
 import { MODES, modeName } from '../../engine/settings';
+import type { Mode } from '../../engine/types';
 import { formatCode, isValidCode, normaliseCode } from '../../engine/words';
 import { formatDistance, formatSpeed } from '../../engine/geo';
 import { app, seasonEnds, seasonKey, useApp, type RoundRecord } from '../state';
@@ -17,7 +18,8 @@ import { badges } from '../badges';
 import { useFriends } from '../friends';
 import { FriendsTab } from './Friends';
 import { AccountCard } from './Account';
-import { InstallTile } from '../ui/Install';
+import { InstallRow } from '../ui/Install';
+import { ModeInfoSheet } from './ModeInfo';
 
 type Tab = 'play' | 'friends' | 'ranks' | 'you';
 
@@ -59,6 +61,7 @@ function PlayTab() {
   const [code, setCode] = useState(app.pendingJoin ?? '');
   const [busy, setBusy] = useState<string | null>(null);
   const [sheet, setSheet] = useState<null | 'howto' | 'plan'>(null);
+  const [modeInfo, setModeInfo] = useState<Mode | null>(null);
   const savedHost = app.savedHost();
   const savedJoin = app.savedJoin();
   const p = app.profile!;
@@ -175,15 +178,20 @@ function PlayTab() {
           <b>Plan a game</b>
           <small>Send a calendar invite</small>
         </button>
-        <InstallTile />
       </div>
 
+      <InstallRow />
+
+      <h4 class="modes-head">Game modes</h4>
       <div class="modes-strip">
         {MODES.map((m) => (
-          <div class={`mode-mini mm-${m.id}`}>
-            <b>{m.name}</b>
+          <button type="button" class={`mode-mini mm-${m.id}`} aria-label={`About ${m.name}`} onClick={() => setModeInfo(m.id)}>
+            <span class="mode-mini-top">
+              <b>{m.name}</b>
+              <Icon name="info" size={16} />
+            </span>
             <small>{m.tagline}</small>
-          </div>
+          </button>
         ))}
       </div>
 
@@ -193,6 +201,7 @@ function PlayTab() {
 
       {sheet === 'howto' && <HowToSheet onClose={() => setSheet(null)} />}
       {sheet === 'plan' && <PlanSheet onClose={() => setSheet(null)} />}
+      {modeInfo && <ModeInfoSheet mode={modeInfo} onClose={() => setModeInfo(null)} />}
     </div>
   );
 }
