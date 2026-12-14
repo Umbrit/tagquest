@@ -40,6 +40,24 @@ export function maskFC(shape: ZoneShape | undefined | null): FeatureCollection {
   return { type: 'FeatureCollection', features: [f] };
 }
 
+/** No-go areas (red, dashed). */
+export function nogoFC(list: ZoneShape[] | undefined): FeatureCollection {
+  const features: Feature[] = [];
+  for (const z of list ?? []) {
+    const ring = ringOf(z);
+    if (ring) features.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } });
+  }
+  return { type: 'FeatureCollection', features };
+}
+
+/** Labelled dots (replay tags). */
+export function marksFC(marks: { at: LatLng; color: string; label: string }[]): FeatureCollection {
+  return {
+    type: 'FeatureCollection',
+    features: marks.map((m) => ({ type: 'Feature', properties: { color: m.color, label: m.label }, geometry: { type: 'Point', coordinates: [m.at.lng, m.at.lat] } })),
+  };
+}
+
 export function ago(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
   const m = Math.floor(s / 60);

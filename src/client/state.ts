@@ -110,6 +110,12 @@ class AppStore {
   toasts: Toast[] = [];
   /** Code from an invite link waiting to be joined. */
   pendingJoin: string | null = null;
+  /** The waiting invite is a watch link. */
+  pendingWatch = false;
+  /** This phone's friend key, once the friends list has started. */
+  fpub: string | undefined;
+  /** Called when something worth backing up to the account changes (profile, settings, history). */
+  onDataChange?: () => void;
   private listeners = new Set<() => void>();
   private unsubSession: (() => void) | null = null;
   private recorded = new Set<string>();
@@ -131,6 +137,7 @@ class AppStore {
     this.profile = p;
     LS.set('tq.profile', p);
     this.emit();
+    this.onDataChange?.();
     const s = this.session;
     if (s && s.view?.phase === 'lobby') void s.send({ t: 'profile', ...p });
   }
@@ -140,6 +147,7 @@ class AppStore {
     LS.set('tq.prefs', this.prefs);
     setFeedbackPrefs(this.prefs.sound, this.prefs.vibrate);
     this.emit();
+    this.onDataChange?.();
   }
 
   toast(text: string, tone: Toast['tone'] = 'info', ms = 4200) {
@@ -207,6 +215,7 @@ class AppStore {
       online: true,
       relays: relayOverride(),
       seasonPts: this.prefs.ranksOn ? this.seasonPoints() : undefined,
+      fpub: this.fpub,
     });
     this.attach(s);
     return s;
@@ -219,9 +228,16 @@ class AppStore {
     return s;
   }
 
-  async join(code: string): Promise<RelayClientSession> {
+  async join(code: string, opts: { watch?: boolean } = {}): Promise<RelayClientSession> {
     this.endSession(false);
-    const s = await RelayClientSession.join({ code, profile: this.profileOrDefault(), seasonPts: this.prefs.ranksOn ? this.seasonPoints() : undefined, relays: relayOverride() });
+    const s = await RelayClientSession.join({
+      code,
+      profile: this.profileOrDefault(),
+      seasonPts: this.prefs.ranksOn ? this.seasonPoints() : undefined,
+      relays: relayOverride(),
+      watch: opts.watch,
+      fpub: this.fpub,
+    });
     this.attach(s);
     return s;
   }
@@ -304,6 +320,35 @@ class AppStore {
     };
     this.history = [rec, ...this.history].slice(0, 200);
     LS.set('tq.history', this.history);
+    this.onDataChange?.();
+  }
+
+  /** Rounds from an account backup join this phone's history (no duplicates, newest first). */
+  mergeHistory(recs: RoundRecord[]) {
+    if (!Array.isArray(recs) || !recs.length) return;
+    const have = new Set(this.history.map((h) => h.id));
+    const add = recs.filter((r) => r && typeof r.id === 'string' && !have.has(r.id) && typeof r.endedAt === 'number');
+    if (!add.length) return;
+    this.history = [...this.history, ...add].sort((a, b) => b.endedAt - a.endedAt).slice(0, 200);
+    LS.set('tq.history', this.history);
+    this.emit();
+  }
+
+  /** Profile and settings from the account (signing in on this phone). */
+  restoreFromAccount(profile: Profile | null | undefined, prefs: Partial<Prefs> | null | undefined) {
+    if (profile?.name) {
+      this.profile = { name: String(profile.name).slice(0, 24), emoji: avatarId(profile.emoji ?? ''), color: /^#[0-9a-fA-F]{6}$/.test(profile.color) ? profile.color : PLAYER_COLOURS[0] };
+      LS.set('tq.profile', this.profile);
+    }
+    if (prefs && typeof prefs === 'object') {
+      const keep: (keyof Prefs)[] = ['units', 'mapTheme', 'sound', 'vibrate', 'keepAwake', 'ranksOn', 'presets', 'lastSettings'];
+      const patch: Partial<Prefs> = {};
+      for (const k of keep) if (k in prefs) (patch as any)[k] = (prefs as any)[k];
+      this.prefs = { ...this.prefs, ...patch };
+      LS.set('tq.prefs', this.prefs);
+      setFeedbackPrefs(this.prefs.sound, this.prefs.vibrate);
+    }
+    this.emit();
   }
 
   /** Attach a trail recorded on this phone to the latest round (players record their own). */
@@ -312,6 +357,7 @@ class AppStore {
     if (!r || r.trail.length) return;
     r.trail = trail;
     LS.set('tq.history', this.history);
+    this.onDataChange?.();
   }
 }
 

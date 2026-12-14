@@ -318,8 +318,26 @@ function gameLayers(p: Palette, theme: MapTheme): LayerSpecification[] {
     { id: 'tq-zone-fill', type: 'fill', source: 'tq-zone', paint: { 'fill-color': p.zoneFill } },
     { id: 'tq-zone-glow', type: 'line', source: 'tq-zone', paint: { 'line-color': p.zone, 'line-width': 10, 'line-opacity': 0.18, 'line-blur': 4 } },
     { id: 'tq-zone-line', type: 'line', source: 'tq-zone', paint: { 'line-color': p.zone, 'line-width': 3 } },
+    { id: 'tq-nogo-fill', type: 'fill', source: 'tq-nogo', paint: { 'fill-color': '#FF5468', 'fill-opacity': 0.24 } },
+    { id: 'tq-nogo-line', type: 'line', source: 'tq-nogo', paint: { 'line-color': '#FF5468', 'line-width': 2.5, 'line-dasharray': [2, 1] } },
+    {
+      id: 'tq-nogo-label',
+      type: 'symbol',
+      source: 'tq-nogo',
+      minzoom: 14,
+      layout: { 'text-field': 'NO-GO', 'text-font': FONT_BOLD, 'text-size': 11, 'text-allow-overlap': false },
+      paint: { 'text-color': '#FF5468', 'text-halo-color': p.halo, 'text-halo-width': 1.6 },
+    },
     { id: 'tq-next-line', type: 'line', source: 'tq-next', paint: { 'line-color': p.next, 'line-width': 3, 'line-dasharray': [2, 1.5] } },
     { id: 'tq-trail', type: 'line', source: 'tq-trail', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 3.5, 'line-opacity': 0.85 } },
+    { id: 'tq-marks-dot', type: 'circle', source: 'tq-marks', paint: { 'circle-radius': 8, 'circle-color': ['get', 'color'], 'circle-stroke-width': 2.5, 'circle-stroke-color': '#FFFFFF' } },
+    {
+      id: 'tq-marks-label',
+      type: 'symbol',
+      source: 'tq-marks',
+      layout: { 'text-field': ['get', 'label'], 'text-font': FONT_BOLD, 'text-size': 11, 'text-offset': [0, 1.6], 'text-allow-overlap': true },
+      paint: { 'text-color': p.place, 'text-halo-color': p.halo, 'text-halo-width': 1.6 },
+    },
     { id: 'tq-quest-ring', type: 'circle', source: 'tq-quests', paint: { 'circle-radius': 16, 'circle-color': ['case', ['get', 'done'], '#22C55E', '#FFB020'], 'circle-opacity': 0.22, 'circle-stroke-width': 2, 'circle-stroke-color': ['case', ['get', 'done'], '#22C55E', '#FFB020'] } },
     { id: 'tq-quest-label', type: 'symbol', source: 'tq-quests', layout: { 'text-field': ['get', 'label'], 'text-font': FONT_BOLD, 'text-size': 11, 'text-offset': [0, 1.9], 'text-allow-overlap': true }, paint: { 'text-color': p.place, 'text-halo-color': p.halo, 'text-halo-width': 1.6 } },
     { id: 'tq-drop-ring', type: 'circle', source: 'tq-drops', paint: { 'circle-radius': 18, 'circle-color': '#FFB020', 'circle-opacity': 0.25, 'circle-stroke-width': 2.5, 'circle-stroke-color': '#FFB020' } },
@@ -406,7 +424,7 @@ function gameLayers(p: Palette, theme: MapTheme): LayerSpecification[] {
   ] as LayerSpecification[];
 }
 
-export const GAME_SOURCES = ['tq-mask', 'tq-zone', 'tq-next', 'tq-trail', 'tq-quests', 'tq-drops', 'tq-pings', 'tq-players', 'tq-edit'] as const;
+export const GAME_SOURCES = ['tq-mask', 'tq-zone', 'tq-nogo', 'tq-next', 'tq-trail', 'tq-marks', 'tq-quests', 'tq-drops', 'tq-pings', 'tq-players', 'tq-edit'] as const;
 export type GameSource = (typeof GAME_SOURCES)[number];
 
 export function buildStyle(theme: MapTheme, tileUrl = TILE_SOURCE_URL): StyleSpecification {

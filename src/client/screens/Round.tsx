@@ -11,7 +11,7 @@ import { app } from '../state';
 import { act } from '../ui/actions';
 import { Avatar, Btn, HoldButton, Icon, Sheet, fmtClock, useTicker } from '../ui/kit';
 import { MapView, type MapApi } from '../map/MapView';
-import { dropsFC, maskFC, pingsFC, playersFC, questsFC, trailFC, zoneFC } from '../map/geojson';
+import { dropsFC, maskFC, nogoFC, pingsFC, playersFC, questsFC, trailFC, zoneFC } from '../map/geojson';
 import { mapTheme, playerName, roleOf, teamColour, useLocator } from '../hooks';
 import { startCompass, stopCompass, cue } from '../device/feedback';
 import { VoiceRecorder, voiceSupported } from '../device/voice';
@@ -73,7 +73,19 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
     m.setData('tq-next', zoneFC(v.zone.next?.shape));
     m.setData('tq-drops', dropsFC(v.drops.filter((d) => d.for === 'any' || d.for === y.team)));
     m.setData('tq-quests', questsFC(v.quests));
+    m.setData('tq-nogo', nogoFC(v.settings.nogo));
   }, [ready, v.rev, theme]);
+
+  // No-go areas: buzz once on the way in, and keep a banner up until you're out.
+  const inNogo = !!fix && (v.settings.nogo ?? []).some((z) => signedDistance(z, fix) <= 0);
+  const wasInNogo = useRef(false);
+  useEffect(() => {
+    if (inNogo && !wasInNogo.current) {
+      cue('urgent');
+      app.toast("You're in a no-go area. Get out safely.", 'urgent', 5000);
+    }
+    wasInNogo.current = inNogo;
+  }, [inNogo]);
 
   const secondTick = Math.floor(Date.now() / 1000);
   useEffect(() => {
@@ -250,6 +262,11 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
         {v.paused && v.paused.reason === 'host' && (
           <div class="banner b-info">
             <Icon name="pause" size={18} /> Paused by the host. Stay where you are.
+          </div>
+        )}
+        {inNogo && (
+          <div class="banner b-urgent">
+            <Icon name="nogo" size={18} /> NO-GO AREA. Leave it the way you came in, safely.
           </div>
         )}
         {y.outOfZone && alive && (

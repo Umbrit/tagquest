@@ -12,6 +12,7 @@ import { TrailSketch } from '../ui/TrailSketch';
 import { makeRoundCard } from '../ui/roundCard';
 import { shareOrCopy } from '../device/feedback';
 import { teamColour } from '../hooks';
+import { ReplayView } from './Replay';
 
 export function winnerText(v: PlayerView, r: RoundResult): string {
   switch (r.winner) {
@@ -55,6 +56,9 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
   const mine = r.standings.find((x) => x.pid === v.me);
   const won = mine ? winnerIsMine(v, mine.team, mine.startTeam, mine.undercover) : null;
   const [busy, setBusy] = useState(false);
+  const [replay, setReplay] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const rp = s.replay && s.replay.round === v.round ? s.replay : null;
   const undercover = v.settings.mode === 'undercover';
   const winTeam = r.winner === 'runner' || r.winner === 'crew' ? 'runner' : r.winner === 'tagger' || r.winner === 'agents' ? 'tagger' : null;
 
@@ -179,7 +183,26 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
       </div>
 
       <div class="over-actions">
-        <Btn icon="share" big block disabled={busy || !mine} onClick={share}>
+        {isHost && s.status.state !== 'closed' && (
+          <Btn
+            icon="replay"
+            big
+            block
+            disabled={starting}
+            onClick={async () => {
+              setStarting(true);
+              const r = await act(s, { t: 'rematch' }, false);
+              setStarting(false);
+              if (r.ok) app.toast('Rematch! Same players, same rules.', 'good', 2500);
+            }}
+          >
+            {starting ? 'Starting…' : 'Rematch now'}
+          </Btn>
+        )}
+        <Btn kind={isHost ? 'ghost' : 'primary'} icon="map" big block disabled={!rp} onClick={() => setReplay(true)}>
+          {rp ? 'Watch the replay' : 'Loading the replay…'}
+        </Btn>
+        <Btn kind="ghost" icon="share" big block disabled={busy || !mine} onClick={share}>
           {busy ? 'Making your card…' : 'Share round card'}
         </Btn>
         {s.status.state === 'closed' ? (
@@ -191,7 +214,7 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
           </>
         ) : isHost ? (
           <Btn kind="ghost" big block icon="play" onClick={() => void act(s, { t: 'lobby' }, false)}>
-            Back to lobby for another round
+            Back to lobby to change things
           </Btn>
         ) : (
           <div class="waiting">
@@ -205,8 +228,9 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
         )}
       </div>
       <p class="muted small center">
-        <Icon name="eye" size={14} /> Locations from this game are not kept. Your route stays only on your phone.
+        <Icon name="eye" size={14} /> The replay is only on the phones in this game, until the next round. Your own route stays in your history.
       </p>
+      {replay && rp && <ReplayView replay={rp} nogo={v.settings.nogo} onClose={() => setReplay(false)} />}
     </div>
   );
 }

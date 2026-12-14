@@ -135,3 +135,33 @@ describe('live public relays', () => {
     }
   }, 150_000);
 });
+
+// 3) Friends over the real relays: a request and accept while both phones are open, then an invite to a phone
+//    that was closed when it was sent (stored, expiring app-data events, kind 30078).
+import { FriendsHub } from '../../src/net/friends';
+
+describe('friends over the public relays', () => {
+  it('delivers requests live and invites to a phone that opens later', async () => {
+    const prof = (name: string) => () => ({ name, emoji: 'fox', color: '#2F6BFF' });
+    const a = await FriendsHub.create({ store: new MemoryStore(), profile: prof('Live A') });
+    const bStore = new MemoryStore();
+    const b = await FriendsHub.create({ store: bStore, profile: prof('Live B') });
+    a.connect();
+    b.connect();
+    await sleep(3000);
+    await a.add(b.pub);
+    expect(await until(() => b.friend(a.pub)?.status === 'in', 20000)).toBe(true);
+    await b.accept(a.pub);
+    expect(await until(() => a.friend(b.pub)?.status === 'friend', 20000)).toBe(true);
+    b.close();
+    await a.invite([b.pub], { code: 'LIVE23' });
+    await sleep(4000);
+    const b2 = await FriendsHub.create({ store: bStore, profile: prof('Live B') });
+    b2.connect();
+    const stored = await until(() => b2.invites().some((i) => i.code === 'LIVE23'), 25000);
+    if (stored) note('friends: stored invite reached a phone that opened later');
+    else warn('friends: no relay returned the stored invite (kind 30078); invites only reach open phones');
+    a.close();
+    b2.close();
+  }, 90000);
+});

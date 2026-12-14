@@ -99,6 +99,8 @@ export interface Settings {
   undercover: UndercoverRule;
   /** Units for display. */
   units: 'metric' | 'imperial';
+  /** No-go areas the host marked (roads, car parks, private land): phones buzz when a player walks into one. */
+  nogo: ZoneShape[];
 }
 
 export interface Profile {
@@ -259,6 +261,17 @@ export interface PlayerState extends Profile {
   codeMisses?: number[];
   /** Left mid-round, then came back to watch until the next round. */
   watching?: boolean;
+  /** Only watching: never gets a team, follows every round live. */
+  spectator?: boolean;
+  /** The player's friend key, so others in the game can add them as a friend. */
+  fpub?: string;
+  /** Battery level (0–100) the phone last reported, and whether it was charging. */
+  battery?: number;
+  charging?: boolean;
+  /** Lowest battery warning already sent to the host (15 or 5). */
+  batteryWarned?: number;
+  /** Where and when (wall clock) the player was caught, for the replay. */
+  caughtAt?: { lat: number; lng: number; t: number };
 }
 
 export interface PausedState {
@@ -336,6 +349,12 @@ export interface PublicPlayer {
   /** Infection: started as a runner and was turned into a tagger. */
   infected?: boolean;
   seasonPts?: number;
+  /** Only watching (no team). */
+  spectator?: boolean;
+  /** Friend key (for "Add friend"). */
+  fpub?: string;
+  /** Battery level, shown to the host only, when the phone reports it. */
+  battery?: number;
 }
 
 export interface LivePos {
@@ -449,7 +468,23 @@ export type Command =
   | { t: 'power'; power: PowerId }
   | { t: 'leave' }
   | { t: 'here' }
-  | { t: 'seasonPts'; pts: number };
+  | { t: 'seasonPts'; pts: number }
+  | { t: 'watch'; on: boolean }
+  | { t: 'battery'; pct: number; charging?: boolean }
+  | { t: 'rematch' };
+
+/** Everything needed to play a finished round back on the map (sent once, after the round). */
+export interface Replay {
+  round: number;
+  mode: Mode;
+  /** Wall clock when the round started and ended. Every time below is seconds after `start`. */
+  start: number;
+  end: number;
+  headSec: number;
+  players: { pid: string; name: string; emoji: string; color: string; team: Team; agent?: boolean; pts: [number, number, number][] }[];
+  tags: { t: number; pid: string; by?: string; how?: CaughtHow; lat: number; lng: number }[];
+  zones: { t: number; shape: ZoneShape }[];
+}
 
 export interface CommandResult {
   ok: boolean;

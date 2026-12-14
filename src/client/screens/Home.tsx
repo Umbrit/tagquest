@@ -13,16 +13,22 @@ import { HowToSheet } from './HowTo';
 import { AndroidAppLink, AndroidAppSettings, AppUpdateBanner, GetAndroidApp } from '../ui/AndroidApp';
 import { inAndroidApp } from '../device/native';
 import { badges } from '../badges';
+import { useFriends } from '../friends';
+import { FriendsTab } from './Friends';
+import { InstallTile } from '../ui/Install';
 
-type Tab = 'play' | 'ranks' | 'you';
+type Tab = 'play' | 'friends' | 'ranks' | 'you';
 
 export function Home() {
   useApp();
+  const hub = useFriends();
   const [tab, setTab] = useState<Tab>('play');
+  const waiting = hub ? hub.friends().filter((f) => f.status === 'in').length + hub.invites().length : 0;
   return (
     <div class="screen home">
       <div class="home-scroll">
         {tab === 'play' && <PlayTab />}
+        {tab === 'friends' && <FriendsTab />}
         {tab === 'ranks' && <RanksTab />}
         {tab === 'you' && <YouTab />}
       </div>
@@ -30,6 +36,7 @@ export function Home() {
         {(
           [
             ['play', 'play', 'Play'],
+            ['friends', 'people', 'Friends'],
             ['ranks', 'trophy', 'Ranks'],
             ['you', 'user', 'You'],
           ] as [Tab, string, string][]
@@ -37,6 +44,7 @@ export function Home() {
           <button class={`tab ${tab === id ? 'on' : ''}`} onClick={() => setTab(id)} aria-current={tab === id}>
             <Icon name={icon} />
             <span>{label}</span>
+            {id === 'friends' && waiting > 0 && <span class="tab-badge">{waiting}</span>}
           </button>
         ))}
       </nav>
@@ -162,6 +170,7 @@ function PlayTab() {
           <b>Plan a game</b>
           <small>Send a calendar invite</small>
         </button>
+        <InstallTile />
       </div>
 
       <div class="modes-strip">

@@ -1,5 +1,8 @@
 // First run: welcome, profile, safety promise and location permission.
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import { accountsOn, useAccount } from '../account';
+import { AccountCard } from './Account';
+import { Sheet } from '../ui/kit';
 import { AVATARS, PLAYER_COLOURS } from '../../engine/words';
 import { app, type Profile } from '../state';
 import { locator } from '../device/locator';
@@ -16,6 +19,16 @@ export function Onboarding() {
   const [safe, setSafe] = useState(false);
   const [age, setAge] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [signin, setSignin] = useState(false);
+  const acc = useAccount();
+  // Signed in on this phone: the profile comes from the account, so skip to the safety rules.
+  useEffect(() => {
+    if (signin && acc.user && !acc.syncing && app.profile) {
+      setSignin(false);
+      setP(app.profile);
+      setStep(2);
+    }
+  }, [signin, acc.user, acc.syncing, app.profile]);
 
   const finish = () => {
     app.setPrefs({ onboarded: true, ageOk: true });
@@ -57,6 +70,16 @@ export function Onboarding() {
           >
             Let's play
           </Btn>
+          {accountsOn && (
+            <button type="button" class="link-btn ob-signin" onClick={() => setSignin(true)}>
+              I already have an account
+            </button>
+          )}
+          {signin && (
+            <Sheet title="Sign in" onClose={() => setSignin(false)}>
+              <AccountCard initial="in" />
+            </Sheet>
+          )}
         </div>
       )}
 
