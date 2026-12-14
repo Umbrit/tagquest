@@ -1125,14 +1125,50 @@ body.in-round:has(.sheet-wrap, .huddle, .reveal) .toasts {
   color: var(--ice);
   font-variant-numeric: tabular-nums;
 }
-.points-list {
-  margin: 0;
-  padding-left: 18px;
-  color: var(--muted);
-  font-size: 0.9rem;
+.points-table {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
 }
-.points-list li {
-  margin: 4px 0;
+.points-table > p {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+}
+.pt-group {
+  --c: var(--sky);
+  padding: 10px 12px;
+  border-radius: var(--radius-s);
+  background: rgba(47, 107, 255, 0.1);
+  border: 1px solid var(--line);
+}
+.pt-group.runner { --c: var(--runner); }
+.pt-group.tagger { --c: var(--tagger); }
+.pt-group.agent { --c: var(--amber); }
+.pt-role {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: var(--c);
+  margin-bottom: 4px;
+}
+.pt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.pt-chip {
+  min-width: 34px;
+  text-align: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--c) 18%, transparent);
+  color: var(--c);
+  font-variant-numeric: tabular-nums;
 }
 .badges {
   display: grid;
@@ -1768,17 +1804,52 @@ body.in-round:has(.sheet-wrap, .huddle, .reveal) .toasts {
 .howto {
   list-style: none;
   padding: 0;
-  margin: 0;
+  margin: 0 0 6px;
 }
 .howto li {
   display: flex;
-  gap: 14px;
-  padding: 10px 0;
+  gap: 12px;
+  padding: 8px 0;
   border-bottom: 1px solid var(--line);
 }
+.howto li:last-child {
+  border-bottom: 0;
+}
+.howto li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.howto li span {
+  color: var(--muted);
+  font-size: 0.92rem;
+}
 .howto .icon {
+  flex: none;
   color: var(--sky);
   margin-top: 2px;
+}
+.howto-lead {
+  color: var(--muted);
+  font-size: 0.92rem;
+  margin: 0 0 2px;
+}
+.howto-team {
+  font-style: normal;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-left: 8px;
+  vertical-align: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--runner);
+  background: rgba(25, 211, 255, 0.14);
+}
+.howto-team.tagger {
+  color: var(--tagger);
+  background: rgba(255, 79, 123, 0.14);
 }
 
 /* ---------- zone editor ---------- */
