@@ -173,6 +173,10 @@ await step('the install button shows when the browser offers it', async () => {
   });
   await D.page.getByRole('button', { name: /Install app/ }).waitFor();
   await D.shot('f-12-install.png');
+  await D.page.getByRole('button', { name: 'About Undercover' }).click();
+  await D.page.getByText('A zone, and 3 or more players.').waitFor();
+  await D.shot('f-12b-mode-info.png');
+  await D.page.getByRole('button', { name: 'Close' }).click();
   await D.page.getByRole('button', { name: 'Friends' }).click();
   await sleep(300);
   await D.shot('f-13-friends-empty.png');

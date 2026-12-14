@@ -6,6 +6,26 @@ import iconUrl from '../brand/icon.svg';
 import './android-app.css';
 
 const HIDE_KEY = 'tq.androidCardHidden';
+const CARD_EVENT = 'tq-android-card';
+let cardShown = false;
+
+/** True while the "Get the Android app" card is on screen: the home-screen install row then stays out of the way. */
+export function useAndroidCardShown(): boolean {
+  const [shown, setShown] = useState(cardShown);
+  useEffect(() => {
+    const on = () => setShown(cardShown);
+    window.addEventListener(CARD_EVENT, on);
+    on();
+    return () => window.removeEventListener(CARD_EVENT, on);
+  }, []);
+  return shown;
+}
+
+function setCardShown(v: boolean) {
+  if (cardShown === v) return;
+  cardShown = v;
+  window.dispatchEvent(new Event(CARD_EVENT));
+}
 
 /** True once a release with the APK is out (never in the Android app itself). */
 function useReleased(wanted: boolean): boolean {
@@ -34,7 +54,12 @@ export function GetAndroidApp() {
     }
   });
   const released = useReleased(androidBrowser() && !hidden);
-  if (!androidBrowser() || hidden || !released) return null;
+  const show = androidBrowser() && !hidden && released;
+  useEffect(() => {
+    setCardShown(show);
+    return () => setCardShown(false);
+  }, [show]);
+  if (!show) return null;
   return (
     <div class="card android-card" data-testid="get-android-app">
       <img class="android-crest" src={iconUrl} alt="" />

@@ -842,20 +842,130 @@ body.in-round:has(.sheet-wrap, .huddle, .reveal) .toasts {
   color: var(--muted);
   font-size: 0.8rem;
 }
+/* Install row: slim, full width, under the two Home tiles (the tile grid stays even whether it shows or not). */
+.install-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: -4px 0 16px;
+  padding-right: 6px;
+  border-radius: var(--radius);
+  background: linear-gradient(90deg, rgba(47, 107, 255, 0.22), var(--surface) 75%);
+  border: 1px solid var(--line);
+}
+.install-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 6px 10px 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+.install-crest {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgba(2, 8, 30, 0.45);
+}
+.install-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.install-text small {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.install-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+.install-close {
+  width: 36px;
+  height: 36px;
+  color: var(--muted);
+}
 .modes-strip {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
+.modes-head {
+  margin: 4px 2px 8px;
+}
 .mode-mini {
-  padding: 14px;
+  padding: 12px 12px 12px 14px;
   border-radius: 16px;
   background: var(--surface);
   border: 1px solid var(--line);
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 4px;
+  text-align: left;
+  color: inherit;
 }
+.mode-mini-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.mode-mini-top .icon {
+  flex: none;
+  color: var(--muted);
+  opacity: 0.8;
+}
+.mode-mini:active {
+  transform: scale(0.98);
+}
+.mode-sheet-tag {
+  margin: 0 0 4px;
+  font-family: var(--display);
+  font-size: 0.95rem;
+  color: var(--sky);
+}
+.mode-facts li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mode-facts li > div span {
+  color: var(--muted);
+  line-height: 1.4;
+}
+.mode-facts li:last-child {
+  border-bottom: 0;
+}
+/* Mode info sheet: the mode's colour washes in from the top-left, over the usual sheet blue. */
+.sheet.ms-classic {
+  background: linear-gradient(160deg, rgba(47, 107, 255, 0.45), transparent 45%), linear-gradient(180deg, #13306f, #0c1f55);
+}
+.sheet.ms-infection {
+  background: linear-gradient(160deg, rgba(46, 212, 122, 0.3), transparent 45%), linear-gradient(180deg, #13306f, #0c1f55);
+}
+.sheet.ms-surge {
+  background: linear-gradient(160deg, rgba(255, 176, 32, 0.3), transparent 45%), linear-gradient(180deg, #13306f, #0c1f55);
+}
+.sheet.ms-undercover {
+  background: linear-gradient(160deg, rgba(255, 79, 123, 0.3), transparent 45%), linear-gradient(180deg, #13306f, #0c1f55);
+}
+
 .mode-mini b {
   font-family: var(--display);
   font-size: 0.95rem;

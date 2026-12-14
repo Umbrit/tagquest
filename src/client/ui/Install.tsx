@@ -1,10 +1,15 @@
 // "Install app": add Tag Quest to the home screen. Chrome and Edge (Android, desktop) offer a real install prompt,
-// which the page keeps until the player taps the button; iPhone Safari has no prompt, so the tile shows the
-// two taps that do it. Hidden once installed, and inside the Android app.
+// which the page keeps until the player taps the button; iPhone Safari has no prompt, so the row shows the
+// taps that do it. A slim full-width row under the Home tiles, so the tile grid stays even whether it shows or not.
+// Hidden once installed, inside the Android app, while the "Get the Android app" card shows, and after "Not now".
 import { useEffect, useReducer, useState } from 'preact/hooks';
 import { inAndroidApp } from '../device/native';
 import { Icon, Sheet } from './kit';
 import { app } from '../state';
+import { useAndroidCardShown } from './AndroidApp';
+import iconUrl from '../brand/icon.svg';
+
+const HIDE_KEY = 'tq.installRowHidden';
 
 let deferred: any = null;
 const listeners = new Set<() => void>();
@@ -37,16 +42,24 @@ function isIos(): boolean {
   return /iPhone|iPad|iPod/.test(ua) || (ua.includes('Macintosh') && navigator.maxTouchPoints > 1);
 }
 
-export function InstallTile() {
+export function InstallRow() {
   const [, force] = useReducer((x: number) => x + 1, 0);
   const [help, setHelp] = useState(false);
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem(HIDE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const androidCard = useAndroidCardShown();
   useEffect(() => {
     listeners.add(force as any);
     // The offer may have come between the first render and now.
     force(0);
     return () => void listeners.delete(force as any);
   }, []);
-  if (inAndroidApp() || isStandalone()) return null;
+  if (hidden || androidCard || inAndroidApp() || isStandalone()) return null;
   const canPrompt = !!deferred;
   if (!canPrompt && !isIos()) return null;
   const install = async () => {
@@ -61,11 +74,32 @@ export function InstallTile() {
   };
   return (
     <>
-      <button class="tile tile-install" onClick={install}>
-        <Icon name="download" />
-        <b>Install app</b>
-        <small>Opens full screen, loads fast</small>
-      </button>
+      <div class="install-row" data-testid="install-row">
+        <button type="button" class="install-main" onClick={install}>
+          <img class="install-crest" src={iconUrl} alt="" />
+          <span class="install-text">
+            <b>Install app</b>
+            <small>Opens full screen, loads fast</small>
+          </span>
+          <span class="install-pill" aria-hidden="true">
+            <Icon name="download" size={16} />
+            Install
+          </span>
+        </button>
+        <button
+          type="button"
+          class="icon-btn install-close"
+          aria-label="Not now"
+          onClick={() => {
+            try {
+              localStorage.setItem(HIDE_KEY, '1');
+            } catch {}
+            setHidden(true);
+          }}
+        >
+          <Icon name="close" size={18} />
+        </button>
+      </div>
       {help && (
         <Sheet title="Add Tag Quest to your home screen" onClose={() => setHelp(false)}>
           <ol class="install-steps">
