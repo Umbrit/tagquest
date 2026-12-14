@@ -10,12 +10,18 @@ import { Onboarding } from './screens/Onboarding';
 import { Home } from './screens/Home';
 import { Game } from './screens/Game';
 import { Toasts } from './ui/Toasts';
+import { readFriendHash, startFriends } from './friends';
+import { relayOverride } from './config';
+import { FriendPrompts } from './screens/Friends';
+import { startAccount } from './account';
+import { startBattery } from './device/battery';
 
-function readInvite(): string | null {
-  const m = location.hash.match(/#\/join\/([A-Za-z0-9 -]{6,9})/) || location.search.match(/[?&]join=([A-Za-z0-9 -]{6,9})/);
+function readInvite(): { code: string; watch: boolean } | null {
+  const w = location.hash.match(/#\/watch\/([A-Za-z0-9 -]{6,9})/);
+  const m = w || location.hash.match(/#\/join\/([A-Za-z0-9 -]{6,9})/) || location.search.match(/[?&]join=([A-Za-z0-9 -]{6,9})/);
   if (!m) return null;
   const code = normaliseCode(decodeURIComponent(m[1]));
-  return isValidCode(code) ? code : null;
+  return isValidCode(code) ? { code, watch: !!w } : null;
 }
 
 function clearInvite() {
@@ -34,11 +40,13 @@ export function App() {
   // Invite links and resuming after a reload.
   useEffect(() => {
     const onHash = () => {
-      const code = readInvite();
-      if (!code) return;
+      if (readFriendHash()) return;
+      const inv = readInvite();
+      if (!inv) return;
       clearInvite();
-      if (app.session?.code === code) return;
-      app.pendingJoin = code;
+      if (app.session?.code === inv.code) return;
+      app.pendingJoin = inv.code;
+      app.pendingWatch = inv.watch;
       app.emit();
     };
     onHash();
@@ -86,8 +94,21 @@ export function App() {
     }
     if (app.session) return; // already in another game: Home shows the code ready to join after leaving
     app.pendingJoin = null;
-    void app.join(code);
+    const watch = app.pendingWatch;
+    app.pendingWatch = false;
+    void app.join(code, { watch });
   }, [ready, app.pendingJoin, app.session]);
+
+  // Accounts (when switched on): picks up a signed-in player, and a sign-in link from an email.
+  useEffect(() => {
+    startAccount();
+    startBattery();
+  }, []);
+
+  // Friends list (and game invites from friends) once the player has a profile.
+  useEffect(() => {
+    if (ready) void startFriends(relayOverride());
+  }, [ready]);
 
   // GPS starts once onboarding is done (the browser asks for permission the first time).
   useEffect(() => {
@@ -97,6 +118,7 @@ export function App() {
   return (
     <>
       {!ready ? <Onboarding /> : app.session ? <Game key={app.session.code + app.session.kind} s={app.session} /> : <Home />}
+      {ready && <FriendPrompts />}
       <Toasts />
     </>
   );

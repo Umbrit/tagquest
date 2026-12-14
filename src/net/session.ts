@@ -1,7 +1,7 @@
 // What the UI talks to. A session is one phone's seat in one game, whatever carries the data:
 // HostSession (this phone runs the referee) or
 // RelayClientSession (joined someone else's game over encrypted relay messages).
-import type { Command, CommandResult, Fix, LivePos, PlayerView } from '../engine/types';
+import type { Command, CommandResult, Fix, LivePos, PlayerView, Replay } from '../engine/types';
 import type { SignalBody } from './protocol';
 
 export type ConnState = 'connecting' | 'online' | 'waiting-host' | 'offline' | 'error' | 'closed';
@@ -58,6 +58,8 @@ export abstract class SessionBase {
   code: string;
   pid: string;
   view: PlayerView | null = null;
+  /** The last finished round, for the replay (null until a round ends). */
+  replay: Replay | null = null;
   status: ConnStatus = { state: 'connecting' };
   /** Referee clock minus local clock (ms). */
   offset = 0;

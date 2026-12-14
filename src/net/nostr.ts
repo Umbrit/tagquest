@@ -84,6 +84,12 @@ export interface PoolOptions {
   onStatus?: (connected: number, relays: RelayInfo[]) => void;
   WebSocketImpl?: typeof WebSocket;
   log?: (msg: string) => void;
+  /** Custom subscription filters (default: this topic's ephemeral kind). Events must carry an x tag in `topics`. */
+  filters?: () => object[];
+  /** Extra x-tag values to accept (with `filters`). */
+  topics?: string[];
+  /** Extra event kinds to accept (with `filters`). */
+  kinds?: number[];
   /** Dead-socket detection timings (tests shorten them). */
   timing?: { watchEveryMs?: number; quietMs?: number; probeMs?: number };
 }
@@ -172,8 +178,7 @@ export class RelayPool {
       c.backoff = 1000;
       c.lastRxAt = Date.now();
       c.probeAt = undefined;
-      const filter = { kinds: [this.kind], '#x': [this.topic], since: Math.floor(Date.now() / 1000) - 30 };
-      ws.send(JSON.stringify(['REQ', c.subId, filter]));
+      ws.send(JSON.stringify(['REQ', c.subId, ...this.filters()]));
       const now = Date.now();
       this.queue = this.queue.filter((q) => now - q.at < QUEUE_TTL_MS);
       for (const q of this.queue) this.sendTo(c, q.ev);
@@ -217,8 +222,8 @@ export class RelayPool {
     const [type, a, b, reason] = msg;
     if (type === 'EVENT') {
       const ev = b as NostrEvent;
-      if (!ev || typeof ev.content !== 'string' || ev.kind !== this.kind) return;
-      if (!ev.tags?.some((t) => t[0] === 'x' && t[1] === this.topic)) return;
+      if (!ev || typeof ev.content !== 'string' || !this.acceptsKind(ev.kind)) return;
+      if (!ev.tags?.some((t) => t[0] === 'x' && this.acceptsTopic(t[1]))) return;
       c.received++;
       if (this.seen.has(ev.id)) return;
       this.remember(ev.id);
@@ -262,9 +267,21 @@ export class RelayPool {
     }
   }
 
+  private filters(): object[] {
+    return this.opts.filters ? this.opts.filters() : [{ kinds: [this.kind], '#x': [this.topic], since: Math.floor(Date.now() / 1000) - 30 }];
+  }
+
+  private acceptsKind(k: number): boolean {
+    return k === this.kind || !!this.opts.kinds?.includes(k);
+  }
+
+  private acceptsTopic(x: string): boolean {
+    return x === this.topic || !!this.opts.topics?.includes(x);
+  }
+
   private req(c: Conn) {
     try {
-      c.ws?.send(JSON.stringify(['REQ', c.subId, { kinds: [this.kind], '#x': [this.topic], since: Math.floor(Date.now() / 1000) - 30 }]));
+      c.ws?.send(JSON.stringify(['REQ', c.subId, ...this.filters()]));
     } catch {}
   }
 
@@ -357,8 +374,8 @@ export class RelayPool {
   }
 
   /** Sign and send a message to every connected relay (queued briefly if none are connected yet). */
-  publish(content: string): string {
-    const ev = this.signer.sign({ kind: this.kind, created_at: Math.floor(Date.now() / 1000), tags: [['x', this.topic]], content });
+  publish(content: string, opts?: { kind?: number; tags?: string[][] }): string {
+    const ev = this.signer.sign({ kind: opts?.kind ?? this.kind, created_at: Math.floor(Date.now() / 1000), tags: opts?.tags ?? [['x', this.topic]], content });
     this.remember(ev.id);
     const open = this.conns.filter((c) => c.state === 'open');
     if (open.length === 0 || open.length < this.conns.filter((c) => c.state !== 'retired').length) {

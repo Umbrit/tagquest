@@ -37,12 +37,35 @@ Each phone signs its relay events with a throwaway key made for that game, and t
 
 The message format is in `src/net/protocol.ts`; a browser test checks that every event the relays receive contains only the allowed envelope fields, random ids and ciphertext (no names, coordinates or chat text).
 
+## Friends without a server
+
+Every phone makes a lasting **friend key** (ECDH P-256) the first time it opens Tag Quest. Its **inbox** is a topic made from that key (SHA-256), so relays see only a random-looking topic, never the key or a name.
+
+- **Adding a friend:** your friend QR code and link carry your public friend key (`#/friend/<key>/<name>`). Players in a game also see each other's friend keys (inside the encrypted views), so "Add friend" works from the lobby. A request goes to the other phone's inbox; they accept or decline. Two requests crossing count as a yes.
+- **Messages** (`src/net/friends.ts`): request, accept, decline, remove, game invite and "invite opened", each sealed with AES-GCM under a key only the two friends can derive (ECDH between their friend keys). The sender's public friend key travels in the clear so the other phone can derive that key.
+- **Delivery:** each message is published twice to a fixed set of 4 relays: as an ephemeral event (instant, if the friend's phone is open) and as a stored, expiring app-data event (NIP-78 kind 30078 with a NIP-40 expiration: 2 hours for invites, 14 days for requests), so a friend who opens the app later still gets it. Messages are handled once (their ids are remembered).
+- **Invites** carry the game code; the friend's phone shows a pop-up with **Join** (or **Watch**), so nobody types a code.
+
+## After a round: replay and rematch
+
+When a round ends, the host's phone sends every phone a **replay** once, in its own sealed frame: each player's route (thinned to at most 1,500 points in all), where and when each tag happened, and the zone stages. The replay screen plays it back on the map with a scrubber. The host's **Rematch** goes back to the lobby and starts the next round with the same players and rules in one step.
+
+## Watching, battery and no-go areas
+
+- **Watchers** (from a watch link `#/watch/CODE`, or "Just watching" in the lobby) never get a team and see every player live, like a refereeing host.
+- **Battery:** where the browser offers the Battery Status API (Android), each phone tells the referee its level when it changes by 5 points or crosses 15% or 5%; the host gets one alert at 15% and one at 5% per player (again after a recharge). Only the host's view carries other players' battery levels.
+- **No-go areas** are part of the house rules (up to 12 circles). Each phone checks its own position against them and buzzes on the way in.
+
+## Accounts (optional)
+
+Accounts use Supabase (email and password). When `src/client/account-config.ts` has a project URL and key, the Friends tab offers sign up and sign in, and one row per player (`players`: id, data, updated_at, protected by row level security so only that player can read or change it) holds their profile, settings, round history, friends list and friend key, so everything follows them to a new phone. Games never go through it. With the config empty, accounts are switched off and nothing else changes.
+
 ## Privacy and data
 
 - **Location** is shared only during a round (head start, hunt, huddles), only with the players the rules allow, and only through encrypted messages that relays don't keep.
 - **The host's phone** saves the running game in its own browser storage so a reload doesn't end it. It's deleted when the host ends the game, or after 6 hours idle.
 - **Your history** (rounds, stats, route sketches, badges, season points) is stored only on your phone. *You → Hold to delete all my Tag Quest data* wipes it.
-- **No accounts, no analytics, no ads, no cookies.** The only outside services are the relays (encrypted messages) and OpenFreeMap (map tiles, which reveal roughly which area you're looking at, like any web map).
+- **Accounts are optional; no analytics, no ads.** Without an account, the only outside services are the relays (encrypted messages) and OpenFreeMap (map tiles, which reveal roughly which area you're looking at, like any web map). With an account, your profile, history and friends list are also kept in your Supabase account row.
 - **Safety:** the SOS button calls 999 / 112, shows your coordinates and Plus Code, and can alert everyone (pausing the round and sharing your location with the whole game). Sign-up asks players to confirm they're 13 or older (younger players with a parent or carer) and to accept the safety rules: never chase into roads, stay out of private property, railways and water, play in public places and stick to lit areas after dark.
 
 ## The map
@@ -62,6 +85,7 @@ To move to fully self-hosted maps later, a UK-only extract can be built with [Pl
 |---|---|
 | `npm test` | 84 unit and multiplayer tests: every rule in the engine (pings, zones, shrink/surge, out-of-zone, tags and codes, infection, undercover, huddles, powers, scoring, saved games), full encrypted games between phones over a local relay, and the guide for AI assistants (covers every mode, power, character and badge, quotes the game's real numbers, and makes valid llms.txt, Markdown, HTML, JSON-LD and sitemap). |
 | `npm run e2e` | Real Chromium "phones" with fake GPS play complete games on a synthetic map: onboarding, joining by code and invite link, rules, zone drawing, a Classic round to a sweep, Infection, SOS pause, radio isolation between teams, Undercover with a secret tag and a huddle vote, checks that the map has no credit button and there's no practice mode, the encrypted-envelope privacy check, and the AI guide (the built llms.txt, llms-full.txt, index.md, robots.txt and sitemap, the page without JavaScript, and the head links and JSON-LD). Screenshots go to `e2e/out/`. |
+| `node e2e/features.mjs` | Browser phones try the Dec 14 features: adding a friend from a link, inviting a friend into a game with no code, a watch link, a low-battery alert on the host, a no-go area and its warning, saved presets, the replay and rematch, and the install button. |
 | `npm run test:live` | From the internet: each public relay accepts and forwards events, a full game runs over the real relays, and the map tiles, layers and fonts load. |
 
 CI (`.github/workflows/ci.yml`) runs all of these on every push. Pushing to `main` also deploys the site to GitHub Pages (`.github/workflows/deploy.yml`).

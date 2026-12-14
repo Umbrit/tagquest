@@ -1,11 +1,14 @@
 // A tiny Nostr relay for local development and tests. Passes ephemeral events (kinds 20000–29999)
-// to current subscribers, like public relays do. Optional chaos: latency, drops, rate limits.
+// to current subscribers, like public relays do, and keeps other events (in memory) for later
+// subscribers. Optional chaos: latency, drops, rate limits.
 //   node tools/nostr-relay.mjs [port]
 import { WebSocketServer } from 'ws';
 
 export function startRelay({ port = 7447, latencyMs = 0, dropRate = 0, rateLimitPerMin = 0, log = false, capture = false } = {}) {
   const wss = new WebSocketServer({ port });
   const clients = new Set();
+  /** Stored (non-ephemeral) events, newest last. */
+  const stored = [];
   /** Raw event contents seen (when capture is on), for privacy checks in tests. */
   const captured = [];
   const stats = { events: 0, delivered: 0, dropped: 0, limited: 0, bytes: 0, maxEvent: 0, connections: 0 };
@@ -18,6 +21,7 @@ export function startRelay({ port = 7447, latencyMs = 0, dropRate = 0, rateLimit
       if (!ev.tags.some((t) => t[0] === tag && vals.includes(t[1]))) return false;
     }
     if (f.authors && !f.authors.includes(ev.pubkey)) return false;
+    if (f.since && ev.created_at < f.since) return false;
     return true;
   };
 
@@ -37,6 +41,7 @@ export function startRelay({ port = 7447, latencyMs = 0, dropRate = 0, rateLimit
       const [type, a, ...rest] = msg;
       if (type === 'REQ') {
         c.subs.set(a, rest);
+        for (const ev of stored) if (rest.some((f) => matches(f, ev))) ws.send(JSON.stringify(['EVENT', a, ev]));
         ws.send(JSON.stringify(['EOSE', a]));
       } else if (type === 'CLOSE') {
         c.subs.delete(a);
@@ -59,6 +64,10 @@ export function startRelay({ port = 7447, latencyMs = 0, dropRate = 0, rateLimit
         stats.bytes += size;
         stats.maxEvent = Math.max(stats.maxEvent, size);
         ws.send(JSON.stringify(['OK', ev.id, true, '']));
+        if (!(ev.kind >= 20000 && ev.kind < 30000)) {
+          stored.push(ev);
+          if (stored.length > 5000) stored.shift();
+        }
         if (dropRate > 0 && Math.random() < dropRate) {
           stats.dropped++;
           return;
@@ -89,6 +98,7 @@ export function startRelay({ port = 7447, latencyMs = 0, dropRate = 0, rateLimit
     stats,
     clients,
     captured,
+    stored,
     /** Current connections stay open but go silent (a half-open socket after a network change). */
     freezeAll() {
       for (const c of clients) c.zombie = true;

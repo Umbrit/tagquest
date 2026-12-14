@@ -13,11 +13,14 @@ import { QrCode } from '../ui/qr';
 import { MapView, type MapApi } from '../map/MapView';
 import { maskFC, zoneFC } from '../map/geojson';
 import { shareOrCopy } from '../device/feedback';
-import { inviteLink, mapTheme, useLocator } from '../hooks';
+import { inviteLink, mapTheme, useLocator, watchLink } from '../hooks';
 import { ZoneEditor } from './ZoneEditor';
 import { RulesSheet, rulesSummary } from './RulesSheet';
+import { AddPlayerFriend, InviteFriendsSheet } from './Friends';
+import { NoGoEditor } from './NoGoEditor';
+import { nogoFC } from '../map/geojson';
 
-type Open = null | 'invite' | 'mode' | 'rules' | 'zone' | 'leave' | { player: string };
+type Open = null | 'invite' | 'friends' | 'mode' | 'rules' | 'zone' | 'nogo' | 'leave' | { player: string };
 
 export function ConnChip({ s }: { s: SessionBase }) {
   const st = s.status;
@@ -47,7 +50,7 @@ export function GpsLine() {
   return <div class="gps-line ok">📍 GPS ready (±{Math.round(f.acc)} m)</div>;
 }
 
-function MiniMap({ zone }: { zone: ZoneShape }) {
+function MiniMap({ zone, nogo }: { zone: ZoneShape; nogo: ZoneShape[] }) {
   const api = useRef<MapApi | null>(null);
   const [ready, setReady] = useState(false);
   const loc = useLocator();
@@ -56,9 +59,10 @@ function MiniMap({ zone }: { zone: ZoneShape }) {
     if (!m) return;
     m.setData('tq-zone', zoneFC(zone));
     m.setData('tq-mask', maskFC(zone));
+    m.setData('tq-nogo', nogoFC(nogo));
     if (zone.kind !== 'none') m.fitShape(zone, 18);
     else if (loc.fix) m.flyTo(loc.fix, 14);
-  }, [ready, JSON.stringify(zone)]);
+  }, [ready, JSON.stringify(zone), JSON.stringify(nogo)]);
   const centre = zone.kind === 'circle' ? zone.c : zone.kind === 'poly' ? zone.pts[0] : loc.fix ?? undefined;
   return (
     <div class="mini-map">
@@ -80,6 +84,7 @@ function MiniMap({ zone }: { zone: ZoneShape }) {
 function teamTag(p: PublicPlayer, v: PlayerView): Team | null {
   if (v.settings.mode === 'undercover' || !v.settings.pickTaggers) return null;
   if (p.isHost && !v.settings.hostPlays) return null;
+  if (p.spectator) return null;
   return p.forced === 'tagger' ? 'tagger' : 'runner';
 }
 
@@ -94,7 +99,8 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
   const mode = MODES.find((m) => m.id === set.mode)!;
   const me = v.players.find((p) => p.id === v.me);
   // Only phones that are connected get a team when the round starts (the referee checks the same).
-  const players = v.players.filter((p) => p.id !== v.hostId || set.hostPlays);
+  const players = v.players.filter((p) => (p.id !== v.hostId || set.hostPlays) && !p.spectator);
+  const nogo = set.nogo ?? [];
   const participants = players.filter((p) => p.connected);
   const offline = players.filter((p) => !p.connected);
   const minPlayers = set.mode === 'undercover' ? 3 : 2;
@@ -150,8 +156,11 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
           <Btn icon="share" onClick={share}>
             Invite
           </Btn>
+          <Btn kind="ghost" icon="people" onClick={() => setOpen('friends')}>
+            Friends
+          </Btn>
           <Btn kind="ghost" icon="qr" onClick={() => setOpen('invite')}>
-            QR code
+            QR
           </Btn>
         </div>
 
@@ -197,7 +206,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
           <ul class="player-list">
             {v.players.map((p) => (
               <li class="player-li">
-                <button class="player-row" disabled={!isHost || p.id === v.me} onClick={() => setOpen({ player: p.id })}>
+                <button class="player-row" disabled={p.id === v.me} onClick={() => setOpen({ player: p.id })}>
                   <Avatar emoji={p.emoji} color={p.color} size={38} />
                   <span class="pr-name">
                     {p.name}
@@ -206,6 +215,12 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
                   </span>
                   <span class="pr-side">
                     {p.isHost && !set.hostPlays && <span class="pill">Referee</span>}
+                    {p.spectator && <span class="pill">Watching</span>}
+                    {isHost && p.battery != null && p.battery <= 20 && (
+                      <span class={`pill pill-battery ${p.battery <= 10 ? 'low' : ''}`} title="Battery">
+                        <Icon name="battery" size={13} /> {p.battery}%
+                      </span>
+                    )}
                     {!isHost && teamTag(p, v) && <span class={`pill pill-${teamTag(p, v)}`}>{teamTag(p, v) === 'tagger' ? 'Tagger' : 'Runner'}</span>}
                     <span class={`conn-dot ${p.connected ? 'on' : ''}`} title={p.connected ? 'Connected' : 'Not connected'} />
                   </span>
@@ -224,10 +239,22 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
             ))}
           </ul>
           {v.players.length < 2 && <p class="muted small">Share the code so friends can join.</p>}
+          {!isHost && me && (
+            <div class="watch-toggle">
+              <Segmented<'play' | 'watch'>
+                value={me.spectator ? 'watch' : 'play'}
+                onChange={(m) => void act(s, { t: 'watch', on: m === 'watch' })}
+                options={[
+                  { id: 'play', label: 'Playing', icon: 'run' },
+                  { id: 'watch', label: 'Just watching', icon: 'eye' },
+                ]}
+              />
+            </div>
+          )}
         </div>
 
         <div class="card zone-card">
-          <MiniMap zone={set.zone} />
+          <MiniMap zone={set.zone} nogo={nogo} />
           <div class="zone-meta">
             <div>
               <div class="card-kicker">Zone</div>
@@ -245,6 +272,17 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
             {isHost && (
               <Btn kind="ghost" icon="edit" onClick={() => setOpen('zone')}>
                 Edit
+              </Btn>
+            )}
+          </div>
+          <div class="nogo-meta">
+            <span>
+              <Icon name="nogo" size={16} /> {nogo.length ? `${nogo.length} no-go area${nogo.length === 1 ? '' : 's'}` : 'No no-go areas'}
+              <small class="muted"> · phones buzz if someone walks in</small>
+            </span>
+            {isHost && (
+              <Btn kind="ghost" icon={nogo.length ? 'edit' : 'plus'} onClick={() => setOpen('nogo')}>
+                {nogo.length ? 'Edit' : 'Add'}
               </Btn>
             )}
           </div>
@@ -314,8 +352,34 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
                 Copy code
               </Btn>
             </div>
+            <Btn
+              kind="quiet"
+              icon="eye"
+              onClick={async () => {
+                const r = await shareOrCopy({ title: 'Tag Quest', text: `Watch my Tag Quest game live (code ${formatCode(v.code)})`, url: watchLink(v.code) });
+                if (r === 'copied') app.toast('Watch link copied', 'good', 2000);
+              }}
+            >
+              Share a watch link
+            </Btn>
+            <p class="muted small">Watchers don't play: they follow every player live on the map.</p>
           </div>
         </Sheet>
+      )}
+
+      {open === 'friends' && <InviteFriendsSheet code={v.code} mode={set.mode} onClose={() => setOpen(null)} />}
+
+      {open === 'nogo' && isHost && (
+        <NoGoEditor
+          initial={nogo}
+          zone={set.zone}
+          units={set.units}
+          onClose={() => setOpen(null)}
+          onSave={(list) => {
+            patch({ nogo: list });
+            setOpen(null);
+          }}
+        />
       )}
 
       {open === 'mode' && (
@@ -371,7 +435,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
         </Sheet>
       )}
 
-      {selected && isHost && (
+      {selected && (
         <Sheet
           title={
             <span class="row gap-s">
@@ -380,17 +444,20 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
           }
           onClose={() => setOpen(null)}
         >
-          <div class="sheet-actions">
-            <HoldButton
-              icon="close"
-              onHold={() => {
-                void act(s, { t: 'kick', pid: selected.id }, `${selected.name} was removed`);
-                setOpen(null);
-              }}
-            >
-              Hold to remove from game
-            </HoldButton>
-          </div>
+          <AddPlayerFriend fpub={selected.fpub} name={selected.name} />
+          {isHost && (
+            <div class="sheet-actions">
+              <HoldButton
+                icon="close"
+                onHold={() => {
+                  void act(s, { t: 'kick', pid: selected.id }, `${selected.name} was removed`);
+                  setOpen(null);
+                }}
+              >
+                Hold to remove from game
+              </HoldButton>
+            </div>
+          )}
         </Sheet>
       )}
     </div>

@@ -29,6 +29,8 @@ jobs:
           for i in 1 2 3; do npx -y playwright@1.63.0 install --with-deps chromium && break; [ "$i" = 3 ] && exit 1; sleep 15; done
       - name: Browser tests (multi-phone games)
         run: NODE_PATH="$(npm root -g)" npm run e2e
+      - name: Browser test of friends, replay, rematch, no-go areas and more
+        run: NODE_PATH="$(npm root -g)" node e2e/features.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

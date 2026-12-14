@@ -36,6 +36,10 @@ export interface ClientOptions {
   WebSocketImpl?: typeof WebSocket;
   log?: (m: string) => void;
   pid?: string;
+  /** Join only to watch. */
+  watch?: boolean;
+  /** This phone's friend key. */
+  fpub?: string;
   /** How often a quiet phone tells the host it's still here (tests shorten it). */
   keepaliveMs?: number;
 }
@@ -149,7 +153,7 @@ export class RelayClientSession extends SessionBase {
   private async sendHello() {
     if (!this.pool || this.closed) return;
     this.lastHelloAt = this.lastSentAt = Date.now();
-    const body: HelloBody = { profile: this.opts.profile, seasonPts: this.opts.seasonPts, resume: this.resume, app: 'tq-web-1' };
+    const body: HelloBody = { profile: this.opts.profile, seasonPts: this.opts.seasonPts, resume: this.resume, app: 'tq-web-1', ...(this.opts.watch ? { watch: true } : {}), ...(this.opts.fpub ? { fpub: this.opts.fpub } : {}) };
     const w: Wire = { v: 1, k: 'h', pid: this.pid, pub: this.kp.pub, d: await seal(this.rk, body) };
     this.pool.publish(JSON.stringify(w));
   }
@@ -275,6 +279,7 @@ export class RelayClientSession extends SessionBase {
               p.resolve(a.res);
             }
           }
+        if (payload.replay && Array.isArray(payload.replay.players)) this.replay = payload.replay;
         if (payload.view) this.acceptView(payload.view);
         this.updateState();
         return;

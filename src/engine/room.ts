@@ -19,6 +19,7 @@ import type {
   PublicPlayer,
   QuestSpot,
   RoomState,
+  Replay,
   RoundResult,
   Settings,
   Standing,
@@ -108,11 +109,21 @@ export interface RoomOptions {
   seed?: number;
   settings?: Partial<Settings>;
   maxPlayers?: number;
+  hostFpub?: string;
 }
 
 export interface JoinOptions {
   seasonPts?: number;
+  /** Join only to watch (from a watch link). */
+  watch?: boolean;
+  /** The player's friend key. */
+  fpub?: string;
 }
+
+const cleanFpub = (k: unknown): string | undefined => (typeof k === 'string' && /^[A-Za-z0-9+/=]{80,100}$/.test(k) ? k : undefined);
+
+/** Most route points a replay carries, shared between all players (keeps the one message small). */
+export const REPLAY_POINTS = 1500;
 
 function blankPlayer(id: string, p: Profile, now: number): PlayerState {
   return {
@@ -177,7 +188,7 @@ export class GameRoom {
     };
     this.rng = new Rng(this.s.rng);
     this.maxPlayers = opts.maxPlayers ?? MAX_PLAYERS_RELAY;
-    this.join(opts.hostId, opts.host, opts.now);
+    this.join(opts.hostId, opts.host, opts.now, { fpub: opts.hostFpub });
   }
 
   static restore(state: RoomState, maxPlayers = MAX_PLAYERS_RELAY): GameRoom {
@@ -185,6 +196,7 @@ export class GameRoom {
     r.s = state;
     r.rng = new Rng(state.rng);
     r.maxPlayers = maxPlayers;
+    if (!Array.isArray(state.settings.nogo)) state.settings.nogo = [];
     // Bots were removed: in a game saved with bots, they count as having left.
     for (const p of Object.values(state.players)) {
       if (p.id.startsWith('bot-') && p.status !== 'left') {
@@ -256,7 +268,7 @@ export class GameRoom {
   }
   isSpectator(p: PlayerState): boolean {
     if (!this.playing && this.s.phase !== 'over') return false;
-    return p.team === null || p.status === 'caught' || p.status === 'left' || p.status === 'ghost';
+    return !!p.spectator || p.team === null || p.status === 'caught' || p.status === 'left' || p.status === 'ghost';
   }
 
   addFeed(item: Omit<FeedItem, 'id' | 't' | 'g'>, now: number) {
@@ -285,6 +297,7 @@ export class GameRoom {
         existing.color = profile.color || existing.color;
       }
       if (opts.seasonPts != null) existing.seasonPts = opts.seasonPts;
+      if (cleanFpub(opts.fpub)) existing.fpub = cleanFpub(opts.fpub);
       this.touch();
       return { ok: true };
     }
@@ -292,13 +305,16 @@ export class GameRoom {
     if (count >= this.maxPlayers) return { ok: false, error: 'full', msg: 'This game is full.' };
     const p = blankPlayer(id, { name: cleanName(profile.name), emoji: profile.emoji || 'fox', color: profile.color || PLAYER_COLOURS[count % PLAYER_COLOURS.length] }, now);
     p.seasonPts = opts.seasonPts;
+    if (opts.watch) p.spectator = true;
+    p.fpub = cleanFpub(opts.fpub);
     if (this.playing) {
       // Late joiners watch until the next round.
       p.team = null;
     }
     this.s.players[id] = p;
     this.s.order.push(id);
-    if (id !== this.s.hostId) this.addFeed({ kind: 'system', to: 'all', text: `${p.name} joined` + (this.playing ? ' (watching until the next round)' : '') }, now);
+    if (id !== this.s.hostId)
+      this.addFeed({ kind: 'system', to: 'all', text: `${p.name} joined` + (p.spectator ? ' to watch' : this.playing ? ' (watching until the next round)' : '') }, now);
     this.touch();
     return { ok: true };
   }
@@ -490,6 +506,26 @@ export class GameRoom {
       case 'here':
         // A phone saying it is still here (quiet lobbies send nothing else).
         return { ok: true };
+      case 'watch': {
+        const e = inLobby();
+        if (e) return e;
+        if (host && cmd.on) return { ok: false, error: 'host', msg: 'To watch as the host, turn off "Host plays" in the rules.' };
+        p.spectator = cmd.on ? true : undefined;
+        if (cmd.on) p.forced = null;
+        this.touch();
+        return { ok: true, msg: cmd.on ? "You're watching. You'll follow every round live." : "You're playing the next round." };
+      }
+      case 'battery':
+        return this.battery(p, cmd.pct, !!cmd.charging, now);
+      case 'rematch': {
+        const e = needHost();
+        if (e) return e;
+        if (this.s.phase !== 'over') return { ok: false, error: 'not-over' };
+        this.backToLobby(now);
+        const r = this.start(now);
+        if (!r.ok) return { ok: false, error: r.error, msg: `${r.msg ?? "Couldn't start."} You're back in the lobby.` };
+        return { ok: true };
+      }
       case 'leave': {
         if (host && this.playing) {
           this.finish(now, 'none', 'host');
@@ -504,7 +540,7 @@ export class GameRoom {
 
   // ---------- round lifecycle ----------
   participants(): PlayerState[] {
-    return this.players().filter((p) => p.status !== 'left' && p.connected && (p.id !== this.s.hostId || this.s.settings.hostPlays));
+    return this.players().filter((p) => p.status !== 'left' && p.connected && !p.spectator && (p.id !== this.s.hostId || this.s.settings.hostPlays));
   }
 
   start(now: number): CommandResult {
@@ -541,6 +577,7 @@ export class GameRoom {
       p.outSinceG = undefined;
       p.exposed = false;
       p.caughtG = undefined;
+      p.caughtAt = undefined;
       p.caughtBy = undefined;
       p.caughtHow = undefined;
       p.tags = 0;
@@ -773,6 +810,8 @@ export class GameRoom {
     if (r.status !== 'free') return;
     const g = this.gameNow(now);
     r.caughtG = g;
+    if (r.fix) r.caughtAt = { lat: r.fix.lat, lng: r.fix.lng, t: now };
+    else r.caughtAt = undefined;
     r.caughtBy = by?.id;
     r.caughtHow = how;
     r.survivedMs = Math.max(0, g - this.headMs);
@@ -1350,6 +1389,53 @@ export class GameRoom {
     return out;
   }
 
+  // ---------- battery ----------
+  /** A phone reports its battery. The host hears once at 15% and once at 5% (again after a recharge). */
+  private battery(p: PlayerState, pct: number, charging: boolean, now: number): CommandResult {
+    if (!Number.isFinite(pct)) return { ok: false, error: 'bad-battery' };
+    pct = Math.max(0, Math.min(100, Math.round(pct)));
+    p.battery = pct;
+    p.charging = charging;
+    if (charging || pct > 25) p.batteryWarned = undefined;
+    else {
+      const level = pct <= 5 ? 5 : pct <= 15 ? 15 : 0;
+      if (level && (p.batteryWarned == null || level < p.batteryWarned)) {
+        p.batteryWarned = level;
+        if (p.id !== this.s.hostId)
+          this.addFeed({ kind: 'warn', to: this.s.hostId, text: `${p.name}'s battery is at ${pct}%.${level === 5 ? ' Their phone may switch off soon.' : ''}`, alert: true, tone: 'info' }, now);
+      }
+    }
+    this.touch();
+    return { ok: true };
+  }
+
+  // ---------- replay ----------
+  /** The finished round, ready to play back on the map. Null until the round is over. */
+  replay(): Replay | null {
+    const r = this.s.result;
+    if (this.s.phase !== 'over' || !r || this.s.startedAt == null) return null;
+    const start = this.s.startedAt;
+    const sec = (t: number) => Math.max(0, Math.round((t - start) / 1000));
+    const played = this.players().filter((p) => p.startTeam);
+    const each = Math.max(40, Math.floor(REPLAY_POINTS / Math.max(1, played.length)));
+    const players = played.map((p) => {
+      const src = p.trail;
+      const step = Math.max(1, Math.ceil(src.length / each));
+      const pts = src.filter((_, i) => i % step === 0 || i === src.length - 1).map((f) => [sec(f.t), Math.round(f.lat * 1e5) / 1e5, Math.round(f.lng * 1e5) / 1e5] as [number, number, number]);
+      return { pid: p.id, name: p.name, emoji: p.emoji, color: p.color, team: p.startTeam!, ...(this.undercover ? { agent: p.agent } : {}), pts };
+    });
+    const tags = played
+      .filter((p) => p.caughtAt)
+      .map((p) => ({ t: sec(p.caughtAt!.t), pid: p.id, by: p.caughtBy, how: p.caughtHow, lat: Math.round(p.caughtAt!.lat * 1e5) / 1e5, lng: Math.round(p.caughtAt!.lng * 1e5) / 1e5 }))
+      .sort((a, b) => a.t - b.t);
+    const zones: Replay['zones'] = this.s.zoneStages.length
+      ? this.s.zoneStages.filter((z) => z.at <= r.endedG).map((z) => ({ t: Math.round(z.at / 1000), shape: z.shape }))
+      : this.s.settings.zone.kind !== 'none'
+        ? [{ t: 0, shape: this.s.settings.zone }]
+        : [];
+    return { round: this.s.round, mode: this.s.settings.mode, start, end: r.endedAt, headSec: Math.round(this.headMs / 1000), players, tags, zones };
+  }
+
   // ---------- visibility ----------
   /** Which encrypted channel a player publishes live positions on, and which they can read. */
   /**
@@ -1415,6 +1501,9 @@ export class GameRoom {
         agent,
         infected: s.mode === 'infection' && p.startTeam === 'runner' && p.team === 'tagger' ? true : undefined,
         seasonPts: p.seasonPts,
+        spectator: p.spectator || undefined,
+        fpub: p.fpub,
+        battery: id === this.s.hostId && p.battery != null && !p.charging ? p.battery : undefined,
       };
     });
 

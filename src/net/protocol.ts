@@ -1,6 +1,6 @@
 // Wire format for serverless (relay) games. Everything private is sealed (AES-GCM) before it
 // leaves the phone; relays only ever see random ids and ciphertext.
-import type { Command, CommandResult, Fix, PlayerView, Profile } from '../engine/types';
+import type { Command, CommandResult, Fix, PlayerView, Profile, Replay } from '../engine/types';
 
 export const PROTOCOL = 1;
 
@@ -11,6 +11,10 @@ export interface HelloBody {
   /** Secret from a previous welcome, to rejoin the same seat from a new key. */
   resume?: string;
   app?: string;
+  /** Join only to watch. */
+  watch?: boolean;
+  /** Friend key, so other players can add this one as a friend. */
+  fpub?: string;
 }
 
 export interface WelcomeBody {
@@ -37,6 +41,8 @@ export interface FramePayload {
   keys?: { pub: AudKey | null; read: AudKey[] };
   /** The host is closing the game. */
   bye?: string;
+  /** The finished round's routes and tags, sent once per round. */
+  replay?: Replay;
 }
 
 /** The host's voice broadcast: a short clip every phone in the game plays (sealed with the everyone key 'E'). */

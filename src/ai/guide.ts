@@ -7,10 +7,13 @@
 //   <noscript>     the same guide as HTML inside index.html, for readers that don't run JavaScript
 //   JSON-LD, robots.txt and sitemap.xml
 // The same text goes to people and machines: nothing here is hidden from players or shown only to bots.
-import { HEAD_STEPS, MAX_POLY_POINTS, MAX_POLY_SPAN_M, MAX_PLAYERS_RELAY, MIN_PLAYERS, MODES, PING_STEPS, PRESETS, RADIUS_STEPS, ROUND_STEPS, defaultSettings } from '../engine/settings';
+import { HEAD_STEPS, MAX_NOGO, MAX_POLY_POINTS, MAX_POLY_SPAN_M, MAX_PLAYERS_RELAY, MIN_PLAYERS, MODES, PING_STEPS, PRESETS, RADIUS_STEPS, ROUND_STEPS, defaultSettings } from '../engine/settings';
 import { POINTS, POWER_INFO, RULES, RUNNER_POWERS, TAGGER_POWERS } from '../engine/room';
 import { AVATARS, AVATAR_NAMES, PLAYER_COLOURS, QUICK_CHIPS } from '../engine/words';
 import { BADGES } from '../client/badges';
+import { SUPABASE_KEY, SUPABASE_URL } from '../client/account-config';
+
+const accountsOn = !!(SUPABASE_URL && SUPABASE_KEY);
 
 /** Where the game lives. Change this (and nothing else here) if the site moves. */
 export const SITE_URL = 'https://umbrit.github.io/tagquest/';
@@ -285,7 +288,7 @@ export function guideSections(): Section[] {
       title: 'After a round: results and points',
       blocks: [
         {
-          p: 'When a round ends, everyone sees who won and why (for example "Clean sweep! Taggers caught everyone." or "Time! Runners win: somebody\'s still free."), the standings with points, and their own stats: time free, tags, distance, top speed and points. Each player can share a **round card**: an image with their result, stats and the route they ran. The host can take everyone back to the lobby for another round.',
+          p: 'When a round ends, everyone sees who won and why (for example "Clean sweep! Taggers caught everyone." or "Time! Runners win: somebody\'s still free."), the standings with points, and their own stats: time free, tags, distance, top speed and points. Each player can share a **round card**: an image with their result, stats and the route they ran. **Watch the replay** plays the whole round back on the map: everyone\'s routes, where and when each tag happened, and the zone as it shrank or jumped, with a scrubber and 10×, 30× or 60× speed. The host can start a **rematch** in one tap (same players, same rules) or take everyone back to the lobby to change things.',
         },
         { h3: 'How points work' },
         {
@@ -309,6 +312,20 @@ export function guideSections(): Section[] {
         { h3: `Badges (${BADGES.length})` },
         { ul: BADGES.map((b) => `**${b.name}**: ${b.desc}.`) },
         { p: 'Your history (every round, with stats and a sketch of your route) is kept on your phone.' },
+      ],
+    },
+    {
+      id: 'friends',
+      title: 'Friends',
+      blocks: [
+        {
+          ul: [
+            '**Add friends** by showing your friend QR code (Home → Friends → My friend code), sending your friend link, or tapping a player in a game and choosing Add friend. They get a request to accept.',
+            '**Invite friends into a game with one tap:** in the lobby, tap Friends and Invite. Friends with Tag Quest open get a pop-up with a Join button; others see the invite when they next open it (for 2 hours). Nobody types a code.',
+            'Players can also choose **Just watching** in the lobby, or open a watch link: watchers get no team and follow every player live on the map.',
+            'Friend requests and invites are end-to-end encrypted messages between the two phones, sent through the same public relays as games.' + (accountsOn ? ' With an account, your friends list follows you to a new phone.' : ''),
+          ],
+        },
       ],
     },
     {
@@ -340,10 +357,12 @@ export function guideSections(): Section[] {
             ['Host', 'Plays (default) or referees only.'],
             ['Undercover', `Agents: auto or a set number. Quests: ${u.quests} by default.`],
             ['Units', 'Metric or imperial.'],
+            ['No-go areas', `Up to ${MAX_NOGO} spots the host taps on the map (a busy road, a car park, a building site). A phone that walks into one buzzes and shows a warning. Default: none.`],
           ],
         },
+        { p: '**Your presets:** the host can save the current mode, rules, zone and no-go areas under a name (on their phone) and use them again in one tap.' },
         {
-          p: 'Other host tools: invite by code, QR code or link; pick the taggers; remove a player; rule a runner tagged or undo a tag; pause, resume or end a round; end the game. **Plan a game** (on the home screen) makes a calendar invite with the time, place and link to send to friends.',
+          p: 'Other host tools: invite by code, QR code, link, or straight to friends from your friends list; share a **watch link** for people who want to follow the game live without playing; see when a player\'s battery is low (15% and 5%); pick the taggers; remove a player; rule a runner tagged or undo a tag; pause, resume or end a round; end the game. **Plan a game** (on the home screen) makes a calendar invite with the time, place and link to send to friends.',
         },
       ],
     },
@@ -353,7 +372,9 @@ export function guideSections(): Section[] {
       blocks: [
         {
           ul: [
-            "**No accounts, no ads, no analytics, no cookies.** Your profile, history, stats and badges stay on your phone. You → **Hold to delete all my Tag Quest data** wipes them.",
+            accountsOn
+              ? '**Accounts are optional; no ads, no analytics.** Without an account your profile, history, stats, badges and friends stay on your phone. With a free account (email and password) they are also saved to your account so they follow you to any phone; only you can read your account data, and you can delete it any time. Live locations never go to the account.'
+              : "**No accounts, no ads, no analytics, no cookies.** Your profile, history, stats, badges and friends list stay on your phone. You → **Hold to delete all my Tag Quest data** wipes them.",
             "**The host's phone is the referee.** It runs the rules and sends each phone only what that player is allowed to see, so even a modified app can't reveal hidden players.",
             '**Phones talk through public Nostr relays** with short-lived messages that the relays pass on and do not store. Everything private (names, chat, positions) is end-to-end encrypted; the relays only see random ids and scrambled data.',
             '**Location is shared only during a round**, only with the players the rules allow, and is never stored on a server.',
@@ -375,7 +396,7 @@ export function guideSections(): Section[] {
             "**In a browser, keep Tag Quest open with the screen on during a round.** Phones pause web apps when the screen locks. Tag Quest asks the phone to stay awake, and **Pocket mode** darkens the screen while alerts still sound. The Android app lifts this limit: rounds keep going with the screen off.",
             "The host's phone matters most: if it sleeps or loses signal, the game waits for it and catches up when it's back. A host using the Android app keeps refereeing with the screen off.",
             'iPhones do not vibrate for web apps, so Tag Quest plays sounds instead.',
-            'GPS and a bright screen use battery: charge up before a long game, or bring a power bank.',
+            'GPS and a bright screen use battery: charge up before a long game, or bring a power bank. On Android, Tag Quest warns you at 20% and 10%, and tells the host when a player drops to 15% and 5% (iPhones don\'t share their battery level with websites).',
             `The map covers the UK only for now. Up to ${MAX_PLAYERS_RELAY} players per game.`,
           ],
         },
@@ -387,7 +408,7 @@ export function guideSections(): Section[] {
       blocks: [
         {
           ul: [
-            '**Android (Chrome):** open the site, tap the ⋮ menu, then **Install app** or **Add to Home screen**.',
+            '**Android (Chrome):** open the site and tap **Install app** on the home screen (or the ⋮ menu, then **Install app** or **Add to Home screen**).',
             '**iPhone (Safari):** open the site, tap **Share**, then **Add to Home Screen**.',
             'It then opens full screen from its own icon. The app itself loads without signal, but games need a connection.',
             `**Or, on Android, get the Tag Quest app:** download [TagQuest.apk](${ANDROID_APK_URL}) (see the next section).`,

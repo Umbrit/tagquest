@@ -54,6 +54,8 @@ export interface HostOptions {
   autoTick?: boolean;
   seed?: number;
   log?: (m: string) => void;
+  /** The host's friend key. */
+  fpub?: string;
   /** How long a phone can stay silent before it counts as gone (tests shorten it). */
   peerTimeoutMs?: number;
 }
@@ -68,6 +70,8 @@ interface Peer {
   lastFeedId: number;
   lastPhase: string;
   needFrame: boolean;
+  /** Round whose replay this phone already has. */
+  replayRound?: number;
   acks: { id: number; res: CommandResult }[];
   done: Map<number, CommandResult>;
   bye?: string;
@@ -121,7 +125,7 @@ export class HostSession extends SessionBase {
     let room: GameRoom;
     if (opts.saved) room = GameRoom.restore(opts.saved.room);
     else {
-      room = new GameRoom({ code: opts.code, hostId: opts.pid, host: opts.profile, now, settings: opts.settings, seed: opts.seed });
+      room = new GameRoom({ code: opts.code, hostId: opts.pid, host: opts.profile, now, settings: opts.settings, seed: opts.seed, hostFpub: opts.fpub });
       if (opts.seasonPts != null) room.apply(opts.pid, { t: 'seasonPts', pts: opts.seasonPts }, now);
     }
     const h = new HostSession(opts, room);
@@ -163,7 +167,11 @@ export class HostSession extends SessionBase {
 
   /** Recompute the host's own view. */
   private refresh(now: number) {
-    this.acceptView(this.room.viewFor(this.pid, now));
+    const v = this.room.viewFor(this.pid, now);
+    if (v.phase === 'over') {
+      if (this.replay?.round !== v.round) this.replay = this.room.replay();
+    } else if (this.replay && v.phase !== 'lobby') this.replay = null;
+    this.acceptView(v);
   }
 
   tick(now = Date.now()) {
@@ -328,13 +336,14 @@ export class HostSession extends SessionBase {
       peer = this.newPeer(w.pub, key, randomId(12), now);
       this.peers.set(w.pid, peer);
     }
-    const res = this.room.join(w.pid, body.profile, now, { seasonPts: body.seasonPts });
+    const res = this.room.join(w.pid, body.profile, now, { seasonPts: body.seasonPts, watch: body.watch === true, fpub: body.fpub });
     const welcome: WelcomeBody = res.ok ? { ok: true, resume: peer.resume } : { ok: false, error: res.error, msg: res.msg };
     const reply: Wire = { v: 1, k: 'w', to: w.pid, hpub: this.keyPair.pub, d: await seal(peer.key, welcome) };
     this.pool.publish(JSON.stringify(reply));
     if (res.ok) {
       peer.lastMsgAt = now;
       peer.needFrame = true;
+      peer.replayRound = undefined;
       peer.bye = undefined;
       this.room.setConnected(w.pid, true, now);
       this.refresh(now);
@@ -419,7 +428,12 @@ export class HostSession extends SessionBase {
       const since = now - peer.lastFrameAt;
       const sendIt = urgent || (!urgentOnly && ((changed && since >= FRAME_NORMAL_EVERY) || since >= FRAME_HEARTBEAT));
       if (!sendIt) continue;
-      due.push({ pid, peer, payload: { view, keys, acks: peer.acks.length ? peer.acks.splice(0) : undefined } });
+      const payload: FramePayload = { view, keys, acks: peer.acks.length ? peer.acks.splice(0) : undefined };
+      if (view.phase === 'over' && peer.replayRound !== view.round && this.replay?.round === view.round) {
+        payload.replay = this.replay;
+        peer.replayRound = view.round;
+      }
+      due.push({ pid, peer, payload });
       peer.lastHash = hash;
       peer.lastFeedId = lastFeed;
       peer.lastPhase = view.phase;

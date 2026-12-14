@@ -57,12 +57,18 @@ export function HowToSheet({ onClose }: { onClose: () => void }) {
         <b>Everyone</b> is typed messages that pop up on every phone, for things the whole game needs to know. Every phone is also told whenever someone is tagged. Your <b>team</b> channel is
         private: type, or join your team's voice chat and talk live, like a call. Join or leave it any time. Only the host can send a voice message to everyone.
       </p>
+      <h4>Friends and replays</h4>
+      <p class="muted">
+        Add friends in <b>Friends</b> with your friend code, then invite them straight into your lobby: they just tap Join. After a round, <b>Watch the replay</b> to see
+        everyone's routes and tags on the map, and the host can start a <b>rematch</b> in one tap. Friends who only want to watch can use a watch link.
+      </p>
       <h4>Keep it safe</h4>
       <ul class="safety-list">
         <li>Keep Tag Quest open with the screen on during a round. Use Pocket mode to darken it.</li>
         <li>Never chase into roads. Look up at every crossing.</li>
         <li>Stay out of private property, building sites, railways and water.</li>
         <li>Anyone can press SOS: the round pauses and everyone sees where they are.</li>
+        <li>The host can mark no-go areas (roads, car parks). Your phone buzzes if you walk into one.</li>
       </ul>
     </Sheet>
   );

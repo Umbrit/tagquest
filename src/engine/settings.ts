@@ -34,8 +34,12 @@ export function defaultSettings(): Settings {
     hostPlays: true,
     undercover: { agents: 0, quests: 5, huddles: 1, tagCooldownSec: 60, tagRangeM: 25, voteSec: 60 },
     units: 'metric',
+    nogo: [],
   };
 }
+
+export const MAX_NOGO = 12;
+export const NOGO_RADIUS_STEPS = [15, 25, 40, 60, 80, 120, 160, 250];
 
 export interface Preset {
   id: string;
@@ -201,6 +205,15 @@ export function mergeSettings(cur: Settings, patch: Partial<Settings>): Settings
   n.drops = !!n.drops;
   n.hostPlays = n.hostPlays !== false;
   n.pickTaggers = !!n.pickTaggers;
+  n.nogo = (Array.isArray(n.nogo) ? n.nogo : [])
+    .filter((z) => z && (z.kind === 'circle' || z.kind === 'poly'))
+    .slice(0, MAX_NOGO)
+    .map((z): ZoneShape =>
+      z.kind === 'circle'
+        ? { kind: 'circle', c: { lat: +z.c.lat, lng: +z.c.lng }, r: clamp(z.r, 10, 500) }
+        : { kind: 'poly', pts: (z as any).pts.slice(0, MAX_POLY_POINTS).map((p: any) => ({ lat: +p.lat, lng: +p.lng })) },
+    )
+    .filter((z) => (z.kind === 'circle' ? isFinite(z.c.lat) && isFinite(z.c.lng) : z.kind === 'poly' && z.pts.length >= 3 && z.pts.every((p) => isFinite(p.lat) && isFinite(p.lng))));
   return n;
 }
 

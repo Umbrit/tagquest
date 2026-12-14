@@ -59,6 +59,7 @@ export function roleOf(v: PlayerView): { key: 'runner' | 'tagger' | 'agent' | 'c
   const y = v.you;
   const undercover = v.settings.mode === 'undercover';
   if (!y.team) {
+    if (v.players.find((p) => p.id === v.me)?.spectator) return { key: 'spectator', label: 'Watching', sub: "You're watching. Everyone is live on the map." };
     if (v.me === v.hostId && !v.settings.hostPlays) return { key: 'spectator', label: 'Referee', sub: "You're refereeing this round. You can see everyone live." };
     return { key: 'spectator', label: 'Spectating', sub: 'You joined mid-round. You can see everyone live, and you play from the next round.' };
   }
@@ -72,6 +73,10 @@ export function roleOf(v: PlayerView): { key: 'runner' | 'tagger' | 'agent' | 'c
   if (y.status === 'caught') return { key: 'out', label: "You're out", sub: 'Watching the rest of the round live.' };
   if (y.team === 'tagger') return { key: 'tagger', label: 'Tagger', sub: v.settings.mode === 'infection' ? 'Tag runners to turn them.' : 'Find the runners and tag them.' };
   return { key: 'runner', label: 'Runner', sub: 'Stay free until the clock runs out.' };
+}
+
+export function watchLink(code: string): string {
+  return `${location.origin}${location.pathname}#/watch/${code}`;
 }
 
 export function inviteLink(code: string): string {
