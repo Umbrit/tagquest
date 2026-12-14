@@ -79,7 +79,6 @@ export function InstallRow() {
           <img class="install-crest" src={iconUrl} alt="" />
           <span class="install-text">
             <b>Install app</b>
-            <small>Opens full screen, loads fast</small>
           </span>
           <span class="install-pill" aria-hidden="true">
             <Icon name="download" size={16} />
