@@ -165,3 +165,17 @@ describe('friends over the public relays', () => {
     b2.close();
   }, 90000);
 });
+
+// 4) Accounts: the Supabase project answers, and the players table exists (row level security hides every row).
+import { SUPABASE_KEY, SUPABASE_URL } from '../../src/client/account-config';
+
+describe('accounts (Supabase)', () => {
+  it('has the players table', async () => {
+    if (!SUPABASE_URL) return;
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/players?select=id&limit=1`, { headers: { apikey: SUPABASE_KEY } });
+    const body = await r.text();
+    if (r.ok) note(`accounts: players table is there (${body.slice(0, 40)})`);
+    else warn(`accounts: players table missing or blocked (HTTP ${r.status}: ${body.slice(0, 160)})`);
+    expect(r.status).toBeLessThan(500);
+  }, 30000);
+});

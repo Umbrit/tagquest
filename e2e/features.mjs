@@ -178,7 +178,82 @@ await step('the install button shows when the browser offers it', async () => {
   await D.shot('f-13-friends-empty.png');
 });
 
-const bad = errors.filter((e) => !/WebSocket|ERR_CONNECTION|net::|navigator.vibrate/.test(e));
+// A pretend Supabase (the real one isn't reachable from tests): sign-up, sign-in and the players table.
+const sb = { rows: new Map(), users: new Map() };
+async function fakeSupabase(context) {
+  await context.route(/cfytzdxqeanccxluyzss\.supabase\.co/, async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const json = (status, body) => route.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: body === undefined ? '' : JSON.stringify(body) });
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
+    const session = (u) => ({ access_token: 'tok-' + u.id, token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'ref-' + u.id, user: u });
+    if (url.pathname === '/auth/v1/signup') {
+      const { email } = req.postDataJSON();
+      const u = { id: crypto.randomUUID(), email, aud: 'authenticated', role: 'authenticated', created_at: new Date().toISOString(), app_metadata: {}, user_metadata: {} };
+      sb.users.set(email, u);
+      return json(200, session(u));
+    }
+    if (url.pathname === '/auth/v1/token') {
+      const { email } = req.postDataJSON();
+      const u = sb.users.get(email);
+      return u ? json(200, session(u)) : json(400, { error: 'invalid_grant', error_description: 'Invalid login credentials', msg: 'Invalid login credentials' });
+    }
+    if (url.pathname === '/auth/v1/logout') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
+    if (url.pathname === '/auth/v1/user') {
+      const id = (req.headers()['authorization'] || '').replace('Bearer tok-', '');
+      const u = [...sb.users.values()].find((x) => x.id === id);
+      return u ? json(200, u) : json(401, { msg: 'no user' });
+    }
+    if (url.pathname === '/rest/v1/players') {
+      const id = (req.headers()['authorization'] || '').replace('Bearer tok-', '');
+      if (req.method() === 'POST') {
+        const body = req.postDataJSON();
+        const row = Array.isArray(body) ? body[0] : body;
+        if (row.id !== id) return json(403, { message: 'row level security' });
+        sb.rows.set(id, row);
+        return json(201);
+      }
+      if (req.method() === 'GET') return json(200, sb.rows.has(id) ? [{ data: sb.rows.get(id).data }] : []);
+      if (req.method() === 'DELETE') {
+        sb.rows.delete(id);
+        return json(204);
+      }
+    }
+    return json(404, { message: 'not mocked: ' + url.pathname });
+  });
+}
+
+await step('accounts: sign up on one phone, sign in on a new phone and get the same profile and friend key', async () => {
+  const E = await phone(browser, { name: 'Eve', pos: CENTRE, base: srv.url, query: q, errors, scale: SCALE });
+  await fakeSupabase(E.context);
+  await onboard(E, { name: 'Eve', avatar: 2 });
+  await E.page.getByRole('button', { name: 'Friends' }).click();
+  await E.page.locator('.account-card').getByLabel('Email').fill('eve@example.com');
+  await E.page.locator('.account-card').getByLabel('Password').fill('runrunrun');
+  await E.page.getByRole('button', { name: 'Make my account' }).click();
+  await E.page.getByText('Signed in as').waitFor({ timeout: 15000 });
+  await waitFor(() => [...sb.rows.values()].some((r) => r.data?.profile?.name === 'Eve' && r.data?.fkey?.pub), { msg: 'account row saved' });
+  await sleep(400);
+  await E.shot('f-14-account.png');
+  const evePub = await E.page.evaluate(() => window.__tq.friends().pub);
+
+  const F = await phone(browser, { name: 'Eve2', pos: CENTRE, base: srv.url, query: q, errors, scale: SCALE });
+  await fakeSupabase(F.context);
+  await F.page.getByRole('button', { name: 'I already have an account' }).click();
+  await F.page.locator('.account-card').getByLabel('Email').fill('eve@example.com');
+  await F.page.locator('.account-card').getByLabel('Password').fill('runrunrun');
+  await F.page.locator('.account-card').getByRole('button', { name: 'Sign in' }).click();
+  await F.page.getByText('Play it safe').waitFor({ timeout: 15000 });
+  await F.page.getByText("I'll follow these rules").click();
+  await F.page.getByText("I'm 13 or older").click();
+  await F.page.getByRole('button', { name: 'Next' }).click();
+  await F.page.getByRole('button', { name: 'Allow location' }).click();
+  await F.page.getByRole('button', { name: 'Host a game' }).waitFor();
+  assert((await F.page.evaluate(() => window.__tq.app.profile.name)) === 'Eve', 'profile came from the account');
+  await waitFor(() => F.page.evaluate((p) => window.__tq.friends()?.pub === p, evePub), { msg: 'friend key follows the account' });
+});
+
+const bad = errors.filter((e) => !/WebSocket|ERR_CONNECTION|net::|navigator.vibrate|supabase/.test(e));
 assert(bad.length === 0, 'no page errors:\n' + bad.join('\n'));
 // Friend messages and game traffic carry only routing fields and ciphertext; names never show.
 const OPAQUE = /^[A-Za-z0-9+/=]+$/;
