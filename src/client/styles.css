@@ -3140,3 +3140,20 @@ body.ping-flash .round::after {
   flex: 1;
   margin: 0;
 }
+
+/* Home: the player's name beside their avatar. */
+.home-me {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.home-me span {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 0.95rem;
+  max-width: 9.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

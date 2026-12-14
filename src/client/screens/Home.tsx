@@ -15,6 +15,7 @@ import { inAndroidApp } from '../device/native';
 import { badges } from '../badges';
 import { useFriends } from '../friends';
 import { FriendsTab } from './Friends';
+import { AccountCard } from './Account';
 import { InstallTile } from '../ui/Install';
 
 type Tab = 'play' | 'friends' | 'ranks' | 'you';
@@ -94,7 +95,10 @@ function PlayTab() {
         <h1 class="home-logo">
           <BannerLogo width={214} />
         </h1>
-        <Avatar emoji={p.emoji} color={p.color} size={42} />
+        <div class="home-me">
+          <span>{p.name}</span>
+          <Avatar emoji={p.emoji} color={p.color} size={42} />
+        </div>
       </header>
       <p class="tagline">Real-world tag, refereed by your phone.</p>
       <AppUpdateBanner />
@@ -461,6 +465,8 @@ function YouTab() {
           ))}
         </ul>
       </div>
+
+      <AccountCard />
 
       <div class="card settings">
         <div class="card-kicker">Settings</div>

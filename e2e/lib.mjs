@@ -87,9 +87,9 @@ export async function phone(browser, { name, pos, base, query, scale = 1, errors
   return p;
 }
 
-export async function onboard(p, { name, avatar = 0 }) {
+export async function onboard(p, { name, avatar = 0, account = false }) {
   const { page } = p;
-  await page.getByRole('button', { name: "Let's play" }).click();
+  if (!account) await page.getByRole('button', { name: /^(Let's play|Play without an account)$/ }).click();
   await page.getByPlaceholder('What friends call you').fill(name);
   await page.locator('.avatar-option').nth(avatar).click();
   await page.getByRole('button', { name: 'Next' }).click();

@@ -226,12 +226,19 @@ async function fakeSupabase(context) {
 await step('accounts: sign up on one phone, sign in on a new phone and get the same profile and friend key', async () => {
   const E = await phone(browser, { name: 'Eve', pos: CENTRE, base: srv.url, query: q, errors, scale: SCALE });
   await fakeSupabase(E.context);
-  await onboard(E, { name: 'Eve', avatar: 2 });
-  await E.page.getByRole('button', { name: 'Friends' }).click();
+  // Welcome screen offers "Create account"; signing up carries on to the profile step.
+  await E.page.getByRole('button', { name: 'Play without an account' }).waitFor();
+  await E.shot('f-14a-welcome.png');
+  await E.page.getByRole('button', { name: 'Create account' }).click();
   await E.page.locator('.account-card').getByLabel('Email').fill('eve@example.com');
   await E.page.locator('.account-card').getByLabel('Password').fill('runrunrun');
   await E.page.getByRole('button', { name: 'Make my account' }).click();
+  await E.page.getByText("Who's playing?").waitFor({ timeout: 15000 });
+  await onboard(E, { name: 'Eve', avatar: 2, account: true });
+  // The account card lives in the You tab.
+  await E.page.getByRole('button', { name: 'You' }).click();
   await E.page.getByText('Signed in as').waitFor({ timeout: 15000 });
+  await E.page.locator('.account-card').scrollIntoViewIfNeeded();
   await waitFor(() => [...sb.rows.values()].some((r) => r.data?.profile?.name === 'Eve' && r.data?.fkey?.pub), { msg: 'account row saved' });
   await sleep(400);
   await E.shot('f-14-account.png');
