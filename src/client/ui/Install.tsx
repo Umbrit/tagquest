@@ -42,6 +42,8 @@ export function InstallTile() {
   const [help, setHelp] = useState(false);
   useEffect(() => {
     listeners.add(force as any);
+    // The offer may have come between the first render and now.
+    force(0);
     return () => void listeners.delete(force as any);
   }, []);
   if (inAndroidApp() || isStandalone()) return null;
