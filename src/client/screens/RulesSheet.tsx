@@ -69,7 +69,6 @@ function SavedPresets({ s, onPatch }: { s: Settings; onPatch: (p: Partial<Settin
           Save these rules
         </Btn>
       )}
-      <p class="muted small">Saves the mode, rules, zone and no-go areas on this phone, to use again in one tap.</p>
     </div>
   );
 }

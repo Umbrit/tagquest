@@ -307,7 +307,6 @@ function PlanSheet({ onClose }: { onClose: () => void }) {
       <Btn big block icon="calendar" onClick={make}>
         Send the invite
       </Btn>
-      <p class="muted small">Makes a calendar file with a 30-minute reminder. The meeting place is only in the invite.</p>
     </Sheet>
   );
 }
@@ -352,7 +351,7 @@ function RanksTab() {
 
       <div class="card">
         <div class="card-kicker">Your crew this season</div>
-        {!app.prefs.ranksOn && <p class="muted small">Your points are hidden from others (change this in You → Settings).</p>}
+        {!app.prefs.ranksOn && <p class="muted small">Your points are hidden from others.</p>}
         <ol class="standings">
           {rows.map((r, i) => (
             <li class={r.me ? 'me' : ''}>
@@ -366,7 +365,6 @@ function RanksTab() {
             </li>
           ))}
         </ol>
-        <p class="muted small">Built on your phone from games you play. Friends' points travel with them when they join a game. No locations are ever kept.</p>
       </div>
 
       <div class="card">
@@ -449,7 +447,7 @@ function YouTab() {
 
       <div class="card">
         <div class="card-kicker">Recent rounds</div>
-        {!app.history.length && <p class="muted small">Your rounds show up here, with the route you ran. They stay on this phone.</p>}
+        {!app.history.length && <p class="muted small">No rounds yet.</p>}
         <ul class="history">
           {app.history.slice(0, 30).map((r) => (
             <li>

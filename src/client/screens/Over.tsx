@@ -159,7 +159,7 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
           </div>
         </div>
       )}
-      {!r.counted && <p class="muted small center">This round didn’t count for the season (too few players or too short).</p>}
+      {!r.counted && <p class="muted small center">This round didn’t count for the season.</p>}
 
       <div class="card">
         <div class="card-kicker">Standings</div>
@@ -227,9 +227,6 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
           </HoldButton>
         )}
       </div>
-      <p class="muted small center">
-        <Icon name="eye" size={14} /> The replay is only on the phones in this game, until the next round. Your own route stays in your history.
-      </p>
       {replay && rp && <ReplayView replay={rp} nogo={v.settings.nogo} onClose={() => setReplay(false)} />}
     </div>
   );

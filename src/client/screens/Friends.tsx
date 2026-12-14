@@ -77,7 +77,6 @@ export function FriendsTab() {
         <div class="row gap">
           <span class="grow">
             <div class="card-kicker">Add friends</div>
-            <p class="muted small">Friends scan your code with their camera, or open your link. Then you can invite each other into games with one tap.</p>
           </span>
         </div>
         <div class="row gap">
@@ -88,7 +87,6 @@ export function FriendsTab() {
             Share link
           </Btn>
         </div>
-        <p class="muted small">In a game, you can also tap a player and add them.</p>
       </div>
 
       {incoming.length > 0 && (
@@ -116,7 +114,7 @@ export function FriendsTab() {
 
       <div class="card">
         <div class="card-kicker">Your friends · {friends.length}</div>
-        {!friends.length && <p class="muted small">No friends yet. Show someone your friend code to get started.</p>}
+        {!friends.length && <p class="muted small">No friends yet.</p>}
         <ul class="friend-list">
           {friends.map((f) => (
             <li>
@@ -143,15 +141,10 @@ export function FriendsTab() {
         </ul>
       </div>
 
-      <p class="muted small center">
-        <Icon name="eye" size={14} /> Friend messages are end-to-end encrypted. Friends never see your location outside a game.
-      </p>
-
       {showCode && (
         <Sheet title="My friend code" onClose={() => setShowCode(false)}>
           <div class="invite">
             <QrCode text={link} size={230} />
-            <p class="muted small">Friends point their phone camera at this, or open your link, to add you.</p>
             <Btn icon="share" onClick={share}>
               Share link
             </Btn>
@@ -276,7 +269,7 @@ export function InviteFriendsSheet({ code, mode, onClose }: { code: string; mode
   return (
     <Sheet title="Invite friends" onClose={onClose} tall>
       {!friends.length ? (
-        <p class="muted">No friends yet. Add friends in Home → Friends, or tap a player in the lobby to add them.</p>
+        <p class="muted">No friends yet.</p>
       ) : (
         <>
           <Btn block icon="mail" onClick={() => send(friends.filter((f) => !sent.has(f.pub)).map((f) => f.pub))} disabled={friends.every((f) => sent.has(f.pub))}>
@@ -299,7 +292,6 @@ export function InviteFriendsSheet({ code, mode, onClose }: { code: string; mode
               );
             })}
           </ul>
-          <p class="muted small">Friends get a pop-up with a Join button if Tag Quest is open, or see the invite next time they open it (for 2 hours).</p>
         </>
       )}
     </Sheet>

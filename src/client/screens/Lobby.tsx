@@ -238,7 +238,6 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
               </li>
             ))}
           </ul>
-          {v.players.length < 2 && <p class="muted small">Share the code so friends can join.</p>}
           {!isHost && me && (
             <div class="watch-toggle">
               <Segmented<'play' | 'watch'>
@@ -278,7 +277,6 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
           <div class="nogo-meta">
             <span>
               <Icon name="nogo" size={16} /> {nogo.length ? `${nogo.length} no-go area${nogo.length === 1 ? '' : 's'}` : 'No no-go areas'}
-              <small class="muted"> · phones buzz if someone walks in</small>
             </span>
             {isHost && (
               <Btn kind="ghost" icon={nogo.length ? 'edit' : 'plus'} onClick={() => setOpen('nogo')}>
@@ -299,15 +297,12 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
         </button>
 
         <GpsLine />
-        <p class="muted small privacy-note">
-          <Icon name="eye" size={14} /> Your location is shared only while a round is running, and only as the rules allow.
-        </p>
       </div>
 
       <footer class="lobby-foot">
         {isHost && offline.length > 0 && (
           <p class="muted small offline-note">
-            {offline.map((p) => p.name).join(', ')} {offline.length === 1 ? "isn't" : "aren't"} connected and will watch this round. Ask them to open Tag Quest.
+            {offline.map((p) => p.name).join(', ')} {offline.length === 1 ? "isn't" : "aren't"} connected and will watch this round.
           </p>
         )}
         {isHost ? (
@@ -332,7 +327,6 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
           <div class="invite">
             <div class="code-big">{formatCode(v.code)}</div>
             <QrCode text={link} size={220} />
-            <p class="muted small">Friends scan this, or open Tag Quest and enter the code.</p>
             <div class="row gap">
               <Btn icon="share" onClick={share}>
                 Share link
@@ -362,7 +356,6 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
             >
               Share a watch link
             </Btn>
-            <p class="muted small">Watchers don't play: they follow every player live on the map.</p>
           </div>
         </Sheet>
       )}

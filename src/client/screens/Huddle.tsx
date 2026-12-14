@@ -50,7 +50,7 @@ export function HuddleOverlay({ s, v }: { s: SessionBase; v: PlayerView }) {
           <Icon name="people" size={16} /> Huddle called by {playerName(v, h.calledBy)}
         </div>
         <h2>Who is undercover?</h2>
-        <p class="muted">The round is paused. Talk it over, then vote. {fmtClock(left)} left.</p>
+        <p class="muted">{fmtClock(left)} left to vote.</p>
         <ul class="vote-list">
           {alive
             .filter((p) => p.id !== v.me)

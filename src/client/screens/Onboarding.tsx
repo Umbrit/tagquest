@@ -114,7 +114,6 @@ export function Onboarding() {
       {step === 1 && (
         <div class="ob-page">
           <h2>Who's playing?</h2>
-          <p class="muted">Friends see this in the lobby and on the map.</p>
           <ProfileEditor value={p} onChange={setP} />
           <Btn
             big
@@ -153,11 +152,11 @@ export function Onboarding() {
             <Icon name="locate" size={48} />
           </div>
           <h2>Your location, only in rounds</h2>
-          <p class="muted">Tag Quest uses your location to run the game: the zone, pings and tags. It's shared only while a round is running, only with the players the rules allow, and never stored on a server.</p>
+          <p class="muted">Used for the zone, pings and tags, only during a round.</p>
           <p class="muted small">
             {inAndroidApp()
-              ? 'In the app, a round keeps going with the screen off. Android shows a "game on" notification while you play.'
-              : 'Keep Tag Quest open with the screen on during a round. Phones pause web apps when the screen locks.'}
+              ? 'A round keeps going with the screen off.'
+              : 'Keep Tag Quest open with the screen on during a round.'}
           </p>
           <Btn
             big

@@ -609,7 +609,7 @@ function AgentSheet({ s, v, g, onClose }: { s: SessionBase; v: PlayerView; g: nu
   const cd = v.you.canTagG != null ? v.you.canTagG - g : 0;
   return (
     <Sheet title="Secret tag" onClose={onClose}>
-      <p class="muted small">Get within {range} m. Pick who you tagged. Nobody sees who did it.</p>
+      <p class="muted small">Get within {range} m.</p>
       <ul class="pick-list">
         {targets.map(({ p, d }) => (
           <li>
@@ -659,7 +659,7 @@ function PowersSheet({ s, v, onClose }: { s: SessionBase; v: PlayerView; onClose
           </li>
         ))}
       </ul>
-      {!v.you.powers.length && <p class="muted">No powers yet. Grab quest drops to get one.</p>}
+      {!v.you.powers.length && <p class="muted">No powers yet.</p>}
     </Sheet>
   );
 }
@@ -842,7 +842,7 @@ function CallPanel({ v, call }: { v: PlayerView; call: TeamCall }) {
         <div>
           <b>{label} voice chat</b>
           <div class="muted small">
-            {call.joined ? 'You are in the call. Only your team can hear it.' : others.length ? `${others.length} in the call now` : 'Nobody in the call yet. Talk live with your team.'}
+            {call.joined ? 'In the call' : others.length ? `${others.length} in the call now` : 'Nobody in the call yet'}
           </div>
         </div>
         {call.joined ? (
@@ -1001,7 +1001,7 @@ function RadioSheet({ s, v, call, onClose }: { s: SessionBase; v: PlayerView; ca
       {tab === 'team' && call && <CallPanel v={v} call={call} />}
       <div class="radio-log" ref={list}>
         {items.length === 0 && (
-          <p class="muted">{tab === 'all' ? 'Messages here pop up on every phone in the game. Keep them for things everyone needs to know.' : teamText ? `Only ${roomName(room).toLowerCase()} see messages here.` : 'In Undercover, typed messages go to everyone: use the Everyone tab.'}</p>
+          <p class="muted">{tab === 'all' ? 'No messages yet.' : teamText ? `Only ${roomName(room).toLowerCase()} see messages here.` : 'In Undercover, typed messages go to everyone: use the Everyone tab.'}</p>
         )}
         {items.map((f: FeedItem) => (f.kind === 'chat' ? <ChatLine v={v} f={f} /> : <LogLine f={f} />))}
       </div>

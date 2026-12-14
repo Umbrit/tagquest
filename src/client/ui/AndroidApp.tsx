@@ -65,7 +65,7 @@ export function GetAndroidApp() {
       <img class="android-crest" src={iconUrl} alt="" />
       <div class="android-body">
         <h3>Get the Android app</h3>
-        <p>Keeps playing with your screen off, and joins the same games as friends in a browser. It runs this site, so it's always up to date.</p>
+        <p>Keeps playing with your screen off.</p>
         <div class="android-actions">
           <a class="btn btn-primary" href={ANDROID_APK_URL} download>
             <DownloadIcon />
@@ -102,7 +102,7 @@ export function AppUpdateBanner() {
       <img class="android-crest" src={iconUrl} alt="" />
       <div class="android-body">
         <h3>Update the Tag Quest app</h3>
-        <p>A newer version of the app is out. Games still work, but update to keep playing with the screen off.</p>
+        <p>A newer version of the app is out.</p>
         <div class="android-actions">
           <a class="btn btn-primary" href={ANDROID_RELEASES_URL}>
             <DownloadIcon />
@@ -205,7 +205,7 @@ export function AndroidAppSettings() {
         </li>
       </ul>
       <p class="small muted">
-        App {info.versionName}. The app runs the live Tag Quest site, so it updates itself and plays with browser players.
+        App {info.versionName}
       </p>
     </div>
   );

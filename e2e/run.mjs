@@ -196,7 +196,7 @@ async function classicGame() {
     // Real audio arrives both ways (the fake mic plays a beep).
     await waitFor(async () => ((await C.page.evaluate(() => window.__tq.call.debugBytes()))[amyId] ?? 0) > 2000, { timeout: 20000, msg: "Cat receives Amy's voice" });
     await waitFor(async () => ((await A.page.evaluate(() => window.__tq.call.debugBytes()))[catId] ?? 0) > 2000, { timeout: 20000, msg: "Amy receives Cat's voice" });
-    await waitFor(async () => /2 in the call|You are in the call/.test(await A.text()), { msg: 'call panel shows the call' });
+    await waitFor(async () => /2 in the call|In the call/.test(await A.text()), { msg: 'call panel shows the call' });
     await sleep(600);
     await A.shot('12b-voice-chat.png');
     assert((await B.page.evaluate(() => window.__tq.call.others().length)) === 0, "Ben (tagger) can't see the runners' call");

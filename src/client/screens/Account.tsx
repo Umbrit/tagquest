@@ -132,9 +132,6 @@ export function AccountCard({ initial = 'up' }: { initial?: 'in' | 'up' }) {
           Forgot password?
         </button>
       )}
-      <p class="muted small">
-        <Icon name="eye" size={14} /> No ads, no tracking. Your account only holds what's listed above, never live locations.
-      </p>
     </form>
   );
 }
