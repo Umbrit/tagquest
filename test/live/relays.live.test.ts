@@ -174,7 +174,8 @@ describe('accounts (Supabase)', () => {
     if (!SUPABASE_URL) return;
     const r = await fetch(`${SUPABASE_URL}/rest/v1/players?select=id&limit=1`, { headers: { apikey: SUPABASE_KEY } });
     const body = await r.text();
-    if (r.ok) note(`accounts: players table is there (${body.slice(0, 40)})`);
+    // Signed-out visitors get nothing: an empty list, or "permission denied" (42501) when only signed-in players have access.
+    if (r.ok || /42501/.test(body)) note(`accounts: players table is there (${r.status} ${body.slice(0, 40)})`);
     else warn(`accounts: players table missing or blocked (HTTP ${r.status}: ${body.slice(0, 160)})`);
     expect(r.status).toBeLessThan(500);
   }, 30000);
