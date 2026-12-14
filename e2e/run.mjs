@@ -456,7 +456,7 @@ async function aiGuide() {
     const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const p2 = await ctx2.newPage();
     await p2.goto(srv.url + '/');
-    await p2.getByRole('button', { name: "Let's play" }).waitFor();
+    await p2.getByRole('button', { name: /^(Let's play|Play without an account)$/ }).waitFor();
     assert((await p2.locator('.guide').count()) === 0 || !(await p2.locator('.guide').isVisible()), 'players never see the guide');
     const head = await p2.evaluate(() => ({
       describedby: document.querySelector('link[rel=describedby]')?.getAttribute('href'),

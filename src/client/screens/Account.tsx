@@ -1,6 +1,6 @@
-// Account card (Friends tab): sign up or sign in with email and password so your data follows you.
+// Account card (You tab and the welcome screen): sign up or sign in with email and password so your data follows you.
 import { useState } from 'preact/hooks';
-import { account, accountsOn, deleteAccountData, push, resetPassword, setNewPassword, signIn, signOut, signUp, useAccount } from '../account';
+import { account, accountsOn, deleteAccountData, resetPassword, setNewPassword, signIn, signOut, signUp, useAccount } from '../account';
 import { app } from '../state';
 import { Btn, HoldButton, Icon, Segmented } from '../ui/kit';
 
@@ -48,7 +48,7 @@ export function AccountCard({ initial = 'up' }: { initial?: 'in' | 'up' }) {
       <div class="card account-card">
         <div class="card-kicker">Account</div>
         <p>
-          Signed in as <b>{u.email}</b>
+          Signed in as <b>{app.profile?.name ?? 'you'}</b>
         </p>
         <p class="muted small">
           {account.syncing
@@ -56,17 +56,12 @@ export function AccountCard({ initial = 'up' }: { initial?: 'in' | 'up' }) {
             : account.error
               ? account.error
               : account.lastSync
-                ? `Saved ${new Date(account.lastSync).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Your profile, history, badges and friends are in your account.`
-                : 'Your profile, history, badges and friends are saved to your account.'}
+                ? `Saved ${new Date(account.lastSync).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                : 'Saved to your account'}
         </p>
-        <div class="row gap">
-          <Btn kind="ghost" icon="check" onClick={() => void push().then((ok) => app.toast(ok ? 'Saved to your account' : "Couldn't save. Try again.", ok ? 'good' : 'bad'))}>
-            Save now
-          </Btn>
-          <Btn kind="ghost" icon="back" onClick={() => void signOut()}>
-            Sign out
-          </Btn>
-        </div>
+        <Btn kind="ghost" icon="back" onClick={() => void signOut()}>
+          Sign out
+        </Btn>
         <HoldButton
           kind="quiet"
           icon="trash"
@@ -101,7 +96,6 @@ export function AccountCard({ initial = 'up' }: { initial?: 'in' | 'up' }) {
       }}
     >
       <div class="card-kicker">Account</div>
-      <p class="muted small">Make a free account so your profile, history, badges and friends follow you to any phone. Optional: the game works without one.</p>
       <Segmented<'in' | 'up'>
         value={mode}
         onChange={(m) => {

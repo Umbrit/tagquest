@@ -9,7 +9,6 @@ import { formatCode } from '../../engine/words';
 import { Avatar, Btn, HoldButton, Icon, Sheet } from '../ui/kit';
 import { QrCode } from '../ui/qr';
 import { shareOrCopy, unlockAudio } from '../device/feedback';
-import { AccountCard } from './Account';
 
 async function joinInvite(inv: GameInvite) {
   unlockAudio();
@@ -143,8 +142,6 @@ export function FriendsTab() {
           ))}
         </ul>
       </div>
-
-      <AccountCard />
 
       <p class="muted small center">
         <Icon name="eye" size={14} /> Friend messages are end-to-end encrypted. Friends never see your location outside a game.

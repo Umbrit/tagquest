@@ -19,14 +19,16 @@ export function Onboarding() {
   const [safe, setSafe] = useState(false);
   const [age, setAge] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [signin, setSignin] = useState(false);
+  const [signin, setSignin] = useState<null | 'in' | 'up'>(null);
   const acc = useAccount();
   // Signed in on this phone: the profile comes from the account, so skip to the safety rules.
   useEffect(() => {
-    if (signin && acc.user && !acc.syncing && app.profile) {
-      setSignin(false);
-      setP(app.profile);
-      setStep(2);
+    if (signin && acc.user && !acc.syncing) {
+      setSignin(null);
+      if (app.profile) {
+        setP(app.profile);
+        setStep(2);
+      } else setStep(1);
     }
   }, [signin, acc.user, acc.syncing, app.profile]);
 
@@ -60,24 +62,50 @@ export function Onboarding() {
               <Icon name="star" /> Quest drops and four game modes
             </li>
           </ul>
+          {accountsOn && (
+            <Btn
+              big
+              block
+              icon="user"
+              onClick={() => {
+                unlockAudio();
+                setSignin('up');
+              }}
+            >
+              Create account
+            </Btn>
+          )}
           <Btn
             big
             block
+            kind={accountsOn ? 'ghost' : undefined}
             onClick={() => {
               unlockAudio();
               setStep(1);
             }}
           >
-            Let's play
+            {accountsOn ? 'Play without an account' : "Let's play"}
           </Btn>
           {accountsOn && (
-            <button type="button" class="link-btn ob-signin" onClick={() => setSignin(true)}>
+            <button type="button" class="link-btn ob-signin" onClick={() => setSignin('in')}>
               I already have an account
             </button>
           )}
           {signin && (
-            <Sheet title="Sign in" onClose={() => setSignin(false)}>
-              <AccountCard initial="in" />
+            <Sheet title={signin === 'up' ? 'Create account' : 'Sign in'} onClose={() => setSignin(null)}>
+              <AccountCard initial={signin} />
+              {signin === 'up' && (
+                <button
+                  type="button"
+                  class="link-btn ob-signin"
+                  onClick={() => {
+                    setSignin(null);
+                    setStep(1);
+                  }}
+                >
+                  Continue setting up
+                </button>
+              )}
             </Sheet>
           )}
         </div>
