@@ -183,7 +183,7 @@ await step('the install button shows when the browser offers it', async () => {
 });
 
 // A pretend Supabase (the real one isn't reachable from tests): sign-up, sign-in and the players table.
-const sb = { rows: new Map(), users: new Map() };
+const sb = { rows: new Map(), users: new Map(), pw: new Map() };
 async function fakeSupabase(context) {
   await context.route(/cfytzdxqeanccxluyzss\.supabase\.co/, async (route) => {
     const req = route.request();
@@ -193,13 +193,15 @@ async function fakeSupabase(context) {
     const session = (u) => ({ access_token: 'tok-' + u.id, token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'ref-' + u.id, user: u });
     if (url.pathname === '/auth/v1/signup') {
       const { email } = req.postDataJSON();
+      if (sb.users.has(email)) return json(200, { id: crypto.randomUUID(), email, aud: 'authenticated', role: 'authenticated', identities: [], app_metadata: {}, user_metadata: {} });
       const u = { id: crypto.randomUUID(), email, aud: 'authenticated', role: 'authenticated', created_at: new Date().toISOString(), app_metadata: {}, user_metadata: {} };
       sb.users.set(email, u);
+      sb.pw.set(email, req.postDataJSON().password);
       return json(200, session(u));
     }
     if (url.pathname === '/auth/v1/token') {
-      const { email } = req.postDataJSON();
-      const u = sb.users.get(email);
+      const { email, password } = req.postDataJSON();
+      const u = sb.pw.get(email) === password ? sb.users.get(email) : null;
       return u ? json(200, session(u)) : json(400, { error: 'invalid_grant', error_description: 'Invalid login credentials', msg: 'Invalid login credentials' });
     }
     if (url.pathname === '/auth/v1/logout') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
@@ -262,6 +264,20 @@ await step('accounts: sign up on one phone, sign in on a new phone and get the s
   await F.page.getByRole('button', { name: 'Host a game' }).waitFor();
   assert((await F.page.evaluate(() => window.__tq.app.profile.name)) === 'Eve', 'profile came from the account');
   await waitFor(() => F.page.evaluate((p) => window.__tq.friends()?.pub === p, evePub), { msg: 'friend key follows the account' });
+
+  // Creating an account with an email that already has one: spotted, and the card switches to Sign in.
+  const G = await phone(browser, { name: 'Eve3', pos: CENTRE, base: srv.url, query: q, errors, scale: SCALE });
+  await fakeSupabase(G.context);
+  await G.page.getByRole('button', { name: 'Create account' }).click();
+  await G.page.locator('.account-card').getByLabel('Email').fill('eve@example.com');
+  await G.page.locator('.account-card').getByLabel('Password').fill('wrongpass1');
+  await G.page.getByRole('button', { name: 'Make my account' }).click();
+  await G.page.getByText('That email already has an account').waitFor({ timeout: 15000 });
+  await G.shot('f-15-account-exists.png');
+  assert((await G.page.locator('.account-card').getByLabel('Email').inputValue()) === 'eve@example.com', 'email kept');
+  await G.page.locator('.account-card').getByLabel('Password').fill('runrunrun');
+  await G.page.locator('.account-card').getByRole('button', { name: 'Sign in' }).click();
+  await G.page.getByText('Play it safe').waitFor({ timeout: 15000 });
 });
 
 const bad = errors.filter((e) => !/WebSocket|ERR_CONNECTION|net::|navigator.vibrate|supabase/.test(e));

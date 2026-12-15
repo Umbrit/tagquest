@@ -81,10 +81,11 @@ export function AccountCard({ initial = 'up' }: { initial?: 'in' | 'up' }) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return setMsg({ ok: false, text: 'Enter your email address.' });
     if (pw.length < 8) return setMsg({ ok: false, text: 'Passwords need at least 8 characters.' });
     setBusy(true);
-    const r = mode === 'up' ? await signUp(e, pw) : await signIn(e, pw);
+    const r: { ok: boolean; msg: string; exists?: boolean } = mode === 'up' ? await signUp(e, pw) : await signIn(e, pw);
     setBusy(false);
+    if (r.exists) setMode('in');
     setMsg({ ok: r.ok, text: r.msg });
-    if (r.ok) setPw('');
+    if (r.ok || r.exists) setPw('');
   };
 
   return (
