@@ -185,13 +185,24 @@ const niceError = (e: any): string => {
 
 const site = () => `${location.origin}${location.pathname}`;
 
-export async function signUp(email: string, password: string): Promise<{ ok: boolean; msg: string }> {
+/** Sign up. An email that already has an account is spotted (Supabase answers with a user that has no identities,
+ * or "already registered"): we try signing in with the password typed; if that fails the caller switches to Sign in. */
+export async function signUp(email: string, password: string): Promise<{ ok: boolean; msg: string; exists?: boolean }> {
+  let exists = false;
   try {
     const c = await sb();
     const { data, error } = await c.auth.signUp({ email, password, options: { emailRedirectTo: site() } });
-    if (error) throw error;
-    if (!data.session) return { ok: true, msg: 'Nearly there: check your email and tap the link to confirm your account.' };
-    return { ok: true, msg: 'Account made. Your data is saved to it now.' };
+    if (error) {
+      if (!/already registered|already exists/i.test(String(error.message))) throw error;
+      exists = true;
+    } else if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) exists = true;
+    if (!exists) {
+      if (!data.session) return { ok: true, msg: 'Nearly there: check your email and tap the link to confirm your account.' };
+      return { ok: true, msg: 'Account made.' };
+    }
+    const r = await signIn(email, password);
+    if (r.ok) return { ok: true, msg: 'You already had an account, so you are signed in.' };
+    return { ok: false, exists: true, msg: 'That email already has an account. Sign in with its password, or tap Forgot password.' };
   } catch (e) {
     return { ok: false, msg: niceError(e) };
   }

@@ -92,7 +92,7 @@ export function Onboarding() {
             </button>
           )}
           {signin && (
-            <Sheet title={signin === 'up' ? 'Create account' : 'Sign in'} onClose={() => setSignin(null)}>
+            <Sheet title={signin === 'up' ? 'Account' : 'Sign in'} onClose={() => setSignin(null)}>
               <AccountCard initial={signin} />
               {signin === 'up' && (
                 <button
