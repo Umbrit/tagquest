@@ -7,7 +7,7 @@
 //   <noscript>     the same guide as HTML inside index.html, for readers that don't run JavaScript
 //   JSON-LD, robots.txt and sitemap.xml
 // The same text goes to people and machines: nothing here is hidden from players or shown only to bots.
-import { HEAD_STEPS, MAX_NOGO, MAX_POLY_POINTS, MAX_POLY_SPAN_M, MAX_PLAYERS_RELAY, MIN_PLAYERS, MODES, PING_STEPS, PRESETS, RADIUS_STEPS, ROUND_STEPS, defaultSettings } from '../engine/settings';
+import { SMALL_GROUP, HEAD_STEPS, MAX_NOGO, MAX_POLY_POINTS, MAX_POLY_SPAN_M, MAX_PLAYERS_RELAY, MIN_PLAYERS, MODES, PING_STEPS, PRESETS, RADIUS_STEPS, ROUND_STEPS, defaultSettings } from '../engine/settings';
 import { POINTS, POWER_INFO, RULES, RUNNER_POWERS, TAGGER_POWERS } from '../engine/room';
 import { AVATARS, AVATAR_NAMES, PLAYER_COLOURS, QUICK_CHIPS } from '../engine/words';
 import { BADGES } from '../client/badges';
@@ -173,7 +173,7 @@ export function guideSections(): Section[] {
             `**Agents** tag crew in secret: get within ${metres(u.tagRangeM)} of someone and tap to tag them (then wait ${secs(u.tagCooldownSec)} before the next tag). A tagged crew member becomes a **ghost**: they stay quiet, keep doing quests and can't call huddles. Ghosts still walk among the crew, so the game doesn't tell them who the agents are either.`,
             `**Crew** win by finishing all the quests (${u.quests} by default) or by voting out every agent. A quest is a named spot on the map: stand within ${metres(RULES.questRadiusM)} of it for ${secs(RULES.questHoldSec)} to finish it.`,
             `**Huddles:** any player who hasn't been tagged can call a huddle (${plural(u.huddles, 'huddle')} each by default), agents included, so a huddle call proves nothing. The round pauses, everyone talks it over and votes within ${secs(u.voteSec)}. The player with the most votes is out, and the game reveals whether they were an agent. A tie or a skip means nobody goes.`,
-            '**Agents** win if they equal or outnumber the crew, or if time runs out before the quests are done.',
+            `**Agents** win if they equal or outnumber the crew, or if time runs out before the quests are done. In a game of ${SMALL_GROUP.maxPlayers} players or fewer, agents must catch the whole crew instead.`,
             'There are no location pings in Undercover: finding the agents is down to watching people.',
           ],
         },
@@ -206,6 +206,23 @@ export function guideSections(): Section[] {
         },
         {
           p: `Leaving the zone: a runner outside it gets a warning. After ${secs(S.outExposeSec)} outside, they show up live on the taggers' maps. After ${secs(S.outCatchSec)} outside, they count as caught (in Infection they switch sides; in Undercover a crew member becomes a ghost and an agent is out). GPS can drift, so the edge allows for it (up to 25 m, depending on how accurate the phone's fix is).`,
+        },
+      ],
+    },
+    {
+      id: 'small-groups',
+      title: 'Small groups',
+      blocks: [
+        {
+          p: `Games of ${MIN_PLAYERS} to ${SMALL_GROUP.maxPlayers} players are tuned automatically when the round starts, with no extra settings to change. One tagger chasing a few runners across a big zone can drag, so the game evens it out:`,
+        },
+        {
+          ul: [
+            `**Pings come sooner:** the ping gap is cut to ${and(Object.entries(SMALL_GROUP.pingFactor).map(([n, f]) => `${Math.round(f * 100)}% with ${n} players`))} (never under a minute). With the default ${mins(S.pingMin)}, that's a ping every ${mins(Math.round(S.pingMin * SMALL_GROUP.pingFactor[3]))} for 3 players.`,
+            `**The zone closes in tighter:** a shrinking zone starts shrinking a quarter of the way into the hunt and ends at ${and(Object.entries(SMALL_GROUP.shrinkFinalPct).map(([n, f]) => `${f}% with ${n}`))} players. In Surge, each jump keeps ${SMALL_GROUP.surgeKeepPct[3]}% to ${SMALL_GROUP.surgeKeepPct[5]}% of the zone instead of ${S.surge.keepPct}%.`,
+            `**Undercover:** there are no more quests than players, and the agents must catch the whole crew to win, so a crew down to one against one can still win on quests.`,
+            'The round-start message says what changed, and the lobby shows the tuned zone.',
+          ],
         },
       ],
     },

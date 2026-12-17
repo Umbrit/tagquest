@@ -297,6 +297,8 @@ export interface RoomState {
   pausedMs: number;
   paused?: PausedState;
   round: number;
+  /** Players in the current round when it started (small groups get tuned rules, see tuneForPlayers). */
+  roundPlayers?: number;
   zoneStages: ZoneStageState[];
   pings: PingMark[];
   pingCount: number;

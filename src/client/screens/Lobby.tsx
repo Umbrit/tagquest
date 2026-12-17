@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { PlayerView, PublicPlayer, Settings, Team, ZoneShape } from '../../engine/types';
 import type { SessionBase } from '../../net/session';
-import { MODES, modeName } from '../../engine/settings';
+import { MODES, modeName, tuneForPlayers } from '../../engine/settings';
 import { formatCode } from '../../engine/words';
 import { formatDistance } from '../../engine/geo';
 import { signedDistance, zoneLabel } from '../../engine/zone';
@@ -102,6 +102,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
   const players = v.players.filter((p) => (p.id !== v.hostId || set.hostPlays) && !p.spectator);
   const nogo = set.nogo ?? [];
   const participants = players.filter((p) => p.connected);
+  const tuned = tuneForPlayers(set, participants.length);
   const offline = players.filter((p) => !p.connected);
   const minPlayers = set.mode === 'undercover' ? 3 : 2;
   const picking = set.mode !== 'undercover' && set.pickTaggers;
@@ -259,7 +260,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
               <div class="card-kicker">Zone</div>
               <b>{set.zone.kind === 'none' ? 'No zone' : zoneLabel(set.zone, set.units)}</b>
               {set.zone.kind !== 'none' && (
-                <div class="muted small">{set.mode === 'surge' ? `Surges every ${set.surge.everyMin} min` : set.zoneBehaviour === 'shrink' ? `Shrinks to ${set.shrink.finalPct}%` : 'Stays the same'}</div>
+                <div class="muted small">{set.mode === 'surge' ? `Surges every ${set.surge.everyMin} min` : set.zoneBehaviour === 'shrink' ? `Shrinks to ${tuned.shrink.finalPct}%` : 'Stays the same'}</div>
               )}
               {needsZone && <div class="small warn-text">{mode.name} needs a zone</div>}
               {loc.fix && set.zone.kind !== 'none' && (
@@ -290,7 +291,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
         <button class="card card-btn" onClick={() => setOpen('rules')}>
           <div class="card-kicker">Rules</div>
           <div class="chips-static">
-            {rulesSummary(set).map((t) => (
+            {rulesSummary(tuned).map((t) => (
               <span class="pill">{t}</span>
             ))}
           </div>
