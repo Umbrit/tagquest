@@ -45,7 +45,7 @@ The launch map covers the UK, drawn in Tag Quest's own minimal style: streets an
 
 ## How it works (short version)
 
-- **No server, no accounts.** The host's phone runs the game rules (the referee). Phones talk through public [Nostr](https://nostr.com) relays using short-lived messages. Everything private is encrypted end to end: relays only ever see random ids and ciphertext.
+- **No game server; accounts are optional.** The host's phone runs the game rules (the referee). Phones talk through public [Nostr](https://nostr.com) relays using short-lived messages. Everything private is encrypted end to end: relays only ever see random ids and ciphertext.
 - **Location is shared only during a round**, only with the players the rules allow (your own team live, taggers see runners only in pings or when exposed), and is never stored anywhere but the phones in that game. Your history stays on your phone.
 - **The map** is OpenStreetMap data served by [OpenFreeMap](https://openfreemap.org) (free, no keys), drawn with Tag Quest's own minimal style and limited to the UK.
 

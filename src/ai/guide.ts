@@ -280,7 +280,7 @@ export function guideSections(): Section[] {
         {
           p: `Each player picks a name (up to 16 characters), one of ${PLAYER_COLOURS.length} colours and one of ${AVATARS.length} Tag Quest characters, drawn for the game: ${and(AVATARS.map((id) => AVATAR_NAMES[id]))}. Your character shows in the lobby, on the scoreboard and in the radio, and on the map: teammates appear as pins with their character ringed in their team's colour (red if they need help), the taggers see each runner's face on their pings, and you appear as your own character.`,
         },
-        { p: 'Profiles live on your phone. There are no accounts or passwords.' },
+        { p: 'Profiles live on your phone. A free account (email and password) is optional: it keeps your profile, round history and friends when you change phones, and puts you on the leaderboards.' },
       ],
     },
     {
@@ -304,14 +304,14 @@ export function guideSections(): Section[] {
     },
     {
       id: 'ranks',
-      title: 'Ranks, seasons and badges',
+      title: 'Leaderboards and badges',
       blocks: [
         {
-          p: `Seasons run by calendar month. Your season points add up the rounds that count: at least ${RULES.seasonMinPlayers} players and at least ${mins(RULES.seasonMinHuntMin)} of hunting. The Ranks tab shows your season points, rounds played and days left, and a crew board of the people you've played with this season. Sharing your season points with others is your choice. There is no public worldwide leaderboard.`,
+          p: `The Ranks tab has leaderboards: **This week** (it starts over every Monday at midnight, UK time) and **All time**, for **Everyone** (the top 100) or just **Friends**. A round goes on the boards when it counts: at least ${RULES.seasonMinPlayers} players and at least ${mins(RULES.seasonMinHuntMin)} of hunting. You need a free account to be on the boards; they show your player name, character and points, never your email or where you played. Other players' rounds reach the Everyone boards an hour after they end, so a board never shows that someone is out playing right now. You can hide yourself from the boards in settings.`,
         },
         { h3: `Badges (${BADGES.length})` },
         { ul: BADGES.map((b) => `**${b.name}**: ${b.desc}.`) },
-        { p: 'Your history (every round, with stats and a sketch of your route) is kept on your phone.' },
+        { p: 'Your history (every round, with stats and a sketch of your route) is kept on your phone, and in your account if you have one.' },
       ],
     },
     {
@@ -614,8 +614,8 @@ export function jsonLd(): object {
           'SOS button that pauses the game',
           'Android app that keeps playing with the screen off',
           `${AVATARS.length} characters to play as`,
-          'Monthly seasons and badges',
-          'End-to-end encrypted, no accounts, no ads',
+          'Weekly, all-time and friends leaderboards, and badges',
+          'End-to-end encrypted games, optional accounts, no ads',
         ],
         isPartOf: { '@id': `${SITE_URL}#website` },
       },

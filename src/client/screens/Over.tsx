@@ -159,7 +159,7 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
           </div>
         </div>
       )}
-      {!r.counted && <p class="muted small center">This round didn’t count for the season.</p>}
+      {!r.counted && <p class="muted small center">This round didn’t count for the leaderboards.</p>}
 
       <div class="card">
         <div class="card-kicker">Standings</div>
