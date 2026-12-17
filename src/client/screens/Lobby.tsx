@@ -276,7 +276,8 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
           </div>
           <div class="nogo-meta">
             <span>
-              <Icon name="nogo" size={16} /> {nogo.length ? `${nogo.length} no-go area${nogo.length === 1 ? '' : 's'}` : 'No no-go areas'}
+              <Icon name="nogo" size={18} />
+              {nogo.length ? `${nogo.length} no-go area${nogo.length === 1 ? '' : 's'}` : 'No no-go areas'}
             </span>
             {isHost && (
               <Btn kind="ghost" icon={nogo.length ? 'edit' : 'plus'} onClick={() => setOpen('nogo')}>

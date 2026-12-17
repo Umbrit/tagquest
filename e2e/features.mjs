@@ -100,6 +100,7 @@ await step("Ben's low battery shows on the host's phone", async () => {
   assert(!(await C.view()).feed.some((f) => /battery/.test(f.text)), 'others do not');
   await sleep(500);
   await A.shot('f-06-lobby.png');
+  await A.page.locator('.zone-card').screenshot({ path: join(ROOT, 'e2e', 'out', 'f-06b-zone-card.png') });
 });
 
 await step('the host marks a no-go area and saves the rules as a preset', async () => {
@@ -112,6 +113,8 @@ await step('the host marks a no-go area and saves the rules as a preset', async 
   await A.shot('f-07-nogo-editor.png');
   await A.page.getByRole('button', { name: 'Save no-go areas' }).click();
   await waitFor(async () => (await B.view()).settings.nogo.length === 1, { msg: 'no-go area reaches Ben' });
+  await sleep(300);
+  await A.page.locator('.zone-card').screenshot({ path: join(ROOT, 'e2e', 'out', 'f-07b-zone-card-nogo.png') });
   await A.page.locator('.card-btn', { hasText: 'Rules' }).click();
   await A.page.getByRole('button', { name: 'Save these rules' }).click();
   await A.page.getByPlaceholder('e.g. Sunday park game').fill('Hyde Park');
