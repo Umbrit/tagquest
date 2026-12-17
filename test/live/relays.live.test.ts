@@ -179,4 +179,17 @@ describe('accounts (Supabase)', () => {
     else warn(`accounts: players table missing or blocked (HTTP ${r.status}: ${body.slice(0, 160)})`);
     expect(r.status).toBeLessThan(500);
   }, 30000);
+
+  it('has the leaderboards', async () => {
+    if (!SUPABASE_URL) return;
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/leaderboard`, {
+      method: 'POST',
+      headers: { apikey: SUPABASE_KEY, 'content-type': 'application/json' },
+      body: JSON.stringify({ period: 'week', friends: null, lim: 5 }),
+    });
+    const body = await r.text();
+    if (r.ok) note(`leaderboards: board answers (${body.slice(0, 80)})`);
+    else warn(`leaderboards: not set up yet, run supabase/leaderboards.sql (HTTP ${r.status}: ${body.slice(0, 160)})`);
+    expect(r.status).toBeLessThan(500);
+  }, 30000);
 });
