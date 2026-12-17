@@ -52,7 +52,7 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
     public void load() {
         LocationTracker.get(getContext()).addListener(this);
         GameService.createChannel(getContext());
-        GameService.createAlertChannel(getContext());
+        for (GameService.AlertKind k : GameService.AlertKind.values()) GameService.createAlertChannel(getContext(), k);
     }
 
     @Override
