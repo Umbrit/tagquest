@@ -320,7 +320,7 @@ export function guideSections(): Section[] {
       blocks: [
         {
           ul: [
-            '**Add friends** by showing your friend QR code (Home → Friends → My friend code), sending your friend link, or tapping a player in a game and choosing Add friend. They get a request to accept.',
+            '**Add friends** by showing your friend QR code (Home → Friends → My code), sending your friend link, or tapping a player in a game and choosing Add friend. They get a request to accept.',
             '**Invite friends into a game with one tap:** in the lobby, tap Friends and Invite. Friends with Tag Quest open get a pop-up with a Join button; others see the invite when they next open it (for 2 hours). Nobody types a code.',
             'Players can also choose **Just watching** in the lobby, or open a watch link: watchers get no team and follow every player live on the map.',
             'Friend requests and invites are end-to-end encrypted messages between the two phones, sent through the same public relays as games.' + (accountsOn ? ' With an account, your friends list follows you to a new phone.' : ''),

@@ -46,7 +46,7 @@ await step('Amy and Ben add each other as friends from a friend link', async () 
   await onboard(A, { name: 'Amy', avatar: 0 });
   await onboard(B, { name: 'Ben', avatar: 3 });
   await A.page.getByRole('button', { name: 'Friends' }).click();
-  await A.page.getByRole('button', { name: 'My friend code' }).click();
+  await A.page.getByRole('button', { name: 'My code', exact: true }).click();
   await A.page.locator('.qr').waitFor();
   await sleep(400);
   await A.shot('f-01-friend-code.png');

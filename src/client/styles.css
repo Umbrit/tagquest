@@ -3132,6 +3132,10 @@ body.ping-flash .round::after {
 .my-friend-card .row {
   margin-top: 8px;
 }
+.my-friend-card .row > .btn {
+  flex: 1;
+  white-space: nowrap;
+}
 .link-btn {
   display: block;
   margin: 10px auto 0;

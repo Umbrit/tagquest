@@ -77,13 +77,11 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
   }, [ready, v.rev, theme]);
 
   // No-go areas: buzz once on the way in, and keep a banner up until you're out.
-  const inNogo = !!fix && (v.settings.nogo ?? []).some((z) => signedDistance(z, fix) <= 0);
+  // A few metres of slack on the way out, so GPS wobble at the edge doesn't buzz again and again.
   const wasInNogo = useRef(false);
+  const inNogo = !!fix && (v.settings.nogo ?? []).some((z) => signedDistance(z, fix) <= (wasInNogo.current ? 10 : 0));
   useEffect(() => {
-    if (inNogo && !wasInNogo.current) {
-      cue('urgent');
-      app.toast("You're in a no-go area. Get out safely.", 'urgent', 5000);
-    }
+    if (inNogo && !wasInNogo.current) cue('urgent');
     wasInNogo.current = inNogo;
   }, [inNogo]);
 
@@ -699,6 +697,11 @@ function PlayersSheet({ s, v, onClose }: { s: SessionBase; v: PlayerView; onClos
                     </span>
                     <span class="pr-side">
                       {p.tags > 0 && <span class="pill">{p.tags} tag{p.tags === 1 ? '' : 's'}</span>}
+                      {isHost && p.battery != null && p.battery <= 20 && (
+                        <span class={`pill pill-battery ${p.battery <= 10 ? 'low' : ''}`} title="Battery">
+                          <Icon name="battery" size={13} /> {p.battery}%
+                        </span>
+                      )}
                       <span class={`pill st-${p.status}`}>{p.status === 'free' ? (p.help ? 'Needs help' : p.infected ? 'Infected' : 'In') : p.status === 'caught' ? 'Out' : p.status === 'ghost' ? 'Ghost' : 'Left'}</span>
                       <span class={`conn-dot ${p.connected ? 'on' : ''}`} />
                     </span>

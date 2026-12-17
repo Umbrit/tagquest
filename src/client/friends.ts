@@ -41,10 +41,22 @@ export function startFriends(relays?: string[]): Promise<FriendsHub> {
     h.onInvite = (inv) => {
       // Already in that game: nothing to show.
       if (app.session?.code === inv.code) return;
+      // Mid-round, a pop-up would cover the map: a toast points to the Friends tab instead.
+      const phase = app.session?.view?.phase;
+      if (phase === 'headstart' || phase === 'hunt' || phase === 'huddle') {
+        app.toast(`${inv.name} invited you to a game. It's in Friends when you're done.`, 'info', 5000);
+        emit();
+        return;
+      }
       invitePopup = inv;
       cue('msg');
       emit();
     };
+    h.onInviteGone = (code) => {
+      if (invitePopup?.code === code) invitePopup = null;
+      emit();
+    };
+    app.onHostEnded = (code) => void h.gameEnded(code);
     h.connect();
     emit();
     return h;

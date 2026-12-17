@@ -484,6 +484,8 @@ export interface Replay {
   players: { pid: string; name: string; emoji: string; color: string; team: Team; agent?: boolean; pts: [number, number, number][] }[];
   tags: { t: number; pid: string; by?: string; how?: CaughtHow; lat: number; lng: number }[];
   zones: { t: number; shape: ZoneShape }[];
+  /** No-go areas as they were in the round. */
+  nogo?: ZoneShape[];
 }
 
 export interface CommandResult {
