@@ -181,9 +181,24 @@ try {
     await waitFor(async () => /Update the Tag Quest app to use voice chat/.test(await A.text()), { msg: 'update needed for voice chat' });
     assert(!(await A.page.evaluate(() => window.__tq.call.joined)), 'not in the call');
     await A.page.getByRole('button', { name: 'Close', exact: true }).click();
-    await waitFor(async () => (await calls(A, 'alert')).some((o) => /Ping/.test(o.text)), { timeout: 30000, msg: 'a ping reaches the app as a notification' });
+    await waitFor(async () => (await calls(A, 'alert')).some((o) => /Ping/.test(o.text) && o.kind === 'ping'), { timeout: 30000, msg: 'a ping reaches the app as a "ping" notification' });
     await B.send({ t: 'radio', text: 'Everyone back to the gate', ch: 'all' });
-    await waitFor(async () => (await calls(A, 'alert')).some((o) => /Bob: Everyone back to the gate/.test(o.text)), { msg: 'a message to everyone reaches the app as a notification' });
+    await waitFor(async () => (await calls(A, 'alert')).some((o) => /Bob: Everyone back to the gate/.test(o.text) && o.kind === 'msg'), { msg: 'a message to everyone reaches the app as a "msg" notification' });
+    // The "game on" notification counts down to the end of the round (lock screen clock).
+    const v = await A.view();
+    const notes = [...(await calls(A, 'startGame')), ...(await calls(A, 'updateGame'))].filter((o) => o?.endsAt);
+    const last = notes.at(-1);
+    assert(last, 'the game notification gets a countdown: ' + JSON.stringify(notes));
+    const expect = Date.now() + (v.timers.roundEndG - (v.game + (Date.now() - v.now)));
+    assert(Math.abs(last.endsAt - expect) < 15000, `countdown ends with the round (${last.endsAt} vs ${expect})`);
+    console.log(`\n  game notification: ${last.title} / ${last.text} (ends in ${Math.round((last.endsAt - Date.now()) / 1000)} s)`);
+  });
+
+  await step('the round ending reaches the app as a "round" notification', async () => {
+    assert((await A.send({ t: 'end' })).ok, 'the host (app) ends the round');
+    await waitFor(async () => (await calls(A, 'alert')).some((o) => o.kind === 'round' && /round over/i.test(o.title)), { timeout: 20000, msg: 'round over alert' });
+    const o = (await calls(A, 'alert')).find((o) => o.kind === 'round' && /round over/i.test(o.title));
+    console.log(`\n  ${o.title}: ${o.text}`);
   });
 
   await step('leaving the game stops the service and lets the screen sleep', async () => {

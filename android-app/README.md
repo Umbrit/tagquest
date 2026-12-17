@@ -17,7 +17,8 @@ An installable Android app (APK) for Tag Quest. It is a thin native shell around
 | Vibration | Android browsers only | Yes |
 | Keep screen on | Wake Lock API / silent video | Android window flag |
 | Team voice chat | Screen on only | Keeps going with the screen off (1.1.0+: the game service adds the microphone type while you're in a call); plays on the loudspeaker, or a headset when one is connected |
-| Game alerts (tags, pings, messages to everyone) | Pop-ups in the open page | Also a pop-up notification while the app is off screen (1.1.0+) |
+| Game alerts (tags, pings, messages to everyone) | Pop-ups in the open page | Also a pop-up notification while the app is off screen (1.1.0+). 1.2.0+: shown in full on the lock screen, one channel each for tags, pings, zone/no-go, round start/end and messages (each with its own buzz you can feel in a pocket, and tunable in Android's settings), and the "game on" notification counts down to the end of the head start or round |
+| QR code tagging | Camera via the browser | Camera permission (1.2.0+; the PIN keypad is the fallback) |
 | Invite links | Opens the site | `tagquest://join/CODE` opens the app; web links too once allowed in Settings > Apps > Tag Quest > Open by default |
 
 The microphone is only used while you're in a team voice call or the host is recording a broadcast (Android asks

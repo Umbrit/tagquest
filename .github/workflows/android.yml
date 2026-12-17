@@ -183,6 +183,7 @@ jobs:
           What the app adds over the browser:
           - Rounds keep going with the screen off or another app open (a "game on" notification shows while you play).
           - GPS straight from Android, also with the screen off.
+          - Lock-screen alerts: tags, pings, zone warnings, round start and end and messages to everyone buzz and show on the lock screen, each with its own buzz, and the "game on" notification counts down the round.
           - Vibration for pings and tags, and the screen kept on when you want it.
           - Invite links (tagquest://join/CODE) open the game in the app.
 

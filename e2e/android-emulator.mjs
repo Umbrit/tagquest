@@ -7,7 +7,9 @@
 //  3. Round 1, the app hosts as a runner. The app goes to the home screen, the screen turns off and the phone is
 //     forced into Doze. The app's GPS moves, and the browser tagger keeps getting pings at the new spots: the host
 //     phone keeps refereeing and reporting with the screen off.
-//  4. The browser player hosts; the app joins from a tagquest:// invite link and plays in the background the same way.
+//  4. The browser player hosts; the app joins from a tagquest:// invite link, and the phone is locked with the game
+//     open. Both rounds check the lock-screen alerts (pings on their own channel, public on the lock screen) and the
+//     round countdown on the "game on" notification.
 //  5. Leaving the game stops the service.
 //
 //   APK=…/app-debug.apk node e2e/android-emulator.mjs     (PRINT_SHOTS=1 prints screenshots to the log)
@@ -44,6 +46,24 @@ async function step(name, fn) {
 /** Move the emulator's GPS. */
 function gps(p) {
   adb('emu', 'geo', 'fix', String(p.lng), String(p.lat));
+}
+
+/** The notifications this app has posted, from dumpsys, one block each. */
+function notificationBlocks() {
+  const out = sh('dumpsys notification --noredact');
+  return out.split(/\n(?=\s*NotificationRecord\()/).filter((b) => b.includes(`pkg=${PKG}`));
+}
+
+/** The app's game alert notifications (not the "game on" one): channel and lock-screen visibility. */
+function alertRecords() {
+  return notificationBlocks()
+    .map((b) => ({ channel: /channel=(\S+)/.exec(b)?.[1] ?? '?', vis: /vis=(\w+)/.exec(b)?.[1] ?? '?' }))
+    .filter((a) => a.channel !== 'game' && a.channel !== '?');
+}
+
+/** The "game on" notification's dump. */
+function gameRecord() {
+  return notificationBlocks().find((b) => /channel=game\b/.test(b)) ?? '';
 }
 
 let shrinker;
@@ -139,7 +159,7 @@ try {
   });
 
   /** The app plays a round as a runner with the screen off; the browser tagger must keep getting pings that follow the app's GPS. */
-  async function backgroundRound(label) {
+  async function backgroundRound(label, { lockOnly = false } = {}) {
     const host = (await app.view()).hostId === (await app.view()).me ? app : web;
     const ids = (await host.view()).players;
     const ada = ids.find((p) => p.name === 'Ada');
@@ -170,13 +190,16 @@ try {
     }
     note(`${label}: in voice chat, service types ${serviceTypes().map((t) => '0x' + t.toString(16)).join(', ')}`);
 
-    // Off screen: home button, screen off, then Doze.
-    sh('input keyevent KEYCODE_HOME');
-    await sleep(1000);
-    sh('cmd statusbar expand-notifications');
-    await sleep(1200);
-    await deviceShot(`emu-${label}-notification-shade.png`);
-    sh('cmd statusbar collapse');
+    // Off screen: home button (or, lockOnly, straight to the lock screen with the game open), screen off, then Doze.
+    if (!lockOnly) {
+      sh('input keyevent KEYCODE_HOME');
+      await sleep(1000);
+      sh('cmd statusbar expand-notifications');
+      await sleep(1200);
+      await deviceShot(`emu-${label}-notification-shade.png`);
+      sh('cmd statusbar collapse');
+    }
+    const alertsBefore = alertRecords().length;
     sh('input keyevent KEYCODE_SLEEP');
     await sleep(1000);
     sh('dumpsys battery unplug');
@@ -199,6 +222,15 @@ try {
       );
       note(`${label}: ping #${ping.n} at spot ${i + 1} after ${((Date.now() - t0) / 1000).toFixed(0)} s off screen`);
     }
+    // Lock-screen alerts (app 1.2.0+): the runner's own pings arrived as notifications on the "pings" channel,
+    // shown in full on the lock screen, and the "game on" notification counts down to the end of the round.
+    const alerts = alertRecords();
+    note(`${label}: alert notifications while locked: ${alerts.map((a) => `${a.channel}/${a.vis}`).join(', ') || 'none'}`);
+    assert(alerts.length > alertsBefore || alerts.some((a) => a.channel === 'pings'), `${label}: a ping alert notification posted while the screen was off`);
+    assert(alerts.some((a) => a.channel === 'pings' && a.vis === 'PUBLIC'), `${label}: ping alert on the "pings" channel, public on the lock screen`);
+    const game = gameRecord();
+    assert(/showChronometer=[^\n]*true/.test(game) && /chronometerCountDown=[^\n]*true/.test(game), `${label}: the game notification counts down: ${game.slice(0, 600)}`);
+    note(`${label}: lock-screen countdown on the game notification`);
     const page = await app.page.evaluate(async () => {
       let n = 0;
       const id = setInterval(() => n++, 100);
@@ -245,8 +277,8 @@ try {
     note(`game ${code}: browser hosting, app joined from the invite link`);
   });
 
-  await step('round 2 (browser hosts): the app keeps reporting its position with the screen off and in Doze', async () => {
-    await backgroundRound('r2');
+  await step('round 2 (browser hosts): the app, locked with the game open, keeps reporting and alerting in Doze', async () => {
+    await backgroundRound('r2', { lockOnly: true });
   });
 
   await step('the app leaves: the service stops', async () => {
