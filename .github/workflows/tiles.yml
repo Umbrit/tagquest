@@ -1,0 +1,33 @@
+name: Build UK map tiles
+
+# Builds Tag Quest's own UK map (OpenStreetMap, OpenMapTiles schema) with Planetiler,
+# keeping only the layers the app draws, and splits it into chunks under GitHub's 100 MB
+# file limit. This job only builds and reports the size; it publishes nothing.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/tiles.yml', 'tools/tiles/**']
+
+permissions:
+  contents: read
+
+jobs:
+  tiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h .
+      - name: Build tiles with Planetiler
+        run: bash tools/tiles/build.sh
+      - name: Split into chunks
+        run: node tools/tiles/split.mjs build/uk.pmtiles build/out && ls -la build/out && du -sh build/out
