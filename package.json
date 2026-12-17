@@ -20,7 +20,8 @@
     "e2e:live": "node e2e/live.mjs",
     "icons": "node tools/brand/logos.mjs && node tools/brand/avatars.mjs && node tools/make-icons.mjs",
     "test:live": "vitest run --config vitest.live.config.ts",
-    "deploy": "node tools/deploy.mjs"
+    "deploy": "node tools/deploy.mjs",
+    "emails": "node tools/brand/emails.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",
