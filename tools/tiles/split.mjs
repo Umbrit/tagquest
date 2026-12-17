@@ -25,6 +25,6 @@ const version = new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + 
 const dir = join(outDir, version);
 mkdirSync(dir, { recursive: true });
 for (const p of parts) writeFileSync(join(dir, `${String(p.i).padStart(3, '0')}.bin`), p.data);
-const manifest = { version, size, chunk: CHUNK, count: parts.length, path: `${version}/` };
+const manifest = { version, size, chunk: CHUNK, count: parts.length, path: `${version}/`, fonts: 'fonts/' };
 writeFileSync(join(outDir, 'uk.json'), JSON.stringify(manifest) + '\n');
 console.log(manifest);

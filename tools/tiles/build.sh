@@ -3,11 +3,25 @@
 # keeping only the layers src/client/map/style.ts draws and English names.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-mkdir -p build
+mkdir -p build/sources
 VER=0.11.2
-[ -f build/planetiler.jar ] || curl -fsSL -o build/planetiler.jar "https://github.com/onthegomap/planetiler/releases/download/v${VER}/planetiler.jar"
+[ -f build/planetiler.jar ] || curl -fsSL --retry 3 -o build/planetiler.jar "https://github.com/onthegomap/planetiler/releases/download/v${VER}/planetiler.jar"
+
+# OpenStreetMap extract of Britain and Ireland: Geofabrik, or the openstreetmap.fr mirror (UK + Ireland, merged).
+PBF=build/sources/isles.osm.pbf
+if [ ! -s "$PBF" ]; then
+  if ! curl -fL --retry 4 --retry-delay 20 --connect-timeout 30 -o "$PBF" https://download.geofabrik.de/europe/britain-and-ireland-latest.osm.pbf; then
+    echo "Geofabrik unreachable, using download.openstreetmap.fr"
+    sudo apt-get install -y -q osmium-tool >/dev/null
+    curl -fL --retry 4 -o build/sources/uk.osm.pbf https://download.openstreetmap.fr/extracts/europe/united_kingdom-latest.osm.pbf
+    curl -fL --retry 4 -o build/sources/ie.osm.pbf https://download.openstreetmap.fr/extracts/europe/ireland-latest.osm.pbf
+    osmium merge build/sources/uk.osm.pbf build/sources/ie.osm.pbf -o "$PBF" --overwrite
+  fi
+fi
+ls -la "$PBF"
+
 java -Xmx10g -jar build/planetiler.jar \
-  --download --area="${AREA:-britain-and-ireland}" \
+  --osm_path="$PBF" --download \
   --download_dir=build/sources --tmpdir=build/tmp \
   --only_layers=water,waterway,landcover,landuse,park,building,transportation,transportation_name,water_name,place \
   --languages=en \
