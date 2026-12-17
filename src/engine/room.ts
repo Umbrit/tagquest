@@ -54,6 +54,8 @@ export const RULES = {
   /** Wrong tag codes in a row before code entry locks, and for how long. */
   codeTries: 3,
   codeLockSec: 60,
+  /** A typed tag PIN only counts if the runner and tagger are this close (plus GPS slack). A QR scan needs no check. */
+  pinTagRangeM: 30,
   /** A round counts towards the season with at least this many players and this many minutes of hunting. */
   seasonMinPlayers: 2,
   seasonMinHuntMin: 3,
@@ -476,6 +478,8 @@ export class GameRoom {
         return this.selfReportTag(p, now);
       case 'tagCode':
         return this.codeTag(p, cmd.code, now);
+      case 'scanTag':
+        return this.scanTag(p, cmd.code, !!cmd.qr, now);
       case 'utag':
         return this.agentTag(p, cmd.target, now);
       case 'undoTag': {
@@ -785,6 +789,31 @@ export class GameRoom {
     }
     this.catch(target, p, 'code', now);
     return { ok: true, msg: `You tagged ${target.name}!` };
+  }
+
+  /** The runner scans the tagger's QR code, or types the PIN under it. Typed PINs need the two phones to be close. */
+  private scanTag(p: PlayerState, code: string, qr: boolean, now: number): CommandResult {
+    if (this.undercover) return { ok: false, error: 'mode', msg: 'In Undercover, agents tag in secret.' };
+    if (this.s.phase === 'headstart') return { ok: false, error: 'headstart', msg: "Taggers can't tag during the head start." };
+    if (this.s.phase !== 'hunt' || this.s.paused) return this.notRunning();
+    if (p.team !== 'runner' || p.status !== 'free') return { ok: false, error: 'not-runner' };
+    const g = this.gameNow(now);
+    p.codeMisses = (p.codeMisses || []).filter((m) => g - m < CODE_LOCK_MS);
+    if (p.codeMisses.length >= RULES.codeTries) return { ok: false, error: 'locked', msg: 'Too many wrong codes. Wait a moment.' };
+    const clean = String(code || '').replace(/\D/g, '');
+    const tagger = /^\d{3}$/.test(clean) ? this.players().find((t) => t.team === 'tagger' && t.status === 'free' && !t.spectator && t.tagCode === clean) : undefined;
+    if (!tagger) {
+      p.codeMisses.push(g);
+      this.touch();
+      return { ok: false, error: 'bad-code', msg: qr ? "That QR code isn't from a tagger in this round." : 'No tagger has that PIN.' };
+    }
+    if (!qr && p.fix && tagger.fix && now - p.fix.t <= FRESH_FIX_MS && now - tagger.fix.t <= FRESH_FIX_MS) {
+      const d = haversine(p.fix, tagger.fix);
+      const range = RULES.pinTagRangeM + Math.min(30, (p.fix.acc + tagger.fix.acc) / 2);
+      if (d > range) return { ok: false, error: 'too-far', msg: `${tagger.name} is ${Math.round(d)} m away. Tags only count up close.` };
+    }
+    this.catch(p, tagger, 'scan', now);
+    return { ok: true, msg: `${tagger.name} tagged you.` };
   }
 
   private agentTag(p: PlayerState, targetId: string, now: number): CommandResult {
@@ -1596,7 +1625,7 @@ export class GameRoom {
         team: me?.team ?? null,
         status: me?.status ?? 'left',
         pref: me?.pref ?? 'random',
-        tagCode: me && me.team === 'runner' && !this.undercover ? me.tagCode : undefined,
+        tagCode: me && me.team && me.status === 'free' && !this.undercover ? me.tagCode : undefined,
         outOfZone:
           me?.outSinceG != null
             ? {
@@ -1664,6 +1693,8 @@ export function describeCatch(how: CaughtHow | undefined): string {
       return 'tagged';
     case 'code':
       return 'tagged by code';
+    case 'scan':
+      return 'tagged';
     case 'zone':
       return 'out of zone';
     case 'host':

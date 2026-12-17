@@ -125,7 +125,7 @@ export function guideSections(): Section[] {
             'The host decides who tags: **Random** (the default; the game picks the taggers, or a set number of them, when the round starts) or **Host picks** (the host taps the players who will tag and everyone else runs). Players don\'t choose their own side. The host taps **Start**.',
             "**Head start:** the runners scatter and hide while the taggers wait. The phones count down, so nobody has to count to ten.",
             "**The hunt:** the taggers chase. Every few minutes a ping shows each runner's position on the taggers' maps, with how old it is.",
-            "**Tags happen for real, with a touch.** The runner holds **Hold if you got tagged** on their phone, or the tagger types the runner's secret 3-digit tag code.",
+            "**Tags happen for real, with a touch.** The tagged runner scans the tagger's QR code on their own phone, or types the 3-digit PIN shown under it, so every tag is confirmed by both phones.",
             'The round ends when time runs out or every runner is caught. Everyone sees who won, the standings and their own stats, and can share a round card. The host can start another round with the same group.',
           ],
         },
@@ -137,7 +137,7 @@ export function guideSections(): Section[] {
       blocks: [
         {
           dl: [
-            ['Runners', 'Hide and stay free until time runs out. Runners see their teammates live on the map, are warned when they have been pinged, and each has a secret 3-digit tag code.'],
+            ['Runners', 'Hide and stay free until time runs out. Runners see their teammates live on the map, and are warned when they have been pinged.'],
             ['Taggers', "Hunt the runners. Taggers see each other live, but see runners only through pings (a snapshot of where a runner was, and how long ago) or live when a runner has been outside the zone for too long."],
             ['Out players and spectators', 'A runner who is tagged in Classic or Surge is out and watches the rest of the round live, seeing everyone on the map.'],
             [
@@ -213,11 +213,11 @@ export function guideSections(): Section[] {
       id: 'tagging',
       title: 'Tagging',
       blocks: [
-        { p: 'A tag is a real touch. The phones just record it, either way:' },
+        { p: "A tag is a real touch. Then the two phones confirm it, so there are no \"you never got me\" arguments:" },
         {
           ul: [
-            '**Runner confirms:** the tagged runner holds **Hold if you got tagged** on their own phone, and the game credits the nearest tagger.',
-            `**Tag code:** every runner has a secret 3-digit code on their phone. The tagger types it in to make the tag count. ${plural(RULES.codeTries, 'wrong code')} in a row lock code entry for ${secs(RULES.codeLockSec)}.`,
+            "**Scan the QR:** every tagger has a QR code on their phone (**Show tag QR**). The tagged runner taps **Got tagged? Scan** and points their camera at it. A scan only works up close, so it proves the tag, and the right tagger gets the credit.",
+            `**PIN backup:** under the QR is the tagger's 3-digit PIN. If the camera won't work, the runner types it instead. A typed PIN only counts if the two phones' GPS puts them within about ${metres(RULES.pinTagRangeM)} of each other. ${plural(RULES.codeTries, 'wrong code')} in a row lock code entry for ${secs(RULES.codeLockSec)}.`,
           ],
         },
         { p: 'The host can rule a runner tagged or undo a tag if there is a dispute. In Undercover, agents tag from close range in secret instead (see Game modes).' },
@@ -455,7 +455,7 @@ export function guideSections(): Section[] {
         ...faq('Does it work outside the UK?', 'Not yet: the map only covers the United Kingdom for now.'),
         ...faq('Can I lock my phone during a round?', 'In the Android app, yes: the round keeps going with the screen off. In a browser, no: keep Tag Quest open with the screen on, because phones pause web apps when they lock. Use Pocket mode to darken the screen.'),
         ...faq("What if the host's phone dies or they close the app?", 'The game waits. When the host opens Tag Quest again, the game picks up where it was (the host\'s phone keeps it for up to 6 hours).'),
-        ...faq('How do you stop arguments about tags?', "Either the runner confirms on their own phone or the tagger types the runner's secret 3-digit code, and the host can overrule if needed."),
+        ...faq('How do you stop arguments about tags?', "The tagged runner scans the tagger's QR code (or types the 3-digit PIN under it, checked against both phones' GPS), so a tag needs both players up close. The host can overrule if needed."),
         ...faq('Can people see where I am?', 'Only during a round, only the players the rules allow (your own team live; taggers see runners only in pings), and nothing is stored on a server.'),
         ...faq('How long is a round?', `From ${roundRange}; ${mins(S.roundMin)} is the default and a good start.`),
         ...faq('What ages is it for?', '13 and over, or younger with a parent or carer.'),
@@ -608,7 +608,7 @@ export function jsonLd(): object {
           ...MODES.map((m) => `${m.name} mode: ${m.tagline}`),
           'Location pings with how old they are',
           'Shrinking zone or surge zone',
-          'Real tags confirmed by the runner or with a secret code',
+          "Fair tags: the runner scans the tagger's QR code, with a 3-digit PIN backup",
           'Quest drops: power-ups on the map',
           'Radio: messages to everyone, private team chat, live team voice chat and host voice broadcasts',
           'SOS button that pauses the game',
