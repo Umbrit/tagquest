@@ -3180,15 +3180,19 @@ body.ping-flash .round::after {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-top: 10px;
-  padding-top: 10px;
+  gap: 10px;
+  padding: 12px 16px 14px;
   border-top: 1px solid var(--line);
-  font-size: 0.9rem;
 }
-.nogo-meta .icon {
+.nogo-meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.nogo-meta > span > .icon {
   color: var(--bad);
-  vertical-align: -3px;
+  flex: none;
 }
 .ze-title {
   display: flex;
