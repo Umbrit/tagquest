@@ -35,11 +35,14 @@ export function defaultSettings(): Settings {
     undercover: { agents: 0, quests: 5, huddles: 1, tagCooldownSec: 60, tagRangeM: 25, voteSec: 60 },
     units: 'metric',
     nogo: [],
+    safe: [],
   };
 }
 
 export const MAX_NOGO = 12;
 export const NOGO_RADIUS_STEPS = [15, 25, 40, 60, 80, 120, 160, 250];
+export const MAX_SAFE = 4;
+export const SAFE_RADIUS_STEPS = [10, 15, 20, 30, 40, 60];
 
 export interface Preset {
   id: string;
@@ -214,6 +217,10 @@ export function mergeSettings(cur: Settings, patch: Partial<Settings>): Settings
         : { kind: 'poly', pts: (z as any).pts.slice(0, MAX_POLY_POINTS).map((p: any) => ({ lat: +p.lat, lng: +p.lng })) },
     )
     .filter((z) => (z.kind === 'circle' ? isFinite(z.c.lat) && isFinite(z.c.lng) : z.kind === 'poly' && z.pts.length >= 3 && z.pts.every((p) => isFinite(p.lat) && isFinite(p.lng))));
+  n.safe = (Array.isArray(n.safe) ? n.safe : [])
+    .filter((z) => z && z.kind === 'circle' && z.c && isFinite(+z.c.lat) && isFinite(+z.c.lng))
+    .slice(0, MAX_SAFE)
+    .map((z): ZoneShape => ({ kind: 'circle', c: { lat: +(z as any).c.lat, lng: +(z as any).c.lng }, r: clamp(+(z as any).r, 10, 60) }));
   return n;
 }
 

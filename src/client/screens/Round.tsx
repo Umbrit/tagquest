@@ -11,7 +11,7 @@ import { app } from '../state';
 import { act } from '../ui/actions';
 import { Avatar, Btn, HoldButton, Icon, Sheet, fmtClock, useTicker } from '../ui/kit';
 import { MapView, type MapApi } from '../map/MapView';
-import { dropsFC, maskFC, nogoFC, pingsFC, playersFC, questsFC, trailFC, zoneFC } from '../map/geojson';
+import { dropsFC, maskFC, nogoFC, pingsFC, playersFC, questsFC, safeFC, trailFC, zoneFC } from '../map/geojson';
 import { mapTheme, playerName, roleOf, teamColour, useLocator } from '../hooks';
 import { startCompass, stopCompass, cue } from '../device/feedback';
 import { VoiceRecorder, voiceSupported } from '../device/voice';
@@ -49,6 +49,7 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
   const [pocket, setPocket] = useState(false);
   const [headingUp, setHeadingUp] = useState(false);
   const [compassDeg, setCompassDeg] = useState<number | null>(null);
+  const [placingSafe, setPlacingSafe] = useState(false);
   const lastPingSeen = useRef(v.timers.pingN);
   const rootRef = useRef<HTMLDivElement>(null);
   const hudRef = useRef<HTMLDivElement>(null);
@@ -74,6 +75,7 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
     m.setData('tq-drops', dropsFC(v.drops.filter((d) => d.for === 'any' || d.for === y.team)));
     m.setData('tq-quests', questsFC(v.quests));
     m.setData('tq-nogo', nogoFC(v.settings.nogo));
+    m.setData('tq-safe', safeFC(v.settings.safe, v.safeDrops));
   }, [ready, v.rev, theme]);
 
   // No-go areas: buzz once on the way in, and keep a banner up until you're out.
@@ -186,6 +188,14 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
           setReady(true);
         }}
         onMoveStart={() => setFollow(false)}
+        onClick={
+          placingSafe
+            ? (ll) => {
+                setPlacingSafe(false);
+                void act(s, { t: 'safeDrop', at: ll }, false);
+              }
+            : undefined
+        }
       />
 
       {/* ---------- top card ---------- */}
@@ -262,6 +272,36 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
         {v.paused && v.paused.reason === 'host' && (
           <div class="banner b-info">
             <Icon name="pause" size={18} /> Paused by the host. Stay where you are.
+          </div>
+        )}
+        {placingSafe && (
+          <div class="banner b-good safe-placing">
+            <span>
+              <Icon name="safe" size={18} /> Tap the map to drop a safe spot.
+            </span>
+            <button class="link-btn" style="pointer-events:auto" onClick={() => setPlacingSafe(false)}>
+              Cancel
+            </button>
+          </div>
+        )}
+        {y.safe?.untilG != null && alive && (
+          <div class="banner b-good">
+            <Icon name="safe" size={18} /> SAFE: nobody can tag you here. <b>Move on in {fmtClock(y.safe.untilG - g)}</b>
+          </div>
+        )}
+        {y.safe?.over && alive && (
+          <div class="banner b-urgent">
+            <Icon name="safe" size={18} /> {undercover ? 'Safe time is up. Leave the safe zone.' : 'Safe time is up. Taggers can see you: leave the safe zone!'}
+          </div>
+        )}
+        {y.safe?.coolG != null && alive && (
+          <div class="banner b-warn">
+            <Icon name="safe" size={18} /> No cover here yet. <b>Safe again in {fmtClock(y.safe.coolG - g)}</b>
+          </div>
+        )}
+        {v.safeDrops.length > 0 && !y.safe && !placingSafe && (
+          <div class="banner b-info">
+            <Icon name="safe" size={18} /> Safe spot on the map <b>{fmtClock(v.safeDrops[0].endsG - g)} left</b>
           </div>
         )}
         {inNogo && (
@@ -383,6 +423,17 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
               >
                 Hold to call a huddle ({y.huddlesLeft} left)
               </HoldButton>
+            )}
+            {isHost && v.phase === 'hunt' && !v.paused && (v.safeDropsLeft ?? 0) > 0 && v.safeDrops.length === 0 && (
+              <button
+                class="menu-item"
+                onClick={() => {
+                  setSheet(null);
+                  setPlacingSafe(true);
+                }}
+              >
+                <Icon name="safe" /> Drop a safe spot <small>{v.safeDropsLeft} left this round</small>
+              </button>
             )}
             {isHost && !v.paused && v.phase !== 'huddle' && (
               <button
