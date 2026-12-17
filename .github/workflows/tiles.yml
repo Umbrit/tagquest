@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 25
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -30,4 +30,6 @@ jobs:
       - name: Build tiles with Planetiler
         run: bash tools/tiles/build.sh
       - name: Split into chunks
-        run: node tools/tiles/split.mjs build/uk.pmtiles build/out && ls -la build/out && du -sh build/out
+        run: node tools/tiles/split.mjs build/uk.pmtiles build/out && ls -la build/out/* && du -sh build/out
+      - name: Fonts
+        run: bash tools/tiles/fonts.sh build/out/fonts
