@@ -19,6 +19,7 @@ if [ ! -s "$PBF" ]; then
   fi
 fi
 ls -la "$PBF"
+[ "${1:-}" = download ] && exit 0
 
 java -Xmx10g -jar build/planetiler.jar \
   --osm_path="$PBF" --download \

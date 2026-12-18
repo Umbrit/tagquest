@@ -39,7 +39,7 @@ export const KEEP = {
   },
 };
 
-export function slimTile(buf, z, lib) {
+export function slimTile(buf, z, lib, sizes) {
   const { VectorTile, Pbf, toPbf } = lib;
   const tile = new VectorTile(new Pbf(buf));
   const layers = {};
@@ -62,6 +62,13 @@ export function slimTile(buf, z, lib) {
     layers[name] = { name, version: 2, extent: layer.extent, length: feats.length, feature: (i) => feats[i] };
   }
   if (!Object.keys(layers).length) return null;
+  if (sizes) {
+    const band = z >= 14 ? 'z14' : z === 13 ? 'z13' : 'z0-12';
+    for (const [name, l] of Object.entries(layers)) {
+      const k = `${band} ${name}`;
+      sizes[k] = (sizes[k] ?? 0) + toPbf({ layers: { [name]: l } }).length;
+    }
+  }
   return Buffer.from(toPbf({ layers }));
 }
 
@@ -94,6 +101,10 @@ if (isMainThread && process.argv[1]?.endsWith('slim.mjs')) {
   db.close();
   const tot = parts.reduce((a, p) => ({ tiles: a.tiles + p.tiles, before: a.before + p.before, after: a.after + p.after }), { tiles: 0, before: 0, after: 0 });
   const mb = (b) => (b / 1e6).toFixed(0) + ' MB';
+  const sizes = {};
+  for (const p of parts) for (const [k, v] of Object.entries(p.sizes)) sizes[k] = (sizes[k] ?? 0) + v;
+  const total = Object.values(sizes).reduce((a, b) => a + b, 0);
+  for (const [k, v] of Object.entries(sizes).sort((a, b) => b[1] - a[1])) console.log(`  ${k.padEnd(28)} ${mb(v).padStart(8)} ${((v / total) * 100).toFixed(1)}%`);
   console.log(`slimmed ${tot.tiles} tiles: ${mb(tot.before)} -> ${mb(tot.after)} (file ${mb(statSync(dst).size)}) in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 } else if (!isMainThread) {
   const { src, out, k, n } = workerData;
@@ -103,11 +114,12 @@ if (isMainThread && process.argv[1]?.endsWith('slim.mjs')) {
   const outDb = new DatabaseSync(out);
   outDb.exec('PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob);');
   const ins = outDb.prepare('INSERT INTO tiles VALUES (?, ?, ?, ?)');
-  const stat = { tiles: 0, before: 0, after: 0 };
+  const stat = { tiles: 0, before: 0, after: 0, sizes: {} };
+  const measure = !!process.env.LAYER_STATS;
   outDb.exec('BEGIN');
   for (const r of inDb.prepare(`SELECT zoom_level z, tile_column x, tile_row y, tile_data d FROM tiles WHERE (tile_column + tile_row) % ${n} = ${k}`).iterate()) {
     const raw = r.d[0] === 0x1f && r.d[1] === 0x8b ? gunzipSync(r.d) : Buffer.from(r.d);
-    const slim = slimTile(raw, r.z, lib);
+    const slim = slimTile(raw, r.z, lib, measure ? stat.sizes : null);
     stat.before += r.d.length;
     // A tile left empty is kept (as an empty tile), so the app knows it's empty land, not missing.
     const gz = gzipSync(slim ?? Buffer.alloc(0), { level: 6 });
