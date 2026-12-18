@@ -18,9 +18,9 @@ import { ZoneEditor } from './ZoneEditor';
 import { RulesSheet, rulesSummary } from './RulesSheet';
 import { AddPlayerFriend, InviteFriendsSheet } from './Friends';
 import { NoGoEditor } from './NoGoEditor';
-import { nogoFC } from '../map/geojson';
+import { nogoFC, safeFC } from '../map/geojson';
 
-type Open = null | 'invite' | 'friends' | 'mode' | 'rules' | 'zone' | 'nogo' | 'leave' | { player: string };
+type Open = null | 'invite' | 'friends' | 'mode' | 'rules' | 'zone' | 'nogo' | 'safe' | 'leave' | { player: string };
 
 export function ConnChip({ s }: { s: SessionBase }) {
   const st = s.status;
@@ -50,7 +50,7 @@ export function GpsLine() {
   return <div class="gps-line ok">📍 GPS ready (±{Math.round(f.acc)} m)</div>;
 }
 
-function MiniMap({ zone, nogo }: { zone: ZoneShape; nogo: ZoneShape[] }) {
+function MiniMap({ zone, nogo, safe }: { zone: ZoneShape; nogo: ZoneShape[]; safe: ZoneShape[] }) {
   const api = useRef<MapApi | null>(null);
   const [ready, setReady] = useState(false);
   const loc = useLocator();
@@ -60,9 +60,10 @@ function MiniMap({ zone, nogo }: { zone: ZoneShape; nogo: ZoneShape[] }) {
     m.setData('tq-zone', zoneFC(zone));
     m.setData('tq-mask', maskFC(zone));
     m.setData('tq-nogo', nogoFC(nogo));
+    m.setData('tq-safe', safeFC(safe));
     if (zone.kind !== 'none') m.fitShape(zone, 18);
     else if (loc.fix) m.flyTo(loc.fix, 14);
-  }, [ready, JSON.stringify(zone), JSON.stringify(nogo)]);
+  }, [ready, JSON.stringify(zone), JSON.stringify(nogo), JSON.stringify(safe)]);
   const centre = zone.kind === 'circle' ? zone.c : zone.kind === 'poly' ? zone.pts[0] : loc.fix ?? undefined;
   return (
     <div class="mini-map">
@@ -101,6 +102,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
   // Only phones that are connected get a team when the round starts (the referee checks the same).
   const players = v.players.filter((p) => (p.id !== v.hostId || set.hostPlays) && !p.spectator);
   const nogo = set.nogo ?? [];
+  const safe = set.safe ?? [];
   const watching = v.players.filter((p) => p.spectator).length;
   const participants = players.filter((p) => p.connected);
   const tuned = tuneForPlayers(set, participants.length);
@@ -258,7 +260,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
         </div>
 
         <div class="card zone-card">
-          <MiniMap zone={set.zone} nogo={nogo} />
+          <MiniMap zone={set.zone} nogo={nogo} safe={safe} />
           <div class="zone-meta">
             <div>
               <div class="card-kicker">Zone</div>
@@ -287,6 +289,17 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
             {isHost && (
               <Btn kind="ghost" icon={nogo.length ? 'edit' : 'plus'} onClick={() => setOpen('nogo')}>
                 {nogo.length ? 'Edit' : 'Add'}
+              </Btn>
+            )}
+          </div>
+          <div class="safe-meta">
+            <span>
+              <Icon name="safe" size={18} />
+              {safe.length ? `${safe.length} safe zone${safe.length === 1 ? '' : 's'}` : 'No safe zones'}
+            </span>
+            {isHost && (
+              <Btn kind="ghost" icon={safe.length ? 'edit' : 'plus'} onClick={() => setOpen('safe')}>
+                {safe.length ? 'Edit' : 'Add'}
               </Btn>
             )}
           </div>
@@ -368,8 +381,24 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
 
       {open === 'friends' && <InviteFriendsSheet code={v.code} mode={set.mode} onClose={() => setOpen(null)} />}
 
+      {open === 'safe' && isHost && (
+        <NoGoEditor
+          kind="safe"
+          initial={safe}
+          other={nogo}
+          zone={set.zone}
+          units={set.units}
+          onClose={() => setOpen(null)}
+          onSave={(list) => {
+            patch({ safe: list });
+            setOpen(null);
+          }}
+        />
+      )}
+
       {open === 'nogo' && isHost && (
         <NoGoEditor
+          other={safe}
           initial={nogo}
           zone={set.zone}
           units={set.units}

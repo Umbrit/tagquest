@@ -50,6 +50,16 @@ export function nogoFC(list: ZoneShape[] | undefined): FeatureCollection {
   return { type: 'FeatureCollection', features };
 }
 
+/** Safe zones (green): the host's placed ones plus live dropped spots. */
+export function safeFC(list: ZoneShape[] | undefined, drops: { at: LatLng; r: number }[] = []): FeatureCollection {
+  const features: Feature[] = [];
+  for (const z of [...(list ?? []), ...drops.map((d): ZoneShape => ({ kind: 'circle', c: d.at, r: d.r }))]) {
+    const ring = ringOf(z);
+    if (ring) features.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } });
+  }
+  return { type: 'FeatureCollection', features };
+}
+
 /** Labelled dots (replay tags). */
 export function marksFC(marks: { at: LatLng; color: string; label: string }[]): FeatureCollection {
   return {

@@ -10,10 +10,10 @@ import { RULES } from '../../engine/room';
 const AGENTS = [0, 1, 2, 3];
 const MAX_PRESETS = 8;
 
-/** The rules a saved preset keeps: everything the host sets, including the zone and no-go areas. */
+/** The rules a saved preset keeps: everything the host sets, including the zone, no-go areas and safe zones. */
 function presetOf(s: Settings): Partial<Settings> {
-  const { mode, roundMin, pingMin, headStartMin, zone, zoneBehaviour, taggers, pickTaggers, drops, hostPlays, undercover, units, nogo } = s;
-  return { mode, roundMin, pingMin, headStartMin, zone, zoneBehaviour, taggers, pickTaggers, drops, hostPlays, undercover, units, nogo };
+  const { mode, roundMin, pingMin, headStartMin, zone, zoneBehaviour, taggers, pickTaggers, drops, hostPlays, undercover, units, nogo, safe } = s;
+  return { mode, roundMin, pingMin, headStartMin, zone, zoneBehaviour, taggers, pickTaggers, drops, hostPlays, undercover, units, nogo, safe };
 }
 
 function SavedPresets({ s, onPatch }: { s: Settings; onPatch: (p: Partial<Settings>) => void }) {

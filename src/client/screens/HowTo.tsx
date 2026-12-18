@@ -69,6 +69,7 @@ export function HowToSheet({ onClose }: { onClose: () => void }) {
       <ul class="howto">
         <Row icon="addfriend" title="Friends">Add by friend code, invite in one tap.</Row>
         <Row icon="replay" title="Replay">Watch everyone's routes after a round.</Row>
+        <Row icon="safe" title="Safe zones">Runners can't be tagged there for {RULES.safeStaySec} s, then must leave.</Row>
         <Row icon="shuffle" title="Rematch">Host restarts in one tap.</Row>
         <Row icon="eye" title="Watch">Share a watch link with spectators.</Row>
       </ul>
