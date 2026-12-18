@@ -211,7 +211,8 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
     @PluginMethod
     public void updateGame(PluginCall call) {
         long endsAt = endsAt(call);
-        GameService.setEndsAt(endsAt);
+        // Also kept for a restart of the service (joining or leaving voice chat), which used to bring back the old text.
+        GameService.setLast(call.getString("title", ""), call.getString("text", ""), endsAt);
         if (GameService.isRunning() && Permissions.notificationsAllowed(getContext())) {
             NotificationManagerCompat.from(getContext()).notify(
                 GameService.NOTIFICATION_ID,

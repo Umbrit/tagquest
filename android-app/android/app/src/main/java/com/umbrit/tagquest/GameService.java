@@ -41,8 +41,10 @@ public class GameService extends Service {
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
 
-    /** Remembers the latest countdown, so a restart (mic on or off) keeps it. */
-    static void setEndsAt(long endsAt) {
+    /** Remembers the latest text and countdown, so a restart (mic on or off) keeps them. */
+    static void setLast(String title, String text, long endsAt) {
+        lastTitle = title;
+        lastText = text;
         lastEndsAt = endsAt;
     }
 
