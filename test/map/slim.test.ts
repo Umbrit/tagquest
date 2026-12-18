@@ -27,7 +27,7 @@ describe('slimming the UK tiles to what the style draws', () => {
     const road = t.layers.transportation.feature(0);
     expect(Object.keys(road.properties)).toEqual(['class']);
     expect(t.layers.transportation.extent).toBe(2048);
-    expect(t.layers.building.extent).toBe(4096);
+    expect(t.layers.building.extent).toBe(2048);
     // same place on the map: coordinates halve with the extent
     const before = new lib.VectorTile(new lib.Pbf(town.tile(14, x, y)));
     const a = before.layers.transportation.feature(0).loadGeometry()[0][0];

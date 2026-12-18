@@ -13,7 +13,7 @@ import { rmSync, statSync } from 'node:fs';
 const MAJOR = ['primary', 'secondary', 'tertiary', 'trunk'];
 /** layer -> rule: lowest zoom kept, allowed classes per zoom, attributes kept. */
 export const KEEP = {
-  landcover: { attrs: ['class'], classes: () => ['wood', 'grass'] },
+  landcover: { minzoom: 8, attrs: ['class'], classes: () => ['wood', 'grass'] },
   landuse: { attrs: ['class'], classes: () => ['pitch', 'playground', 'cemetery', 'grass', 'park', 'garden', 'recreation_ground'] },
   park: { attrs: [], polygonsOnly: true },
   water: { attrs: [], noTunnels: true },
@@ -42,12 +42,12 @@ export const KEEP = {
 
 /**
  * Coarser coordinate grids (tile extent) for big fills and lines, which shrinks every coordinate.
- * At z14 a 1024 grid is ~1.5 m across a UK tile, 2048 ~0.75 m; buildings keep the full 4096.
+ * At z14 a 1024 grid is ~1.4 m across a UK tile, 2048 ~0.7 m.
  */
 export function extentFor(name, z) {
   if (['water', 'landcover', 'landuse', 'park', 'water_name', 'place', 'transportation_name'].includes(name)) return 1024;
   if (['transportation', 'waterway'].includes(name)) return z >= 14 ? 2048 : 1024;
-  return z >= 14 ? 4096 : 2048; // building
+  return 2048; // building (~0.7 m at z14)
 }
 
 /** Scale geometry to a smaller extent, dropping repeated points and rings or lines that collapse. */
@@ -116,6 +116,7 @@ export function slimTile(buf, z, lib, sizes) {
       if (rule.polygonsOnly && f.type !== 3) continue;
       const props = {};
       for (const k of rule.attrs) if (p[k] !== undefined) props[k] = p[k];
+      if (props['name:en'] === props.name) delete props['name:en']; // the style falls back to name
       const geom = quantize(f.loadGeometry(), f.type, factor);
       if (!geom.length) continue;
       feats.push({ type: f.type, properties: props, loadGeometry: () => geom });
