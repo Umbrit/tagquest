@@ -7,7 +7,7 @@ import { RelayClientSession } from '../../net/client';
 import { app, useApp } from '../state';
 import { locator } from '../device/locator';
 import { cue, keepAwake, type Cue } from '../device/feedback';
-import { holdGameOpen, nativeAlert } from '../device/native';
+import { holdGameOpen, nativeAlert, type AlertKind } from '../device/native';
 import { playClip } from '../device/voice';
 import { TeamCall } from '../device/teamcall';
 import { haversine } from '../../engine/geo';
@@ -15,7 +15,7 @@ import { formatCode } from '../../engine/words';
 import { AppIcon, Btn, Icon } from '../ui/kit';
 import { Lobby } from './Lobby';
 import { Round } from './Round';
-import { Over } from './Over';
+import { Over, winnerText } from './Over';
 import { RoleReveal } from './RoleReveal';
 import { playerName, useSession } from '../hooks';
 
@@ -23,6 +23,9 @@ const LIVE = new Set(['headstart', 'hunt', 'huddle']);
 
 /** When several things land at once, the most important one decides the sound and buzz. */
 const CUE_RANK: Cue[] = ['tag', 'pinged', 'urgent', 'shout', 'zone', 'start', 'ping', 'good', 'msg'];
+
+/** Which lock-screen alert a sound belongs to in the Android app (its channel and buzz). */
+const ALERT_KIND: Partial<Record<Cue, AlertKind>> = { tag: 'tag', pinged: 'ping', ping: 'ping', urgent: 'zone', zone: 'zone', start: 'round', shout: 'msg' };
 
 function cueFor(f: FeedItem, me: string): Cue | null {
   if (f.kind === 'chat') return !f.from || f.from === me ? null : f.alert ? 'shout' : 'msg';
@@ -62,6 +65,7 @@ export function Game({ s }: { s: SessionBase }) {
     const release = holdGameOpen(
       () => s.view,
       (fn) => s.subscribe(fn),
+      () => s.gameNow(),
     );
     return () => {
       keepAwake(false);
@@ -105,7 +109,7 @@ export function Game({ s }: { s: SessionBase }) {
       const view = s.view;
       const who = view ? playerName(view, clip.from) : 'The host';
       app.toast(`📣 ${who} (host) is talking to everyone`, 'info', Math.max(2500, clip.dur + 1000));
-      nativeAlert('Tag Quest', `📣 ${who} (host) sent a voice message to everyone`);
+      nativeAlert('Tag Quest', `📣 ${who} (host) sent a voice message to everyone`, 'msg');
       playClip(clip);
     };
     return () => {
@@ -151,13 +155,22 @@ export function Game({ s }: { s: SessionBase }) {
       }
     }
     if (played) cue(played);
-    // In the Android app with the screen off: the same alert as a notification (tags, pings, messages to everyone).
+    // In the Android app with the screen off or the phone locked: the same alert as a notification that buzzes
+    // (tags, pings, the zone, the round, messages to everyone).
     if (loudest && played !== 'msg' && played !== 'good' && !quiet) {
       const text = loudest.kind === 'chat' ? `📣 ${playerName(v, loudest.from!)}: ${loudest.text}` : loudest.text;
-      nativeAlert(loudest.kind === 'tag' ? 'Tag Quest: tagged!' : 'Tag Quest', text);
+      nativeAlert(loudest.kind === 'tag' ? 'Tag Quest: tagged!' : 'Tag Quest', text, ALERT_KIND[played!]);
     }
     if (chats && !radioOpenRef.current) setUnread((n) => n + chats);
   }, [v?.feed]);
+
+  // Round over: the result on the lock screen too (the results screen keeps in-app pop-ups away).
+  const lastPhase = useRef('');
+  useEffect(() => {
+    const was = lastPhase.current;
+    lastPhase.current = v?.phase ?? '';
+    if (v?.phase === 'over' && v.result && LIVE.has(was)) nativeAlert('Tag Quest: round over', winnerText(v, v.result), 'round');
+  }, [v?.phase]);
 
   // Keep this phone's trail with the round history.
   useEffect(() => {

@@ -38,8 +38,9 @@ interface TagQuestPlugin {
   requestLocation(): Promise<{ granted: boolean; precise: boolean; state: 'granted' | 'denied' | 'prompt'; locationEnabled: boolean }>;
   startLocation(): Promise<{ started: boolean; locationEnabled: boolean; last?: NativeFix }>;
   stopLocation(): Promise<void>;
-  startGame(o: { title?: string; text?: string }): Promise<{ started: boolean; reason?: string }>;
-  updateGame(o: { title?: string; text?: string }): Promise<void>;
+  /** endsAt (app 1.3.0+): the "game on" notification counts down to this wall-clock time. */
+  startGame(o: { title?: string; text?: string; endsAt?: number }): Promise<{ started: boolean; reason?: string }>;
+  updateGame(o: { title?: string; text?: string; endsAt?: number }): Promise<void>;
   stopGame(): Promise<void>;
   requestNotifications(): Promise<{ granted: boolean }>;
   keepAwake(o: { on: boolean }): Promise<void>;
@@ -47,8 +48,11 @@ interface TagQuestPlugin {
   openSettings(o: { what: 'app' | 'battery' | 'location' | 'notifications' }): Promise<void>;
   /** App 1.1.0+: in a team voice call (mic with the screen off, loudspeaker). */
   voice?(o: { on: boolean }): Promise<{ mic: boolean }>;
-  /** App 1.1.0+: a game alert as a pop-up notification while the app is off screen. */
-  alert?(o: { title: string; text: string }): Promise<{ shown: boolean }>;
+  /**
+   * App 1.1.0+: a game alert as a pop-up notification while the app is off screen. App 1.3.0+: kind picks its
+   * channel, buzz and slot, and it shows in full on the lock screen.
+   */
+  alert?(o: { title: string; text: string; kind?: AlertKind }): Promise<{ shown: boolean }>;
   /** App 1.2.0+: Android's share sheet for a file the page made (data is base64). */
   shareFile?(o: { name: string; mime: string; data: string; title?: string; text?: string }): Promise<{ shared: boolean }>;
   /** App 1.2.0+: save a video into the gallery (Movies/Tag Quest); saved is false on Android 9 and older. */
@@ -64,6 +68,8 @@ export const ANDROID_RELEASES_URL = 'https://github.com/Umbrit/tagquest/releases
  * raise this only when the site starts using something a newer app adds, and older apps get an "update" banner.
  */
 export const MIN_APP_VERSION = 10000;
+/** The first app (1.3.0) with lock-screen alerts (one channel and buzz per kind), the round countdown and the camera. */
+export const ALERTS_APP_VERSION = 10300;
 /** The first app (1.1.0) that may use the microphone, for team voice chat and the host's broadcasts. */
 export const MIC_APP_VERSION = 10100;
 /** The first app (1.2.0) that can share and save files the page makes (the round recap video). */
@@ -148,28 +154,53 @@ export async function appFiles(): Promise<{ share: NonNullable<TagQuestPlugin['s
   return { share: (o) => p.shareFile!(o), save: (o) => p.saveVideo!(o) };
 }
 
-/** A game alert as a notification, when the app is off screen (app 1.1.0+; does nothing in a browser). */
-export function nativeAlert(title: string, text: string) {
-  void nativeApp()?.alert?.({ title, text }).catch(() => {});
+/** What an alert is about: each kind has its own channel and buzz in the app. */
+export type AlertKind = 'tag' | 'ping' | 'zone' | 'round' | 'msg';
+
+/**
+ * A game alert as a notification, when the app is off screen or the phone is locked (app 1.1.0+; does nothing in a
+ * browser or with the app on screen, where the page shows its own pop-up).
+ */
+export function nativeAlert(title: string, text: string, kind?: AlertKind) {
+  void nativeApp()?.alert?.({ title, text, kind }).catch(() => {});
 }
 
 // ---------- the "game on" service ----------
 
 const ROLE: Record<string, string> = { tagger: 'Tagger', runner: 'Runner' };
 
-function describe(v: PlayerView | null): { title: string; text: string } {
+interface GameNote {
+  title: string;
+  text: string;
+  /** Wall-clock ms the notification counts down to (app 1.3.0+). */
+  endsAt?: number;
+}
+
+function describe(v: PlayerView | null, gameNow?: () => number): GameNote {
   if (!v) return { title: 'Tag Quest: joining a game', text: 'Tap to open.' };
   const role = v.you?.team ? ROLE[v.you.team] : null;
+  const title = role ? `Tag Quest: you're a ${role}` : 'Tag Quest: round on';
+  // The game clock runs on the referee's phone; turn its deadline into this phone's wall clock.
+  const until = (g?: number) => {
+    if (g == null || !gameNow || v.paused) return undefined;
+    const left = g - gameNow();
+    // Rounded, so the notification isn't redrawn for every tiny clock correction.
+    return left > 0 ? Math.round((Date.now() + left) / 5000) * 5000 : undefined;
+  };
   switch (v.phase) {
     case 'lobby':
       return { title: 'Tag Quest: in the lobby', text: 'Waiting for the host to start. Tap to open.' };
-    case 'headstart':
+    case 'headstart': {
+      const endsAt = until(v.timers.headEndG);
+      const text = v.paused ? 'Paused by the host.' : role === 'Tagger' ? 'Head start. You are released when the clock hits 0.' : 'Head start: run! Taggers are released when the clock hits 0.';
+      return { title, text, endsAt };
+    }
     case 'hunt':
-    case 'huddle':
-      return {
-        title: role ? `Tag Quest: you're a ${role}` : 'Tag Quest: round on',
-        text: 'The game keeps running with the screen off. Tap to open.',
-      };
+    case 'huddle': {
+      const endsAt = until(v.timers.roundEndG);
+      const text = v.paused ? 'Paused by the host.' : endsAt ? 'The clock shows the time left in the round.' : 'The game keeps running with the screen off. Tap to open.';
+      return { title, text, endsAt };
+    }
     default:
       return { title: 'Tag Quest: round over', text: 'Tap to see the results.' };
   }
@@ -181,7 +212,7 @@ let notifAsked = false;
  * While a game is open (lobby to results): run the app's "game on" service, which keeps GPS, the network and
  * this page going with the screen off. Returns a function that stops it. Does nothing in a browser.
  */
-export function holdGameOpen(view: () => PlayerView | null, subscribe: (fn: () => void) => () => void): () => void {
+export function holdGameOpen(view: () => PlayerView | null, subscribe: (fn: () => void) => () => void, gameNow?: () => number): () => void {
   const p = nativeApp();
   if (!p) return () => {};
   let stopped = false;
@@ -195,7 +226,7 @@ export function holdGameOpen(view: () => PlayerView | null, subscribe: (fn: () =
       await p.requestNotifications().catch(() => null);
       if (stopped) return;
     }
-    const d = describe(view());
+    const d = describe(view(), gameNow);
     const r = await p.startGame(d).catch(() => ({ started: false }));
     if (stopped) {
       if (r.started) void p.stopGame().catch(() => {});
@@ -206,7 +237,7 @@ export function holdGameOpen(view: () => PlayerView | null, subscribe: (fn: () =
   };
   const update = () => {
     if (!started) return;
-    const d = describe(view());
+    const d = describe(view(), gameNow);
     const key = JSON.stringify(d);
     if (key === last) return;
     last = key;

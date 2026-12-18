@@ -62,7 +62,7 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
     public void load() {
         LocationTracker.get(getContext()).addListener(this);
         GameService.createChannel(getContext());
-        GameService.createAlertChannel(getContext());
+        for (GameService.AlertKind k : GameService.AlertKind.values()) GameService.createAlertChannel(getContext(), k);
     }
 
     @Override
@@ -198,6 +198,7 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
         Intent i = new Intent(c, GameService.class);
         i.putExtra(GameService.EXTRA_TITLE, call.getString("title", ""));
         i.putExtra(GameService.EXTRA_TEXT, call.getString("text", ""));
+        i.putExtra(GameService.EXTRA_ENDS_AT, endsAt(call));
         try {
             ContextCompat.startForegroundService(c, i);
         } catch (RuntimeException e) {
@@ -219,13 +220,22 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
     @SuppressLint("MissingPermission")
     @PluginMethod
     public void updateGame(PluginCall call) {
+        long endsAt = endsAt(call);
+        // Also kept for a restart of the service (joining or leaving voice chat), which used to bring back the old text.
+        GameService.setLast(call.getString("title", ""), call.getString("text", ""), endsAt);
         if (GameService.isRunning() && Permissions.notificationsAllowed(getContext())) {
             NotificationManagerCompat.from(getContext()).notify(
                 GameService.NOTIFICATION_ID,
-                GameService.build(getContext(), call.getString("title", ""), call.getString("text", ""))
+                GameService.build(getContext(), call.getString("title", ""), call.getString("text", ""), endsAt)
             );
         }
         call.resolve();
+    }
+
+    /** endsAt (app 1.3.0+): wall-clock ms the "game on" notification counts down to (the head start or round end). */
+    private static long endsAt(PluginCall call) {
+        // A big whole number arrives as a Long, which getDouble() doesn't read: ask the JSON for a long.
+        return Math.max(0, call.getData().optLong("endsAt", 0));
     }
 
     @PluginMethod
@@ -320,20 +330,30 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
         } catch (RuntimeException ignored) {}
     }
 
-    /** A game alert (a tag, a ping, a message to everyone) as a pop-up notification, only while the app is off screen. */
+    /** When the last alert notification went up (its own buzz stands in for the page's). */
+    private static volatile long lastAlertAt = 0;
+
+    /**
+     * A game alert (a tag, a ping, the zone, the round, a message to everyone) as a pop-up notification, only while
+     * the app is off screen: with the phone locked it shows on the lock screen and buzzes. kind (app 1.3.0+): tag,
+     * ping, zone, round or msg picks the channel, the buzz and the slot, so different alerts don't replace each other.
+     */
     @SuppressLint("MissingPermission")
     @PluginMethod
     public void alert(PluginCall call) {
         Context c = getContext();
         boolean shown = false;
-        if (!TagQuestWebView.isReallyVisible() && Permissions.notificationsAllowed(c)) {
+        GameService.AlertKind kind = GameService.AlertKind.of(call.getString("kind", null));
+        if (!TagQuestWebView.isReallyVisible() && GameService.alertsOn(c, kind)) {
             String title = call.getString("title", "Tag Quest");
             String text = call.getString("text", "");
-            NotificationManagerCompat.from(c).notify(GameService.ALERT_ID, GameService.buildAlert(c, title, text));
+            NotificationManagerCompat.from(c).notify(kind.id, GameService.buildAlert(c, kind, title, text));
+            lastAlertAt = System.currentTimeMillis();
             shown = true;
         }
         JSObject r = new JSObject();
         r.put("shown", shown);
+        r.put("kind", kind.channel);
         call.resolve(r);
     }
 
@@ -353,6 +373,23 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
     @SuppressWarnings("deprecation")
     @PluginMethod
     public void vibrate(PluginCall call) {
+        // Off screen in a game, alerts arrive as notifications that buzz by themselves (and respect silent mode and
+        // Do Not Disturb). The page asks for the buzz just before the alert, so hold it a moment and drop it if an
+        // alert notification goes up meanwhile; otherwise (a small cue with no notification) buzz as usual.
+        if (GameService.isRunning() && !TagQuestWebView.isReallyVisible()) {
+            final long asked = System.currentTimeMillis();
+            final PluginCall held = call;
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                if (lastAlertAt >= asked - 50) held.resolve();
+                else buzz(held);
+            }, 400);
+            return;
+        }
+        buzz(call);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void buzz(PluginCall call) {
         JSArray arr = call.getArray("pattern");
         long[] timings;
         try {

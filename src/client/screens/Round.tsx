@@ -16,7 +16,7 @@ import { mapTheme, playerName, roleOf, teamColour, useLocator } from '../hooks';
 import { startCompass, stopCompass, cue } from '../device/feedback';
 import { VoiceRecorder, voiceSupported } from '../device/voice';
 import { MAX_IN_CALL, type TeamCall } from '../device/teamcall';
-import { appNeedsMicUpdate } from '../device/native';
+import { appNeedsMicUpdate, nativeAlert } from '../device/native';
 import { useTeamCall } from '../hooks';
 import { QrCode } from '../ui/qr';
 import { cameraSupported, pinFromQr, startQrScan, tagQrText } from '../device/qrscan';
@@ -83,7 +83,11 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
   const wasInNogo = useRef(false);
   const inNogo = !!fix && (v.settings.nogo ?? []).some((z) => signedDistance(z, fix) <= (wasInNogo.current ? 10 : 0));
   useEffect(() => {
-    if (inNogo && !wasInNogo.current) cue('urgent');
+    if (inNogo && !wasInNogo.current) {
+      cue('urgent');
+      // With the phone locked (Android app): the banner can't be seen, so a notification that buzzes.
+      nativeAlert('Tag Quest: no-go area', "You're in a no-go area. Get out safely.", 'zone');
+    }
     wasInNogo.current = inNogo;
   }, [inNogo]);
 
