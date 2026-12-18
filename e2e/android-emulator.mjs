@@ -275,8 +275,8 @@ try {
 
 console.log('\nNotes:');
 for (const n of notes) console.log('  ' + n);
-// A public relay that's down for a moment (e.g. a 502 from relay.nostr.net) isn't an app error: the game uses the others.
-const pageErrors = errors.filter((e) => !/tiles\.openfreemap|Failed to load resource|WebSocket connection to 'wss:\/\/[^']+' failed/i.test(e));
+// A public relay being down (e.g. a 502 on its WebSocket handshake) is expected now and then: the game uses its other relays.
+const pageErrors = errors.filter((e) => !/tiles\.openfreemap|Failed to load resource|WebSocket connection to 'wss:/i.test(e));
 if (pageErrors.length) {
   console.log('Page errors:');
   for (const e of pageErrors) console.log('  ' + e);

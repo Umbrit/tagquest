@@ -2,6 +2,7 @@
 // watch links, battery warnings to the host, no-go areas, saved presets, rematch, the map replay and the
 // install button.  npm run build && node e2e/features.mjs   (screenshots in e2e/out/f-*.png)
 import { join } from 'node:path';
+import { writeFileSync } from 'node:fs';
 import { startServer } from './server.mjs';
 import { startRelay } from '../tools/nostr-relay.mjs';
 import { chromium, ROOT, CENTRE, offset, phone, phones, onboard, sleep, waitFor, assert } from './lib.mjs';
@@ -33,6 +34,45 @@ async function step(name, fn) {
   }
   passed++;
   console.log(`ok (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+}
+
+/** Makes the round's recap video on a phone and checks it: a playable 1080×1920 MP4 of about 12–16 s, with and without the map. */
+async function recapVideo(P) {
+  await P.page.getByRole('button', { name: 'Make a recap video' }).click();
+  await P.page.getByText(/Making your video/).waitFor({ timeout: 10000 });
+  await P.shot('f-11b-recap-making.png');
+  const check = async (label) => {
+    await P.page.locator('video.recap-preview').waitFor({ timeout: 90000 });
+    const info = await P.page.evaluate(async () => {
+      const v = document.querySelector('video.recap-preview');
+      if (v.readyState < 1) await new Promise((r) => v.addEventListener('loadedmetadata', r, { once: true }));
+      const blob = await (await fetch(v.src)).blob();
+      return { w: v.videoWidth, h: v.videoHeight, d: v.duration, type: blob.type, size: blob.size };
+    });
+    console.log(`  recap (${label}): ${info.w}×${info.h}, ${info.d.toFixed(1)} s, ${info.type}, ${(info.size / 1e6).toFixed(2)} MB`);
+    assert(info.w === 1080 && info.h === 1920, `recap is 1080×1920 (${label})`);
+    assert(info.d > 10 && info.d < 18, `recap lasts 10–18 s (${label})`);
+    assert(info.size > 50000, `recap has real content (${label})`);
+  };
+  await check('map');
+  // Keep the video for a look (e2e/out/recap-map.mp4).
+  const b64 = await P.page.evaluate(async () => {
+    const blob = await (await fetch(document.querySelector('video.recap-preview').src)).blob();
+    return await new Promise((r) => {
+      const fr = new FileReader();
+      fr.onload = () => r(String(fr.result).split(',')[1]);
+      fr.readAsDataURL(blob);
+    });
+  });
+  writeFileSync(join(ROOT, 'e2e', 'out', 'recap-map.mp4'), Buffer.from(b64, 'base64'));
+  await sleep(4000);
+  await P.shot('f-11c-recap.png');
+  const first = await P.page.locator('video.recap-preview').getAttribute('src');
+  await P.page.getByRole('radio', { name: 'No map' }).click();
+  await waitFor(async () => (await P.page.locator('video.recap-preview').getAttribute('src').catch(() => null)) !== first, { timeout: 90000, msg: 'the no-map video replaces the map one' });
+  await check('no map');
+  await P.shot('f-11d-recap-nomap.png');
+  await P.page.getByRole('button', { name: 'Close', exact: true }).click();
 }
 
 const lowBattery = `navigator.getBattery = () => Promise.resolve(Object.assign(new EventTarget(), { level: 0.12, charging: false }));`;
@@ -198,6 +238,7 @@ await step('the round ends; everyone can watch the replay; the host starts a rem
   assert(rp.players.length === 2 && rp.players.every((p) => p.pts.length >= 2), 'replay has both routes');
   await B.shot('f-11-replay.png');
   await B.page.getByRole('button', { name: 'Close replay' }).click();
+  await recapVideo(B);
   await A.page.getByRole('button', { name: 'Rematch now' }).click();
   await waitFor(async () => (await B.view())?.round === 2 && (await B.view()).phase !== 'over', { msg: 'round 2 under way on Ben' });
 });

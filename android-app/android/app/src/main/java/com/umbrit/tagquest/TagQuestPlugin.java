@@ -3,6 +3,8 @@ package com.umbrit.tagquest;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.ActivityNotFoundException;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -11,14 +13,18 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
+import android.provider.MediaStore;
 import android.provider.Settings;
+import android.util.Base64;
 import android.view.WindowManager;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -28,6 +34,10 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
 import org.json.JSONException;
 
 /**
@@ -407,5 +417,93 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
             } catch (ActivityNotFoundException ignored) {}
         }
         call.resolve();
+    }
+
+    // ---------- sharing files (app 1.2.0+: the round recap video) ----------
+
+    /** A safe file name: letters, digits, dots, dashes and underscores only. */
+    private static String fileName(String name, String fallback) {
+        String n = name == null ? "" : name.replaceAll("[^A-Za-z0-9._-]", "");
+        return n.isEmpty() || n.startsWith(".") ? fallback : n;
+    }
+
+    /** Android's share sheet for a file the page made (data: base64). WebView has no navigator.share. */
+    @PluginMethod
+    public void shareFile(PluginCall call) {
+        String data = call.getString("data");
+        if (data == null || data.isEmpty()) {
+            call.reject("No file to share");
+            return;
+        }
+        String name = fileName(call.getString("name"), "tag-quest.mp4");
+        String mime = call.getString("mime", "video/mp4");
+        try {
+            byte[] bytes = Base64.decode(data, Base64.DEFAULT);
+            File dir = new File(getContext().getCacheDir(), "share");
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("No cache folder");
+            File f = new File(dir, name);
+            try (FileOutputStream o = new FileOutputStream(f)) {
+                o.write(bytes);
+            }
+            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
+            Intent send = new Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            String text = call.getString("text");
+            if (text != null && !text.isEmpty()) send.putExtra(Intent.EXTRA_TEXT, text);
+            Intent chooser = Intent.createChooser(send, call.getString("title", "Share"));
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (getActivity() != null) getActivity().startActivity(chooser);
+            else getContext().startActivity(chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            JSObject r = new JSObject();
+            r.put("shared", true);
+            call.resolve(r);
+        } catch (IOException | IllegalArgumentException | ActivityNotFoundException e) {
+            call.reject("Couldn't share: " + e.getMessage());
+        }
+    }
+
+    /** Saves a video the page made into the phone's gallery (Movies/Tag Quest). Android 10+; older phones get saved: false. */
+    @PluginMethod
+    public void saveVideo(PluginCall call) {
+        String data = call.getString("data");
+        if (data == null || data.isEmpty()) {
+            call.reject("No video to save");
+            return;
+        }
+        JSObject r = new JSObject();
+        if (Build.VERSION.SDK_INT < 29) {
+            r.put("saved", false);
+            call.resolve(r);
+            return;
+        }
+        String name = fileName(call.getString("name"), "tag-quest.mp4");
+        String mime = call.getString("mime", "video/mp4");
+        ContentResolver cr = getContext().getContentResolver();
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.Video.Media.DISPLAY_NAME, name);
+        v.put(MediaStore.Video.Media.MIME_TYPE, mime);
+        v.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Tag Quest");
+        v.put(MediaStore.Video.Media.IS_PENDING, 1);
+        Uri uri = null;
+        try {
+            byte[] bytes = Base64.decode(data, Base64.DEFAULT);
+            uri = cr.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), v);
+            if (uri == null) throw new IOException("The gallery refused the file");
+            try (OutputStream o = cr.openOutputStream(uri)) {
+                if (o == null) throw new IOException("Can't write the file");
+                o.write(bytes);
+            }
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.Video.Media.IS_PENDING, 0);
+            cr.update(uri, done, null, null);
+            r.put("saved", true);
+            call.resolve(r);
+        } catch (IOException | IllegalArgumentException | SecurityException e) {
+            if (uri != null) {
+                try {
+                    cr.delete(uri, null, null);
+                } catch (RuntimeException ignored) {}
+            }
+            call.reject("Couldn't save: " + e.getMessage());
+        }
     }
 }
