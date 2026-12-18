@@ -98,6 +98,10 @@ try {
   await step('the lobby mini map draws real UK streets', async () => {
     const r = await mapReport(A, 10);
     note(`lobby map z${r.zoom}: ${r.features} features ${JSON.stringify(r.layers)}`);
+    // On the deployed site the UK tiles come from our own archive (tiles/uk.json), not OpenFreeMap.
+    const tiles = await A.page.evaluate(() => ({ ...window.__tqTileStats }));
+    note(`tiles: ${JSON.stringify(tiles)}`);
+    if (process.env.LIVE_URL) assert(tiles.own + tiles.cached > 0, 'map tiles come from our own UK archive');
     await sleep(800);
     await shot(A, 'live-1-lobby.jpg');
   });
