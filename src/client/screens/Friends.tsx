@@ -74,14 +74,10 @@ export function FriendsTab() {
       )}
 
       <div class="card my-friend-card">
-        <div class="row gap">
-          <span class="grow">
-            <div class="card-kicker">Add friends</div>
-          </span>
-        </div>
+        <div class="card-kicker">Add friends</div>
         <div class="row gap">
           <Btn icon="qr" onClick={() => setShowCode(true)}>
-            My friend code
+            My code
           </Btn>
           <Btn kind="ghost" icon="share" onClick={share}>
             Share link
@@ -234,7 +230,8 @@ export function FriendPrompts() {
   }
   const inv = invitePopup;
   if (inv && app.session?.code !== inv.code) {
-    const inGame = !!app.session && app.session.view?.phase !== 'over';
+    const inGame = !!app.session;
+    const hosting = inGame && app.session!.kind === 'host';
     return (
       <Sheet title="Game invite" onClose={closeInvitePopup}>
         <div class="row gap">
@@ -243,7 +240,7 @@ export function FriendPrompts() {
             <b>{inv.name}</b> invited you to {inv.watch ? 'watch' : 'play'} {inv.watch ? 'their game' : modeName((inv.mode as any) || 'classic')}.
           </p>
         </div>
-        {inGame && <p class="muted small">Joining leaves the game you're in now.</p>}
+        {inGame && <p class="muted small">{hosting ? 'Joining ends the game you’re hosting for everyone.' : 'Joining leaves the game you’re in now.'}</p>}
         <Btn big block icon={inv.watch ? 'eye' : 'enter'} onClick={() => void joinInvite(inv)}>
           {inv.watch ? 'Watch' : 'Join'}
         </Btn>

@@ -35,7 +35,7 @@ export function HowToSheet({ onClose }: { onClose: () => void }) {
         <Row icon="zone" title="Pick a zone">The host draws the play area. Leave it and you show up.</Row>
         <Row icon="run" title="Runners hide">Taggers wait out the head start.</Row>
         <Row icon="radar" title="Pings">Runners flash on taggers' maps every few minutes.</Row>
-        <Row icon="tag" title="Tag for real">Touch them, then they tap “I got tagged” or you type their 3-digit code.</Row>
+        <Row icon="tag" title="Tag for real">Touch them, then they scan your tag QR, or type the PIN under it.</Row>
         <Row icon="timer" title="Win">Taggers: catch everyone. Runners: anyone free at time-up.</Row>
       </ol>
 

@@ -265,22 +265,67 @@ async function classicGame() {
     await C.page.getByRole('button', { name: 'Close', exact: true }).click();
   });
 
-  await step('Cat confirms she was tagged; Ben tags Amy with her code; taggers win', async () => {
-    await hold(C.page, C.page.getByRole('button', { name: /Hold if you got tagged/ }), 1600);
+  await step('Cat types Ben\'s tag PIN (refused while far, counts up close); Amy scans his QR with her camera; taggers win', async () => {
+    // Ben shows his tag QR with the PIN under it.
+    await B.page.getByRole('button', { name: 'Show tag QR' }).click();
+    await B.page.locator('.myqr svg').waitFor();
+    const pin = (await B.view()).you.tagCode;
+    assert(/^\d{3}$/.test(pin), 'Ben the tagger has a PIN');
+    assert((await B.page.locator('.myqr-pin b').innerText()) === pin, 'the PIN shows under the QR');
+    await sleep(300);
+    await B.shot('15a-tagger-qr.png');
+    const qrSvg = await B.page.locator('.myqr svg').evaluate((el) => el.outerHTML);
+
+    // Cat is too far away for a typed PIN to count.
+    const key = (P, d) => P.page.locator('.scan .key', { hasText: new RegExp(`^${d}$`) }).click();
+    await C.page.getByRole('button', { name: 'Got tagged? Scan' }).click();
+    await C.page.locator('.scan .keypad').waitFor();
+    for (const d of pin) await key(C, d);
+    await waitFor(async () => /m away/.test(await C.text()), { msg: 'a typed PIN from far away is refused' });
+    assert((await C.view()).you.status === 'free', 'Cat is still free');
+    await C.shot('15b-runner-scan.png');
+    // Up close it counts, and Ben gets the credit.
+    await C.move(offset(CENTRE, 3, 3));
+    // Retry until the host has Cat's new spot (a far-away refusal doesn't count as a wrong code).
+    await waitFor(
+      async () => {
+        if ((await C.view()).you.status === 'caught') return true;
+        await C.move(offset(CENTRE, 3 + Math.random(), 3));
+        for (const d of pin) await key(C, d);
+        await sleep(1500);
+        return (await C.view()).you.status === 'caught';
+      },
+      { msg: 'a typed PIN up close counts', timeout: 30000 },
+    );
     await waitFor(async () => (await C.view()).you.status === 'caught', { msg: 'Cat is out' });
-    // Everyone hears about the tag.
-    await waitFor(async () => /tagged Cat/.test(await A.text()), { msg: 'Amy is alerted that Cat was tagged' });
+    // Everyone hears about the tag, credited to Ben.
+    await waitFor(async () => /Ben tagged Cat/.test(await A.text()), { msg: 'Amy is alerted that Ben tagged Cat' });
     // Cat is out, so she leaves the runners' call.
     await waitFor(() => C.page.evaluate(() => !window.__tq.call.joined && window.__tq.call.movedOut), { msg: "Cat is taken out of the runners' call" });
     await waitFor(async () => /out/i.test(await C.text()), { msg: 'Cat sees she is out' });
     await C.shot('15-out-spectating.png');
-    const tagCode = (await A.view()).you.tagCode;
-    await B.page.getByRole('button', { name: 'Enter tag code' }).click();
-    await B.page.locator('.keypad').waitFor();
-    // one wrong code first
-    for (const d of '000' === tagCode ? '111' : '000') await B.page.locator('.key', { hasText: new RegExp(`^${d}$`) }).click();
-    await waitFor(async () => /No free runner has that code/.test(await B.text()), { msg: 'wrong code is refused' });
-    for (const d of tagCode) await B.page.locator('.key', { hasText: new RegExp(`^${d}$`) }).click();
+
+    // Amy's camera sees Ben's QR code (a canvas stream stands in for the camera), far away on GPS: a scan needs no GPS check.
+    await A.page.evaluate(async (svg) => {
+      const img = new Image();
+      img.src = 'data:image/svg+xml;base64,' + btoa(svg.includes('xmlns=') ? svg : svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"'));
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = 640;
+      c.height = 480;
+      const ctx = c.getContext('2d');
+      const draw = () => {
+        ctx.fillStyle = '#556';
+        ctx.fillRect(0, 0, 640, 480);
+        ctx.drawImage(img, 180, 100, 280, 280);
+      };
+      draw();
+      setInterval(draw, 100);
+      const stream = c.captureStream(10);
+      navigator.mediaDevices.getUserMedia = async () => stream;
+    }, qrSvg);
+    await A.page.getByRole('button', { name: 'Got tagged? Scan' }).click();
+    await A.page.locator('.scan-view video').waitFor();
     for (const p of [A, B, C]) await waitFor(async () => (await p.view()).phase === 'over', { msg: `${p.name} sees round over` });
     const v = await B.view();
     assert(v.result.winner === 'tagger' && v.result.reason === 'sweep', 'taggers win by sweep');
@@ -301,7 +346,12 @@ async function classicGame() {
     // Ben's tagged runner turns into a tagger
     const runners = (await A.view()).players.filter((p) => p.team === 'runner');
     const victim = runners.find((p) => p.name === 'Cat') ? C : A;
-    await hold(victim.page, victim.page.getByRole('button', { name: /Hold if you got tagged/ }), 1600);
+    let tpin = '';
+    for (const p of [A, B, C]) {
+      const pv = await p.view();
+      if (pv.you.team === 'tagger') tpin = pv.you.tagCode;
+    }
+    assert((await victim.send({ t: 'scanTag', code: tpin, qr: true })).ok, 'the runner scans the tagger\'s QR');
     await waitFor(async () => (await victim.view()).you.team === 'tagger', { msg: 'tagged runner becomes a tagger' });
     await victim.shot('18-infected.png');
     await A.page.getByRole('button', { name: 'Menu' }).click();

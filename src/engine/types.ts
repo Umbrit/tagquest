@@ -230,7 +230,7 @@ export interface Standing {
   questsDone?: number;
 }
 
-export type CaughtHow = 'confirm' | 'code' | 'zone' | 'host' | 'agent' | 'vote';
+export type CaughtHow = 'confirm' | 'code' | 'scan' | 'zone' | 'host' | 'agent' | 'vote';
 
 export interface PlayerState extends Profile {
   id: string;
@@ -313,6 +313,8 @@ export interface RoomState {
   pausedMs: number;
   paused?: PausedState;
   round: number;
+  /** Players in the current round when it started (small groups get tuned rules, see tuneForPlayers). */
+  roundPlayers?: number;
   zoneStages: ZoneStageState[];
   pings: PingMark[];
   pingCount: number;
@@ -483,6 +485,8 @@ export type Command =
   | { t: 'lobby' }
   | { t: 'tagged' }
   | { t: 'tagCode'; code: string }
+  /** A runner confirms a tag by scanning the tagger's QR code (qr) or typing the 3-digit PIN under it. */
+  | { t: 'scanTag'; code: string; qr?: boolean }
   | { t: 'utag'; target: string }
   | { t: 'undoTag'; pid: string }
   | { t: 'hostTag'; pid: string }
@@ -510,6 +514,8 @@ export interface Replay {
   players: { pid: string; name: string; emoji: string; color: string; team: Team; agent?: boolean; pts: [number, number, number][] }[];
   tags: { t: number; pid: string; by?: string; how?: CaughtHow; lat: number; lng: number }[];
   zones: { t: number; shape: ZoneShape }[];
+  /** No-go areas as they were in the round. */
+  nogo?: ZoneShape[];
 }
 
 export interface CommandResult {

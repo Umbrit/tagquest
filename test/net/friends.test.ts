@@ -112,6 +112,37 @@ describe('friends over relays', () => {
     b4.close();
   });
 
+  it('takes an invite back when the game ends, even for a phone that was closed', async () => {
+    const a = await hub('Eli');
+    const bStore = new MemoryStore();
+    const b = await hub('Fay', bStore);
+    a.connect();
+    b.connect();
+    await sleep(200);
+    await a.add(b.pub);
+    await until('request', () => b.friend(a.pub)?.status === 'in');
+    await b.accept(a.pub);
+    await until('friends', () => a.friend(b.pub)?.status === 'friend');
+    const gone: string[] = [];
+    b.onInviteGone = (c) => gone.push(c);
+    await a.invite([b.pub], { code: 'QWERTY' });
+    await until('invite', () => b.invites().some((i) => i.code === 'QWERTY'));
+    await a.gameEnded('QWERTY');
+    await until('invite withdrawn', () => b.invites().length === 0);
+    expect(gone).toEqual(['QWERTY']);
+    // A phone opened later gets both stored messages and keeps no invite.
+    b.close();
+    await a.invite([b.pub], { code: 'ZXCVBN' });
+    await a.gameEnded('ZXCVBN');
+    await sleep(300);
+    const b2 = await hub('Fay', bStore);
+    b2.connect();
+    await sleep(800);
+    expect(b2.invites()).toEqual([]);
+    a.close();
+    b2.close();
+  });
+
   it('treats two requests at once as a yes', async () => {
     const a = await hub('Cat');
     const b = await hub('Dan');

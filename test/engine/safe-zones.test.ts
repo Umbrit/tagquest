@@ -64,6 +64,8 @@ describe('safe zones', () => {
     expect(r.ok).toBe(false);
     expect(r.error).toBe('safe');
     expect(room.apply('p1', { t: 'tagged' }, huntT(3)).ok).toBe(false);
+    const scan = room.apply('p1', { t: 'scanTag', code: room.player('host')!.tagCode, qr: true }, huntT(3));
+    expect(scan.error).toBe('safe');
     expect(room.player('p1')!.status).toBe('free');
     // A safe-zone refusal isn't a wrong code.
     expect(room.player('host')!.codeMisses?.length ?? 0).toBe(0);

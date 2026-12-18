@@ -7,7 +7,7 @@
 //   <noscript>     the same guide as HTML inside index.html, for readers that don't run JavaScript
 //   JSON-LD, robots.txt and sitemap.xml
 // The same text goes to people and machines: nothing here is hidden from players or shown only to bots.
-import { HEAD_STEPS, MAX_NOGO, MAX_SAFE, MAX_POLY_POINTS, MAX_POLY_SPAN_M, MAX_PLAYERS_RELAY, MIN_PLAYERS, MODES, PING_STEPS, PRESETS, RADIUS_STEPS, ROUND_STEPS, defaultSettings } from '../engine/settings';
+import { SMALL_GROUP, HEAD_STEPS, MAX_NOGO, MAX_SAFE, MAX_POLY_POINTS, MAX_POLY_SPAN_M, MAX_PLAYERS_RELAY, MIN_PLAYERS, MODES, PING_STEPS, PRESETS, RADIUS_STEPS, ROUND_STEPS, defaultSettings } from '../engine/settings';
 import { POINTS, POWER_INFO, RULES, RUNNER_POWERS, TAGGER_POWERS } from '../engine/room';
 import { AVATARS, AVATAR_NAMES, PLAYER_COLOURS, QUICK_CHIPS } from '../engine/words';
 import { BADGES } from '../client/badges';
@@ -125,7 +125,7 @@ export function guideSections(): Section[] {
             'The host decides who tags: **Random** (the default; the game picks the taggers, or a set number of them, when the round starts) or **Host picks** (the host taps the players who will tag and everyone else runs). Players don\'t choose their own side. The host taps **Start**.',
             "**Head start:** the runners scatter and hide while the taggers wait. The phones count down, so nobody has to count to ten.",
             "**The hunt:** the taggers chase. Every few minutes a ping shows each runner's position on the taggers' maps, with how old it is.",
-            "**Tags happen for real, with a touch.** The runner holds **Hold if you got tagged** on their phone, or the tagger types the runner's secret 3-digit tag code.",
+            "**Tags happen for real, with a touch.** The tagged runner scans the tagger's QR code on their own phone, or types the 3-digit PIN shown under it, so every tag is confirmed by both phones.",
             'The round ends when time runs out or every runner is caught. Everyone sees who won, the standings and their own stats, and can share a round card. The host can start another round with the same group.',
           ],
         },
@@ -137,7 +137,7 @@ export function guideSections(): Section[] {
       blocks: [
         {
           dl: [
-            ['Runners', 'Hide and stay free until time runs out. Runners see their teammates live on the map, are warned when they have been pinged, and each has a secret 3-digit tag code.'],
+            ['Runners', 'Hide and stay free until time runs out. Runners see their teammates live on the map, and are warned when they have been pinged.'],
             ['Taggers', "Hunt the runners. Taggers see each other live, but see runners only through pings (a snapshot of where a runner was, and how long ago) or live when a runner has been outside the zone for too long."],
             ['Out players and spectators', 'A runner who is tagged in Classic or Surge is out and watches the rest of the round live, seeing everyone on the map.'],
             [
@@ -173,7 +173,7 @@ export function guideSections(): Section[] {
             `**Agents** tag crew in secret: get within ${metres(u.tagRangeM)} of someone and tap to tag them (then wait ${secs(u.tagCooldownSec)} before the next tag). A tagged crew member becomes a **ghost**: they stay quiet, keep doing quests and can't call huddles. Ghosts still walk among the crew, so the game doesn't tell them who the agents are either.`,
             `**Crew** win by finishing all the quests (${u.quests} by default) or by voting out every agent. A quest is a named spot on the map: stand within ${metres(RULES.questRadiusM)} of it for ${secs(RULES.questHoldSec)} to finish it.`,
             `**Huddles:** any player who hasn't been tagged can call a huddle (${plural(u.huddles, 'huddle')} each by default), agents included, so a huddle call proves nothing. The round pauses, everyone talks it over and votes within ${secs(u.voteSec)}. The player with the most votes is out, and the game reveals whether they were an agent. A tie or a skip means nobody goes.`,
-            '**Agents** win if they equal or outnumber the crew, or if time runs out before the quests are done.',
+            `**Agents** win if they equal or outnumber the crew, or if time runs out before the quests are done. In a game of ${SMALL_GROUP.maxPlayers} players or fewer, agents must catch the whole crew instead.`,
             'There are no location pings in Undercover: finding the agents is down to watching people.',
           ],
         },
@@ -210,14 +210,31 @@ export function guideSections(): Section[] {
       ],
     },
     {
+      id: 'small-groups',
+      title: 'Small groups',
+      blocks: [
+        {
+          p: `Games of ${MIN_PLAYERS} to ${SMALL_GROUP.maxPlayers} players are tuned automatically when the round starts, with no extra settings to change. One tagger chasing a few runners across a big zone can drag, so the game evens it out:`,
+        },
+        {
+          ul: [
+            `**Pings come sooner:** the ping gap is cut to ${and(Object.entries(SMALL_GROUP.pingFactor).map(([n, f]) => `${Math.round(f * 100)}% with ${n} players`))} (never under a minute). With the default ${mins(S.pingMin)}, that's a ping every ${mins(Math.round(S.pingMin * SMALL_GROUP.pingFactor[3]))} for 3 players.`,
+            `**The zone closes in tighter:** a shrinking zone starts shrinking a quarter of the way into the hunt and ends at ${and(Object.entries(SMALL_GROUP.shrinkFinalPct).map(([n, f]) => `${f}% with ${n}`))} players. In Surge, each jump keeps ${SMALL_GROUP.surgeKeepPct[3]}% to ${SMALL_GROUP.surgeKeepPct[5]}% of the zone instead of ${S.surge.keepPct}%.`,
+            `**Undercover:** there are no more quests than players, and the agents must catch the whole crew to win, so a crew down to one against one can still win on quests.`,
+            'The round-start message says what changed, and the lobby shows the tuned zone.',
+          ],
+        },
+      ],
+    },
+    {
       id: 'tagging',
       title: 'Tagging',
       blocks: [
-        { p: 'A tag is a real touch. The phones just record it, either way:' },
+        { p: "A tag is a real touch. Then the two phones confirm it, so there are no \"you never got me\" arguments:" },
         {
           ul: [
-            '**Runner confirms:** the tagged runner holds **Hold if you got tagged** on their own phone, and the game credits the nearest tagger.',
-            `**Tag code:** every runner has a secret 3-digit code on their phone. The tagger types it in to make the tag count. ${plural(RULES.codeTries, 'wrong code')} in a row lock code entry for ${secs(RULES.codeLockSec)}.`,
+            "**Scan the QR:** every tagger has a QR code on their phone (**Show tag QR**). The tagged runner taps **Got tagged? Scan** and points their camera at it. A scan only works up close, so it proves the tag, and the right tagger gets the credit.",
+            `**PIN backup:** under the QR is the tagger's 3-digit PIN. If the camera won't work, the runner types it instead. A typed PIN only counts if the two phones' GPS puts them within about ${metres(RULES.pinTagRangeM)} of each other. ${plural(RULES.codeTries, 'wrong code')} in a row lock code entry for ${secs(RULES.codeLockSec)}.`,
           ],
         },
         { p: 'The host can rule a runner tagged or undo a tag if there is a dispute. In Undercover, agents tag from close range in secret instead (see Game modes).' },
@@ -324,7 +341,7 @@ export function guideSections(): Section[] {
       blocks: [
         {
           ul: [
-            '**Add friends** by showing your friend QR code (Home → Friends → My friend code), sending your friend link, or tapping a player in a game and choosing Add friend. They get a request to accept.',
+            '**Add friends** by showing your friend QR code (Home → Friends → My code), sending your friend link, or tapping a player in a game and choosing Add friend. They get a request to accept.',
             '**Invite friends into a game with one tap:** in the lobby, tap Friends and Invite. Friends with Tag Quest open get a pop-up with a Join button; others see the invite when they next open it (for 2 hours). Nobody types a code.',
             'Players can also choose **Just watching** in the lobby, or open a watch link: watchers get no team and follow every player live on the map.',
             'Friend requests and invites are end-to-end encrypted messages between the two phones, sent through the same public relays as games.' + (accountsOn ? ' With an account, your friends list follows you to a new phone.' : ''),
@@ -460,7 +477,7 @@ export function guideSections(): Section[] {
         ...faq('Does it work outside the UK?', 'Not yet: the map only covers the United Kingdom for now.'),
         ...faq('Can I lock my phone during a round?', 'In the Android app, yes: the round keeps going with the screen off. In a browser, no: keep Tag Quest open with the screen on, because phones pause web apps when they lock. Use Pocket mode to darken the screen.'),
         ...faq("What if the host's phone dies or they close the app?", 'The game waits. When the host opens Tag Quest again, the game picks up where it was (the host\'s phone keeps it for up to 6 hours).'),
-        ...faq('How do you stop arguments about tags?', "Either the runner confirms on their own phone or the tagger types the runner's secret 3-digit code, and the host can overrule if needed."),
+        ...faq('How do you stop arguments about tags?', "The tagged runner scans the tagger's QR code (or types the 3-digit PIN under it, checked against both phones' GPS), so a tag needs both players up close. The host can overrule if needed."),
         ...faq('Can people see where I am?', 'Only during a round, only the players the rules allow (your own team live; taggers see runners only in pings), and nothing is stored on a server.'),
         ...faq('How long is a round?', `From ${roundRange}; ${mins(S.roundMin)} is the default and a good start.`),
         ...faq('What ages is it for?', '13 and over, or younger with a parent or carer.'),
@@ -613,7 +630,7 @@ export function jsonLd(): object {
           ...MODES.map((m) => `${m.name} mode: ${m.tagline}`),
           'Location pings with how old they are',
           'Shrinking zone or surge zone',
-          'Real tags confirmed by the runner or with a secret code',
+          "Fair tags: the runner scans the tagger's QR code, with a 3-digit PIN backup",
           'Quest drops: power-ups on the map',
           'Radio: messages to everyone, private team chat, live team voice chat and host voice broadcasts',
           'SOS button that pauses the game',

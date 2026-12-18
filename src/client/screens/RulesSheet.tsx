@@ -149,7 +149,7 @@ export function RulesSheet({ settings: s, canEdit, onPatch, onClose }: { setting
         ]}
       />
       <p class="muted small rules-fixed">
-        Always on: runners confirm a tag or the tagger types their 3-digit code; pings every minute in the last {RULES.rushLastMin} minutes; outside the zone you show up live after{' '}
+        Always on: the tagged runner scans the tagger's QR or types the PIN under it; pings every minute in the last {RULES.rushLastMin} minutes; outside the zone you show up live after{' '}
         {secs(s.outExposeSec)} and are caught after {secs(s.outCatchSec)}.
       </p>
     </Sheet>

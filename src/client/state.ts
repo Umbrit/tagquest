@@ -118,6 +118,8 @@ class AppStore {
   onDataChange?: () => void;
   private listeners = new Set<() => void>();
   private unsubSession: (() => void) | null = null;
+  /** The host ended a game for everyone (friends we invited hear it's over). */
+  onHostEnded?: (code: string) => void;
   private recorded = new Set<string>();
   private toastSeq = 0;
 
@@ -274,7 +276,10 @@ class AppStore {
       sessionStorage.removeItem('tq.active');
     } catch {}
     if (s instanceof HostSession) {
-      if (tellOthers) s.close('host left');
+      if (tellOthers) {
+        s.close('host left');
+        this.onHostEnded?.(s.code);
+      }
       else s.suspend();
     } else if (s instanceof RelayClientSession) {
       if (tellOthers) void s.leave();

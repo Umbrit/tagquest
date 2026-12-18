@@ -93,7 +93,8 @@ describe('serverless multiplayer over relays', () => {
     expect(ben.view!.you.team).toBe('tagger');
     expect(cal.view!.you.team).toBe('runner');
     expect(cal.view!.you.tagCode).toMatch(/^\d{3}$/);
-    expect(ben.view!.you.tagCode).toBeUndefined();
+    // Taggers get a PIN too: runners scan it (as a QR) to confirm a tag.
+    expect(ben.view!.you.tagCode).toMatch(/^\d{3}$/);
 
     // Keep sending positions; runners see each other directly, the tagger never does.
     const sendAll = () => {
@@ -123,7 +124,7 @@ describe('serverless multiplayer over relays', () => {
       // Tag by code from a remote phone.
       const code = cal.view!.you.tagCode!;
       // Codes are random, so a fixed guess can be another runner's real code: pick one no runner has.
-      const taken = new Set([host, cal, dee].map((c) => c.view!.you.tagCode));
+      const taken = new Set([host, ben, cal, dee].map((c) => c.view!.you.tagCode));
       const wrongCode = ['111', '222', '333', '444'].find((c) => !taken.has(c))!;
       const wrong = await ben.send({ t: 'tagCode', code: wrongCode });
       expect(wrong.ok).toBe(false);
@@ -134,8 +135,8 @@ describe('serverless multiplayer over relays', () => {
       // a caught runner spectates everyone live
       await until('spectator sees all', () => cal.view!.live.length >= 4);
 
-      // Runner confirms being tagged.
-      await dee.send({ t: 'tagged' });
+      // Runner scans the tagger's QR to confirm being tagged.
+      expect((await dee.send({ t: 'scanTag', code: ben.view!.you.tagCode!, qr: true })).ok).toBe(true);
       await until('dee out', () => dee.view?.you.status === 'caught');
       await host.send({ t: 'tagged' });
       await until('round over everywhere', () => clients.every((c) => c.view?.phase === 'over'));
