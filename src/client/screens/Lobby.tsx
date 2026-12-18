@@ -11,7 +11,8 @@ import { act } from '../ui/actions';
 import { Avatar, Btn, HoldButton, Icon, Segmented, Sheet, Stepper } from '../ui/kit';
 import { QrCode } from '../ui/qr';
 import { MapView, type MapApi } from '../map/MapView';
-import { maskFC, zoneFC } from '../map/geojson';
+import { boundsOf, maskFC, zoneFC } from '../map/geojson';
+import { prefetchArea } from '../map/ukTiles';
 import { shareOrCopy } from '../device/feedback';
 import { inviteLink, mapTheme, useLocator, watchLink } from '../hooks';
 import { ZoneEditor } from './ZoneEditor';
@@ -61,7 +62,11 @@ function MiniMap({ zone, nogo, safe }: { zone: ZoneShape; nogo: ZoneShape[]; saf
     m.setData('tq-mask', maskFC(zone));
     m.setData('tq-nogo', nogoFC(nogo));
     m.setData('tq-safe', safeFC(safe));
-    if (zone.kind !== 'none') m.fitShape(zone, 18);
+    if (zone.kind !== 'none') {
+      m.fitShape(zone, 18);
+      // Save the zone's map on this phone now, so the round's map is instant and survives bad signal.
+      void prefetchArea(boundsOf(zone));
+    }
     else if (loc.fix) m.flyTo(loc.fix, 14);
   }, [ready, JSON.stringify(zone), JSON.stringify(nogo), JSON.stringify(safe)]);
   const centre = zone.kind === 'circle' ? zone.c : zone.kind === 'poly' ? zone.pts[0] : loc.fix ?? undefined;
