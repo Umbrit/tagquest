@@ -1113,6 +1113,32 @@ body.in-round:has(.sheet-wrap, .huddle, .reveal) .toasts {
   color: var(--muted);
   font-size: 0.8rem;
 }
+/* leaderboards */
+.lb-controls .seg {
+  margin: 0 0 8px;
+}
+.lb-controls {
+  margin-bottom: 4px;
+}
+.lb-me .btn {
+  margin-top: 12px;
+}
+.lb .rank {
+  width: 28px;
+}
+.lb li.top1 .rank {
+  color: #ffd34d;
+}
+.lb li.top2 .rank {
+  color: #d9e3f5;
+}
+.lb li.top3 .rank {
+  color: #f0a46b;
+}
+.lb li.after-gap {
+  margin-top: 14px;
+  border-top: 1px dashed var(--line);
+}
 .rank {
   width: 22px;
   text-align: center;

@@ -1,10 +1,12 @@
-// Home: play (host, join), ranks (season and badges) and you (profile, history, settings).
+// Home: play (host, join), ranks (leaderboards and badges) and you (profile, history, settings).
 import { useEffect, useState } from 'preact/hooks';
 import { MODES, modeName } from '../../engine/settings';
 import type { Mode } from '../../engine/types';
 import { formatCode, isValidCode, normaliseCode } from '../../engine/words';
 import { formatDistance, formatSpeed } from '../../engine/geo';
-import { app, seasonEnds, seasonKey, useApp, type RoundRecord } from '../state';
+import { app, useApp, type RoundRecord } from '../state';
+import { useAccount, accountsOn } from '../account';
+import { boardRounds, resetsIn, useBoard, weekEnds, type Period } from '../leaderboard';
 import { unlockAudio } from '../device/feedback';
 import { relayOverride, setRelayOverride, APP_VERSION } from '../config';
 import { Avatar, BannerLogo, Btn, HoldButton, Icon, Segmented, Sheet, Toggle, fmtClock } from '../ui/kit';
@@ -33,7 +35,7 @@ export function Home() {
       <div class="home-scroll">
         {tab === 'play' && <PlayTab />}
         {tab === 'friends' && <FriendsTab />}
-        {tab === 'ranks' && <RanksTab />}
+        {tab === 'ranks' && <RanksTab onSignIn={() => setTab('you')} />}
         {tab === 'you' && <YouTab />}
       </div>
       <nav class="tabbar">
@@ -312,56 +314,84 @@ function PlanSheet({ onClose }: { onClose: () => void }) {
 }
 
 // ---------------- Ranks ----------------
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-function RanksTab() {
-  const key = seasonKey();
-  const [y, m] = key.split('-').map(Number);
-  const pts = app.seasonPoints();
-  const rounds = app.seasonRounds();
-  const daysLeft = Math.max(0, Math.ceil((seasonEnds() - Date.now()) / 86_400_000));
-  const p = app.profile!;
-  // People you've played with this season, with the points they brought to the game.
-  const board = new Map<string, { name: string; emoji: string; color: string; pts: number; me?: boolean }>();
-  for (const r of app.history.filter((r) => seasonKey(r.endedAt) === key)) {
-    for (const f of r.playedWith) {
-      const k = `${f.name}|${f.emoji}`;
-      const prev = board.get(k);
-      if (!prev || (f.seasonPts ?? 0) > prev.pts) board.set(k, { name: f.name, emoji: f.emoji, color: f.color, pts: f.seasonPts ?? 0 });
-    }
-  }
-  const rows = [...board.values(), { name: p.name, emoji: p.emoji, color: p.color, pts, me: true }].sort((a, b) => b.pts - a.pts);
+function RanksTab({ onSignIn }: { onSignIn: () => void }) {
+  const acc = useAccount();
+  const [scope, setScope] = useState<'all' | 'friends'>('all');
+  const [period, setPeriod] = useState<Period>('week');
+  const { board, loading } = useBoard(period, scope === 'friends', acc.user?.id);
+  const signedIn = !!acc.user;
+  const meRow = board?.rows.find((r) => r.me);
+  // Without an account (or before the board loads) your points come from this phone's rounds.
+  const since = period === 'week' ? weekEnds() - 7 * 86_400_000 : 0;
+  const localPts = boardRounds(app.history)
+    .filter((r) => r.endedAt >= since)
+    .reduce((s, r) => s + r.points, 0);
+  const pts = meRow?.points ?? localPts;
   const bs = badges(app.history);
+  const rows = board?.rows ?? [];
 
   return (
     <div class="tab-page">
       <h2 class="page-title">Ranks</h2>
-      <div class="season-card">
+      <div class="lb-controls">
+        <Segmented
+          value={scope}
+          onChange={setScope}
+          options={[
+            { id: 'all', label: 'Everyone', icon: 'trophy' },
+            { id: 'friends', label: 'Friends', icon: 'people' },
+          ]}
+        />
+        <Segmented
+          value={period}
+          onChange={setPeriod}
+          options={[
+            { id: 'week', label: 'This week' },
+            { id: 'all', label: 'All time' },
+          ]}
+        />
+      </div>
+
+      <div class="season-card lb-me">
         <div class="card-kicker">
-          Season · {MONTHS[m - 1]} {y}
+          {period === 'week' ? 'This week' : 'All time'}
+          {meRow ? ` · #${meRow.rank}` : ''}
         </div>
         <div class="season-pts">
           {pts}
           <small> pts</small>
         </div>
         <div class="muted small">
-          {rounds.length} round{rounds.length === 1 ? '' : 's'} counted · {daysLeft} day{daysLeft === 1 ? '' : 's'} left
+          {[period === 'week' ? `Resets in ${resetsIn()}` : '', signedIn && !app.prefs.ranksOn ? 'Hidden from others' : ''].filter(Boolean).join(' · ')}
         </div>
+        {accountsOn && !signedIn && (
+          <Btn kind="ghost" icon="user" onClick={onSignIn}>
+            Sign in to get on the board
+          </Btn>
+        )}
       </div>
 
       <div class="card">
-        <div class="card-kicker">Your crew this season</div>
-        {!app.prefs.ranksOn && <p class="muted small">Your points are hidden from others.</p>}
-        <ol class="standings">
+        <div class="card-kicker">{scope === 'friends' ? 'You and your friends' : 'Top 100'}</div>
+        {board?.error === 'missing' && <p class="muted small">Leaderboards are on their way.</p>}
+        {board?.error === 'offline' && !rows.length && <p class="muted small">Couldn't load the board. Check your connection.</p>}
+        {!board && loading && <p class="muted small">Loading…</p>}
+        {board && !board.error && !rows.length && (
+          <p class="muted small">{scope === 'friends' ? 'No points from you or your friends yet.' : period === 'week' ? 'No points yet this week.' : 'No points yet.'}</p>
+        )}
+        <ol class="standings lb">
           {rows.map((r, i) => (
-            <li class={r.me ? 'me' : ''}>
-              <span class="rank">{i + 1}</span>
-              <Avatar emoji={r.emoji} color={r.color} size={32} />
+            <li class={`${r.me ? 'me' : ''} ${r.rank <= 3 ? 'top' + r.rank : ''} ${r.me && i >= 100 ? 'after-gap' : ''}`}>
+              <span class="rank">{r.rank}</span>
+              <Avatar emoji={r.avatar} color={r.color} size={32} />
               <span class="grow">
                 <b>{r.name}</b>
-                {r.me && <small>you</small>}
+                <small>
+                  {r.me ? 'you · ' : ''}
+                  {r.rounds} {r.rounds === 1 ? 'round' : 'rounds'}
+                </small>
               </span>
-              <span class="pts">{r.pts}</span>
+              <span class="pts">{r.points}</span>
             </li>
           ))}
         </ol>
@@ -498,7 +528,7 @@ function YouTab() {
           label="Keep the screen on in games"
           sub={inAndroidApp() ? 'Optional in the app: games keep going with the screen off' : 'Needed: phones pause web apps when the screen locks'}
           checked={pr.keepAwake} onChange={(v) => app.setPrefs({ keepAwake: v })} />
-        <Toggle label="Share my season points" sub="Friends see your points on their crew board" checked={pr.ranksOn} onChange={(v) => app.setPrefs({ ranksOn: v })} />
+        <Toggle label="Show me on leaderboards" checked={pr.ranksOn} onChange={(v) => app.setPrefs({ ranksOn: v })} />
         <details class="advanced">
           <summary>Advanced</summary>
           <label class="field">
@@ -549,7 +579,7 @@ function YouTab() {
       <div class="card about">
         <div class="card-kicker">About</div>
         <p class="small">
-          Tag Quest {APP_VERSION}. Games run phone to phone through encrypted messages; there are no accounts and no location history. Your rounds and badges are stored only on this phone.
+          Tag Quest {APP_VERSION}. Games run phone to phone through encrypted messages, with no location history. Your rounds and badges stay on this phone unless you sign in. With an account they're kept in it too, and counted rounds (points only, never where) go on the leaderboards.
         </p>
         <AndroidAppLink />
         <p class="small muted map-credit">
