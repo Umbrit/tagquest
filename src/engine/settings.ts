@@ -105,6 +105,57 @@ export function simplifySettings(s: Settings): Settings {
   };
 }
 
+/**
+ * Small groups (2 to 5 players) get rules tuned to their size, with no extra settings: the game counts the players
+ * when the round starts. One tagger chasing a few runners across a big zone can drag, so pings come sooner and the
+ * zone closes in tighter. In Undercover, a small crew gets fewer quests and the agents must catch every crew member.
+ */
+export const SMALL_GROUP = {
+  maxPlayers: 5,
+  /** The host's ping gap is multiplied by this (never below 1 minute). */
+  pingFactor: { 2: 0.6, 3: 0.7, 4: 0.75, 5: 0.85 } as Record<number, number>,
+  /** A shrinking zone closes to this % of its size (40% for bigger groups), starting a quarter of the way in. */
+  shrinkFinalPct: { 2: 25, 3: 25, 4: 30, 5: 35 } as Record<number, number>,
+  /** Each surge keeps this % of the zone (65% for bigger groups). */
+  surgeKeepPct: { 2: 55, 3: 55, 4: 60, 5: 60 } as Record<number, number>,
+} as const;
+
+export function isSmallGroup(players: number): boolean {
+  return players >= 2 && players <= SMALL_GROUP.maxPlayers;
+}
+
+/** The rules a round actually plays with for this many players (the host's settings, tuned for small groups). */
+export function tuneForPlayers(s: Settings, players: number | undefined): Settings {
+  if (!players || !isSmallGroup(players)) return s;
+  const n = players;
+  if (s.mode === 'undercover') {
+    return { ...s, undercover: { ...s.undercover, quests: Math.max(1, Math.min(s.undercover.quests, n)) } };
+  }
+  const out: Settings = { ...s, shrink: { ...s.shrink }, surge: { ...s.surge } };
+  if (s.pingMin > 0) out.pingMin = Math.max(Math.min(1, s.pingMin), Math.round(s.pingMin * SMALL_GROUP.pingFactor[n]));
+  if (s.mode === 'surge') out.surge.keepPct = Math.min(s.surge.keepPct, SMALL_GROUP.surgeKeepPct[n]);
+  else if (s.zoneBehaviour === 'shrink') {
+    out.shrink.finalPct = Math.min(s.shrink.finalPct, SMALL_GROUP.shrinkFinalPct[n]);
+    out.shrink.startMin = Math.min(s.shrink.startMin, Math.max(1, Math.round(s.roundMin / 4)));
+  }
+  return out;
+}
+
+/** What small-group tuning changed, in words for the round-start message ("" when nothing changed). */
+export function tuningNote(s: Settings, players: number): string {
+  const t = tuneForPlayers(s, players);
+  if (t === s) return '';
+  const bits: string[] = [];
+  if (t.pingMin !== s.pingMin) bits.push(`pings every ${t.pingMin} min`);
+  if (s.zone.kind !== 'none' && s.mode === 'surge' && t.surge.keepPct !== s.surge.keepPct) bits.push('tighter surges');
+  if (s.zone.kind !== 'none' && s.mode !== 'surge' && s.zoneBehaviour === 'shrink' && t.shrink.finalPct !== s.shrink.finalPct) bits.push(`zone closes to ${t.shrink.finalPct}%`);
+  if (s.mode === 'undercover') {
+    if (t.undercover.quests !== s.undercover.quests) bits.push(`${t.undercover.quests} quests`);
+    bits.push('agents must catch the whole crew');
+  }
+  return bits.length ? `Small game: ${bits.join(', ')}.` : '';
+}
+
 export function applyPreset(s: Settings, p: Preset): Settings {
   const { radius, ...rest } = p.patch;
   const next: Settings = { ...s, ...rest, shrink: { ...s.shrink, ...(rest.shrink || {}) } } as Settings;

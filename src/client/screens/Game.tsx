@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { FeedItem, LatLng } from '../../engine/types';
 import type { SessionBase } from '../../net/session';
+import { RelayClientSession } from '../../net/client';
 import { app, useApp } from '../state';
 import { locator } from '../device/locator';
 import { cue, keepAwake, type Cue } from '../device/feedback';
@@ -215,7 +216,7 @@ export function Game({ s }: { s: SessionBase }) {
               icon="shuffle"
               onClick={() => {
                 const code = s.code;
-                void app.join(code);
+                void app.join(code, { watch: s instanceof RelayClientSession && s.watching });
               }}
             >
               Try again

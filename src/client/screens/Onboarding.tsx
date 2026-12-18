@@ -22,15 +22,16 @@ export function Onboarding() {
   const [signin, setSignin] = useState<null | 'in' | 'up'>(null);
   const acc = useAccount();
   // Signed in on this phone: the profile comes from the account, so skip to the safety rules.
+  // Also when the phone arrives already signed in on the welcome page (the confirm link from the sign-up email).
   useEffect(() => {
-    if (signin && acc.user && !acc.syncing) {
+    if ((signin || step === 0) && acc.user && !acc.syncing && acc.ready) {
       setSignin(null);
       if (app.profile) {
         setP(app.profile);
         setStep(2);
       } else setStep(1);
     }
-  }, [signin, acc.user, acc.syncing, app.profile]);
+  }, [signin, step, acc.user, acc.syncing, acc.ready, app.profile]);
 
   const finish = () => {
     app.setPrefs({ onboarded: true, ageOk: true });
