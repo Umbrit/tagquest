@@ -31,6 +31,8 @@ jobs:
         run: NODE_PATH="$(npm root -g)" npm run e2e
       - name: Browser test of friends, replay, rematch, no-go areas and more
         run: NODE_PATH="$(npm root -g)" node e2e/features.mjs
+      - name: Browser test of our own UK map tiles (cache and backup)
+        run: NODE_PATH="$(npm root -g)" node e2e/tiles.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
