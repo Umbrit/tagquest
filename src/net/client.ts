@@ -83,6 +83,11 @@ export class RelayClientSession extends SessionBase {
   private hostGone = false;
   private failMsg?: string;
 
+  /** Joined only to watch. */
+  get watching(): boolean {
+    return !!this.opts.watch;
+  }
+
   private constructor(opts: ClientOptions, pid: string) {
     super(opts.code, pid);
     this.opts = opts;

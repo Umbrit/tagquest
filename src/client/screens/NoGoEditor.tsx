@@ -26,6 +26,8 @@ export function NoGoEditor({
   const loc = useLocator();
   const [list, setList] = useState<ZoneShape[]>(initial);
   const [r, setR] = useState(40);
+  // The area just dropped: the size control resizes it, never one that was already saved.
+  const [fresh, setFresh] = useState<ZoneShape | null>(null);
   const api = useRef<MapApi | null>(null);
   const [ready, setReady] = useState(false);
 
@@ -46,14 +48,20 @@ export function NoGoEditor({
     const hit = list.findIndex((z) => isInside(z, ll, 0));
     if (hit >= 0) return setList(list.filter((_, i) => i !== hit));
     if (list.length >= MAX_NOGO) return;
-    setList([...list, { kind: 'circle', c: ll, r }]);
+    const added: ZoneShape = { kind: 'circle', c: ll, r };
+    setFresh(added);
+    setList([...list, added]);
   };
 
   // The size control changes the newest area too, so you can drop one and then size it.
   const setSize = (v: number) => {
     setR(v);
     const last = list[list.length - 1];
-    if (last?.kind === 'circle') setList([...list.slice(0, -1), { ...last, r: v }]);
+    if (last && last === fresh && last.kind === 'circle') {
+      const resized: ZoneShape = { ...last, r: v };
+      setFresh(resized);
+      setList([...list.slice(0, -1), resized]);
+    }
   };
 
   const centre = zone.kind === 'circle' ? zone.c : zone.kind === 'poly' ? zone.pts[0] : loc.fix ? { lat: loc.fix.lat, lng: loc.fix.lng } : DEFAULT_CENTRE;

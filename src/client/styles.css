@@ -2321,24 +2321,6 @@ body.in-round:has(.sheet-wrap, .huddle, .reveal) .toasts {
   color: var(--muted);
   padding: 4px 8px;
 }
-.tagcode-big {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  border-radius: 16px;
-  background: rgba(25, 211, 255, 0.12);
-  border: 1.5px dashed rgba(25, 211, 255, 0.6);
-  font-weight: 700;
-  color: var(--runner);
-}
-.tagcode-big b {
-  font-family: var(--display);
-  font-size: 1.8rem;
-  letter-spacing: 0.12em;
-  color: #fff;
-}
 .extras {
   display: flex;
   gap: 6px;
@@ -3158,6 +3140,10 @@ body.ping-flash .round::after {
 .my-friend-card .row {
   margin-top: 8px;
 }
+.my-friend-card .row > .btn {
+  flex: 1;
+  white-space: nowrap;
+}
 .link-btn {
   display: block;
   margin: 10px auto 0;
@@ -3413,4 +3399,79 @@ body.ping-flash .round::after {
 }
 .recap-actions .grow {
   flex: 1;
+}
+
+/* ---------- QR tags: the tagger shows a QR + PIN, the runner scans it ---------- */
+.scan {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.scan-view {
+  position: relative;
+  width: min(100%, 260px);
+  aspect-ratio: 1;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #000;
+}
+.scan-view video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.scan-frame {
+  position: absolute;
+  inset: 16%;
+  border: 3px solid var(--runner);
+  border-radius: 14px;
+  box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.28);
+}
+.scan-or {
+  margin: 4px 0 0;
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.scan-nocam {
+  margin: 0;
+}
+.scan .code-slots {
+  margin: 2px 0 10px;
+}
+.scan .slot {
+  width: 52px;
+  height: 58px;
+  font-size: 1.6rem;
+}
+.scan .slot.filled {
+  border-color: var(--runner);
+}
+.scan .key {
+  height: 50px;
+}
+.myqr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 4px 0 8px;
+}
+.myqr .qr {
+  width: min(78vw, 280px);
+  height: auto;
+}
+.myqr-pin {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.myqr-pin b {
+  font-family: var(--display);
+  font-size: 2.4rem;
+  letter-spacing: 0.16em;
+  color: #fff;
 }

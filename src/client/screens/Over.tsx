@@ -195,7 +195,10 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
               setStarting(true);
               const r = await act(s, { t: 'rematch' }, false);
               setStarting(false);
-              if (r.ok) app.toast('Rematch! Same players, same rules.', 'good', 2500);
+              if (r.ok) {
+                const away = v.players.filter((p) => !p.connected && !p.spectator && p.status !== 'left' && (p.id !== v.hostId || v.settings.hostPlays)).map((p) => p.name);
+                app.toast(away.length ? `Rematch! ${away.join(', ')} ${away.length === 1 ? "isn't" : "aren't"} connected and will watch.` : 'Rematch! Same players, same rules.', 'good', 3500);
+              }
             }}
           >
             {starting ? 'Starting…' : 'Rematch now'}
@@ -207,9 +210,11 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
         <Btn kind="ghost" icon="film" big block disabled={!rp} onClick={() => setRecap(true)}>
           Make a recap video
         </Btn>
-        <Btn kind="ghost" icon="share" big block disabled={busy || !mine} onClick={share}>
-          {busy ? 'Making your card…' : 'Share round card'}
-        </Btn>
+        {mine && (
+          <Btn kind="ghost" icon="share" big block disabled={busy} onClick={share}>
+            {busy ? 'Making your card…' : 'Share round card'}
+          </Btn>
+        )}
         {s.status.state === 'closed' ? (
           <>
             <div class="waiting">{s.status.detail ?? 'The host ended this game.'} Thanks for playing!</div>
