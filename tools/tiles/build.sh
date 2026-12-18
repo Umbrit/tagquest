@@ -22,7 +22,7 @@ ls -la "$PBF"
 [ "${1:-}" = download ] && exit 0
 
 java -Xmx10g -jar build/planetiler.jar \
-  --osm_path="$PBF" --download \
+  --osm_path="$PBF" --download --bounds=-10.8,49.8,1.9,60.95 \
   --download_dir=build/sources --tmpdir=build/tmp \
   --only_layers=water,waterway,landcover,landuse,park,building,transportation,transportation_name,water_name,place \
   --languages=en \

@@ -10,7 +10,6 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { cpus } from 'node:os';
 import { rmSync, statSync } from 'node:fs';
 
-const MINOR = ['minor', 'service', 'track', 'busway'];
 const MAJOR = ['primary', 'secondary', 'tertiary', 'trunk'];
 /** layer -> rule: lowest zoom kept, allowed classes per zoom, attributes kept. */
 export const KEEP = {
@@ -27,7 +26,9 @@ export const KEEP = {
       ...(z >= 6 ? ['motorway'] : []),
       ...(z >= 8 ? MAJOR : []),
       ...(z >= 12 ? ['rail', 'transit'] : []),
-      ...(z >= 13 ? [...MINOR, 'path', 'pedestrian'] : []),
+      ...(z >= 13 ? ['minor', 'path', 'pedestrian'] : []),
+      // service roads and tracks only from z14: there are lots, and at z13 they're hairlines
+      ...(z >= 14 ? ['service', 'track', 'busway'] : []),
     ],
   },
   transportation_name: { minzoom: 14, attrs: ['class', 'name', 'name:en'], classes: () => ['minor', 'tertiary', 'secondary', 'primary', 'trunk', 'pedestrian', 'service'] },
@@ -39,6 +40,63 @@ export const KEEP = {
   },
 };
 
+/**
+ * Coarser coordinate grids (tile extent) for big fills and lines, which shrinks every coordinate.
+ * At z14 a 1024 grid is ~1.5 m across a UK tile, 2048 ~0.75 m; buildings keep the full 4096.
+ */
+export function extentFor(name, z) {
+  if (['water', 'landcover', 'landuse', 'park', 'water_name', 'place', 'transportation_name'].includes(name)) return 1024;
+  if (['transportation', 'waterway'].includes(name)) return z >= 14 ? 2048 : 1024;
+  return z >= 14 ? 4096 : 2048; // building
+}
+
+/** Scale geometry to a smaller extent, dropping repeated points and rings or lines that collapse. */
+export function quantize(rings, type, factor) {
+  if (factor <= 1) return rings;
+  const out = [];
+  for (const ring of rings) {
+    const r = [];
+    for (const p of ring) {
+      const x = Math.round(p.x / factor),
+        y = Math.round(p.y / factor);
+      const last = r[r.length - 1];
+      if (type !== 1 && last && last.x === x && last.y === y) continue;
+      r.push({ x, y });
+    }
+    if (type === 2 && r.length < 2) continue;
+    if (type === 3) {
+      if (r.length < 4) continue;
+      let a = 0;
+      for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j].x - r[i].x) * (r[j].y + r[i].y);
+      if (a === 0) continue;
+      // A tiny hole or island whose winding flipped when snapped would turn into the wrong kind: drop it.
+      const orig = ring;
+      let b = 0;
+      for (let i = 0, j = orig.length - 1; i < orig.length; j = i++) b += (orig[j].x - orig[i].x) * (orig[j].y + orig[i].y);
+      if (Math.sign(a) !== Math.sign(b)) continue;
+    }
+    out.push(r);
+  }
+  // A polygon must start with an outer ring: if its outer ring vanished, so does the polygon (and its holes).
+  if (type === 3 && out.length && rings.length) {
+    const outerSign = (ring) => {
+      let a = 0;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j].x - ring[i].x) * (ring[j].y + ring[i].y);
+      return Math.sign(a);
+    };
+    const outer = outerSign(rings[0]);
+    const kept = [];
+    let open = false;
+    for (const ring of out) {
+      const isOuter = outerSign(ring) === outer;
+      if (isOuter) open = true;
+      if (open) kept.push(ring);
+    }
+    return kept;
+  }
+  return out;
+}
+
 export function slimTile(buf, z, lib, sizes) {
   const { VectorTile, Pbf, toPbf } = lib;
   const tile = new VectorTile(new Pbf(buf));
@@ -47,6 +105,8 @@ export function slimTile(buf, z, lib, sizes) {
     const rule = KEEP[name];
     if (!rule || z < (rule.minzoom ?? 0)) continue;
     const classes = rule.classes ? new Set(rule.classes(z)) : null;
+    const extent = Math.min(layer.extent, extentFor(name, z));
+    const factor = layer.extent / extent;
     const feats = [];
     for (let i = 0; i < layer.length; i++) {
       const f = layer.feature(i);
@@ -56,10 +116,12 @@ export function slimTile(buf, z, lib, sizes) {
       if (rule.polygonsOnly && f.type !== 3) continue;
       const props = {};
       for (const k of rule.attrs) if (p[k] !== undefined) props[k] = p[k];
-      feats.push({ type: f.type, properties: props, loadGeometry: () => f.loadGeometry() });
+      const geom = quantize(f.loadGeometry(), f.type, factor);
+      if (!geom.length) continue;
+      feats.push({ type: f.type, properties: props, loadGeometry: () => geom });
     }
     if (!feats.length) continue;
-    layers[name] = { name, version: 2, extent: layer.extent, length: feats.length, feature: (i) => feats[i] };
+    layers[name] = { name, version: 2, extent, length: feats.length, feature: (i) => feats[i] };
   }
   if (!Object.keys(layers).length) return null;
   if (sizes) {
