@@ -19,7 +19,7 @@ export interface Award {
   value: string;
 }
 
-/** Up to four round highlights (most tags, longest run, fastest, furthest), each only when someone earned it. */
+/** Round highlights (most tags, longest run or most quests, fastest, furthest), each only when someone earned it. */
 export function roundAwards(standings: Standing[], mode: Settings['mode'], units: Settings['units']): Award[] {
   const ps = standings.filter((p) => p.status !== 'left');
   if (ps.length < 2) return [];
@@ -37,6 +37,7 @@ export function roundAwards(standings: Standing[], mode: Settings['mode'], units
   if (mode !== 'undercover' && ps.some((p) => p.startTeam === 'runner' && p.caughtHow)) {
     add('Hardest to catch', best((p) => (p.startTeam === 'runner' ? p.survivedMs : 0)), (p) => `${clock(p.survivedMs)} free`);
   }
+  if (mode === 'undercover') add('Quest master', best((p) => (p.undercover ? 0 : (p.questsDone ?? 0))), (p) => `${p.questsDone} quest${p.questsDone === 1 ? '' : 's'}`);
   add('Fastest', best((p) => p.topSpeed), (p) => formatSpeed(p.topSpeed, units));
   add('Furthest', best((p) => p.distanceM), (p) => formatDistance(p.distanceM, units));
   return out;

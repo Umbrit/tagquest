@@ -353,10 +353,10 @@ function gameLayers(p: Palette, theme: MapTheme): LayerSpecification[] {
       paint: { 'text-color': p.place, 'text-halo-color': p.halo, 'text-halo-width': 1.6 },
     },
     { id: 'tq-quest-ring', type: 'circle', source: 'tq-quests', paint: { 'circle-radius': 16, 'circle-color': ['case', ['get', 'done'], '#22C55E', '#FFB020'], 'circle-opacity': 0.22, 'circle-stroke-width': 2, 'circle-stroke-color': ['case', ['get', 'done'], '#22C55E', '#FFB020'] } },
-    { id: 'tq-quest-label', type: 'symbol', source: 'tq-quests', layout: { 'text-field': ['get', 'label'], 'text-font': FONT_BOLD, 'text-size': 11, 'text-offset': [0, 1.9], 'text-allow-overlap': true }, paint: { 'text-color': p.place, 'text-halo-color': p.halo, 'text-halo-width': 1.6 } },
+    { id: 'tq-quest-label', type: 'symbol', source: 'tq-quests', layout: { 'text-field': ['get', 'label'], 'text-font': FONT_BOLD, 'text-size': 11, 'text-variable-anchor-offset': ['literal', ['top', [0, 1.9], 'bottom', [0, -1.9], 'left', [1.9, 0], 'right', [-1.9, 0]]], 'text-allow-overlap': false }, paint: { 'text-color': p.place, 'text-halo-color': p.halo, 'text-halo-width': 1.6 } },
     { id: 'tq-drop-ring', type: 'circle', source: 'tq-drops', paint: { 'circle-radius': 18, 'circle-color': '#FFB020', 'circle-opacity': 0.25, 'circle-stroke-width': 2.5, 'circle-stroke-color': '#FFB020' } },
     { id: 'tq-drop-core', type: 'circle', source: 'tq-drops', paint: { 'circle-radius': 6, 'circle-color': '#FFB020', 'circle-stroke-width': 2, 'circle-stroke-color': '#FFFFFF' } },
-    { id: 'tq-drop-label', type: 'symbol', source: 'tq-drops', layout: { 'text-field': ['get', 'label'], 'text-font': FONT_BOLD, 'text-size': 11, 'text-offset': [0, 2.1], 'text-allow-overlap': true }, paint: { 'text-color': p.place, 'text-halo-color': p.halo, 'text-halo-width': 1.6 } },
+    { id: 'tq-drop-label', type: 'symbol', source: 'tq-drops', layout: { 'text-field': ['get', 'label'], 'text-font': FONT_BOLD, 'text-size': 11, 'text-variable-anchor-offset': ['literal', ['top', [0, 2.1], 'bottom', [0, -2.1], 'left', [2.1, 0], 'right', [-2.1, 0]]], 'text-allow-overlap': false }, paint: { 'text-color': p.place, 'text-halo-color': p.halo, 'text-halo-width': 1.6 } },
     {
       id: 'tq-ping-acc',
       type: 'circle',
