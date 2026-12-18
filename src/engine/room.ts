@@ -1443,7 +1443,8 @@ export class GameRoom {
       : this.s.settings.zone.kind !== 'none'
         ? [{ t: 0, shape: this.s.settings.zone }]
         : [];
-    return { round: this.s.round, mode: this.s.settings.mode, start, end: r.endedAt, headSec: Math.round(this.headMs / 1000), players, tags, zones };
+    const nogo = this.s.settings.nogo?.length ? this.s.settings.nogo : undefined;
+    return { round: this.s.round, mode: this.s.settings.mode, start, end: r.endedAt, headSec: Math.round(this.headMs / 1000), players, tags, zones, ...(nogo ? { nogo } : {}) };
   }
 
   // ---------- visibility ----------

@@ -101,6 +101,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
   // Only phones that are connected get a team when the round starts (the referee checks the same).
   const players = v.players.filter((p) => (p.id !== v.hostId || set.hostPlays) && !p.spectator);
   const nogo = set.nogo ?? [];
+  const watching = v.players.filter((p) => p.spectator).length;
   const participants = players.filter((p) => p.connected);
   const tuned = tuneForPlayers(set, participants.length);
   const offline = players.filter((p) => !p.connected);
@@ -202,7 +203,10 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
 
         <div class="card">
           <div class="card-head">
-            <div class="card-kicker">Players · {v.players.length}</div>
+            <div class="card-kicker">
+              Players · {v.players.length - watching}
+              {watching > 0 && ` · ${watching} watching`}
+            </div>
           </div>
           <ul class="player-list">
             {v.players.map((p) => (
