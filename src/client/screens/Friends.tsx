@@ -158,6 +158,25 @@ export function FriendsTab() {
           onClose={() => setOpen(null)}
         >
           <p class="muted small">{sel.status === 'out' ? "They haven't accepted yet." : `Friends since ${new Date(sel.since).toLocaleDateString()}.`}</p>
+          {sel.status === 'friend' && !app.session && (
+            <Btn
+              icon="play"
+              onClick={async () => {
+                const who = sel;
+                unlockAudio();
+                setOpen(null);
+                try {
+                  const s = await app.host();
+                  await hub.invite([who.pub], { code: s.code, mode: s.view?.settings.mode ?? 'classic' });
+                  app.toast(`Game started. Invite sent to ${who.name}`, 'good');
+                } catch {
+                  app.toast("Couldn't start a game. Check your connection.", 'bad');
+                }
+              }}
+            >
+              Start a game with {sel.name}
+            </Btn>
+          )}
           {sel.status === 'friend' && app.session?.view?.phase === 'lobby' && (
             <Btn
               icon="mail"

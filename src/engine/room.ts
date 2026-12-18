@@ -534,6 +534,13 @@ export class GameRoom {
       }
       case 'battery':
         return this.battery(p, cmd.pct, !!cmd.charging, now);
+      case 'gps':
+        if (cmd.q !== 'ok' && cmd.q !== 'weak' && cmd.q !== 'none') return { ok: false, error: 'bad-gps' };
+        if (p.gps !== cmd.q) {
+          p.gps = cmd.q;
+          this.touch();
+        }
+        return { ok: true };
       case 'safeDrop':
         return needHost() ?? this.safeDrop(cmd.at, now);
       case 'rematch': {
@@ -1671,6 +1678,7 @@ export class GameRoom {
         spectator: p.spectator || undefined,
         fpub: p.fpub,
         battery: id === this.s.hostId && p.battery != null && !p.charging ? p.battery : undefined,
+        gps: id === this.s.hostId && this.s.phase === 'lobby' ? p.gps : undefined,
       };
     });
 

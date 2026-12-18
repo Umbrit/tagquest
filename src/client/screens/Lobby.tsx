@@ -228,6 +228,11 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
                         <Icon name="battery" size={13} /> {p.battery}%
                       </span>
                     )}
+                    {isHost && p.id !== v.me && !p.spectator && (p.gps === 'none' || p.gps === 'weak') && (
+                      <span class={`pill pill-gps ${p.gps}`} title="Location">
+                        {p.gps === 'none' ? 'No GPS' : 'Weak GPS'}
+                      </span>
+                    )}
                     {!isHost && teamTag(p, v) && <span class={`pill pill-${teamTag(p, v)}`}>{teamTag(p, v) === 'tagger' ? 'Tagger' : 'Runner'}</span>}
                     <span class={`conn-dot ${p.connected ? 'on' : ''}`} title={p.connected ? 'Connected' : 'Not connected'} />
                   </span>

@@ -154,12 +154,18 @@ class AppStore {
 
   toast(text: string, tone: Toast['tone'] = 'info', ms = 4200) {
     const id = ++this.toastSeq;
-    this.toasts = [...this.toasts.slice(-2), { id, text, tone }];
+    // The same words twice (two scans, an echoed event) show once, freshly timed; at most three at a time.
+    this.toasts = [...this.toasts.filter((t) => t.text !== text).slice(-2), { id, text, tone }];
     this.emit();
     setTimeout(() => {
       this.toasts = this.toasts.filter((t) => t.id !== id);
       this.emit();
     }, ms);
+  }
+
+  dismissToast(id: number) {
+    this.toasts = this.toasts.filter((t) => t.id !== id);
+    this.emit();
   }
 
   // ---------- season ----------

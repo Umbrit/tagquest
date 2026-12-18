@@ -125,6 +125,15 @@ export function ReplayView({ replay: r, nogo, onClose }: { replay: Replay; nogo?
     }
   }, [ready]);
 
+  // Picking a player brings them into view.
+  useEffect(() => {
+    const m = api.current;
+    if (!ready || !m || !focus) return;
+    const p = r.players.find((x) => x.pid === focus);
+    const at = p && (posAt(p.pts, t) ?? (p.pts[0] ? { lat: p.pts[0][1], lng: p.pts[0][2] } : null));
+    if (at) m.map.easeTo({ center: [at.lng, at.lat], duration: 600 });
+  }, [focus, ready]);
+
   const phase = t < r.headSec ? 'Head start' : 'Hunt';
   const shownClock = t < r.headSec ? r.headSec - t : t - r.headSec;
   const events = r.tags.filter((x) => x.t <= t).length;
@@ -160,6 +169,21 @@ export function ReplayView({ replay: r, nogo, onClose }: { replay: Replay; nogo?
             </button>
           ))}
         </div>
+        <div class="replay-scrub-wrap">
+          {/* Each tag is a mark on the timeline: tap it to jump to just before it happened. */}
+          <div class="replay-ticks" aria-hidden={r.tags.length === 0}>
+            {r.tags.map((x) => (
+              <button
+                class={`replay-tick${x.t <= t ? ' past' : ''}`}
+                style={{ left: `${(Math.min(total, Math.max(0, x.t)) / total) * 100}%` }}
+                aria-label={`Jump to ${r.players.find((p) => p.pid === x.pid)?.name ?? 'a'} tag`}
+                onClick={() => {
+                  setPlaying(false);
+                  setT(Math.max(0, x.t - 3));
+                }}
+              />
+            ))}
+          </div>
         <input
           class="replay-scrub"
           type="range"
@@ -173,6 +197,7 @@ export function ReplayView({ replay: r, nogo, onClose }: { replay: Replay; nogo?
             setT(Number((e.target as HTMLInputElement).value));
           }}
         />
+        </div>
         <div class="row gap replay-controls">
           <Btn
             icon={playing ? 'pause' : 'play'}
