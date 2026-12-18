@@ -219,7 +219,7 @@ export interface Standing {
   questsDone?: number;
 }
 
-export type CaughtHow = 'confirm' | 'code' | 'zone' | 'host' | 'agent' | 'vote';
+export type CaughtHow = 'confirm' | 'code' | 'scan' | 'zone' | 'host' | 'agent' | 'vote';
 
 export interface PlayerState extends Profile {
   id: string;
@@ -460,6 +460,8 @@ export type Command =
   | { t: 'lobby' }
   | { t: 'tagged' }
   | { t: 'tagCode'; code: string }
+  /** A runner confirms a tag by scanning the tagger's QR code (qr) or typing the 3-digit PIN under it. */
+  | { t: 'scanTag'; code: string; qr?: boolean }
   | { t: 'utag'; target: string }
   | { t: 'undoTag'; pid: string }
   | { t: 'hostTag'; pid: string }
