@@ -21,7 +21,7 @@ concurrency:
 jobs:
   tiles:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -35,6 +35,13 @@ jobs:
       - run: npm ci
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h .
+      - name: Week number (OpenStreetMap download is reused for a week)
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: build/sources/isles.osm.pbf
+          key: osm-isles-${{ steps.week.outputs.week }}
       - name: Build tiles with Planetiler
         run: bash tools/tiles/build.sh
       - name: Split into chunks

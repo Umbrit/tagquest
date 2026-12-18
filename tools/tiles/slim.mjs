@@ -110,10 +110,11 @@ if (isMainThread && process.argv[1]?.endsWith('slim.mjs')) {
     const slim = slimTile(raw, r.z, lib);
     stat.before += r.d.length;
     // A tile left empty is kept (as an empty tile), so the app knows it's empty land, not missing.
-    const gz = gzipSync(slim ?? Buffer.alloc(0), { level: 9 });
+    const gz = gzipSync(slim ?? Buffer.alloc(0), { level: 6 });
     ins.run(r.z, r.x, r.y, gz);
     stat.tiles++;
     stat.after += gz.length;
+    if (k === 0 && stat.tiles % 50000 === 0) console.log(`  worker 0: ${stat.tiles} tiles, ${(stat.before / 1e6).toFixed(0)} -> ${(stat.after / 1e6).toFixed(0)} MB`);
   }
   outDb.exec('COMMIT');
   outDb.close();
