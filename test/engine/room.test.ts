@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GameRoom, MIN } from '../../src/engine/room';
 import { offset, haversine } from '../../src/engine/geo';
 import type { Settings, Fix, PowerId } from '../../src/engine/types';
+import { defaultSettings, simplifySettings, tuneForPlayers, tuningNote } from '../../src/engine/settings';
 
 const C = { lat: 51.5073, lng: -0.1657 }; // Hyde Park
 const T0 = Date.UTC(2026, 11, 12, 18, 0, 0);
@@ -629,7 +630,8 @@ describe('surge mode', () => {
     const t2 = run(room, t, 31_000);
     const v2 = room.viewFor('p1', t2);
     expect(v2.zone.stage).toBe(1);
-    expect((v2.zone.cur as any).r).toBeCloseTo(240, 0);
+    // 3 players: a small group, so each surge keeps 55% instead of the host's 60%.
+    expect((v2.zone.cur as any).r).toBeCloseTo(220, 0);
   });
 });
 
@@ -660,12 +662,13 @@ describe('quest drops and powers', () => {
     const give = (power: PowerId) => p1.powers.push(power);
     give('ghost');
     expect(room.apply('p1', { t: 'power', power: 'ghost' }, t).ok).toBe(true);
-    t = run(room, t, 3 * MIN);
+    // 3 players: the host's 3-minute pings are tuned to every 2 minutes.
+    t = run(room, t, 2 * MIN);
     const lastP1 = room.s.pings.filter((m) => m.pid === 'p1').pop()!;
     expect(lastP1.n).toBe(1);
     give('decoy');
     room.apply('p1', { t: 'power', power: 'decoy' }, t);
-    t = run(room, t, 3 * MIN);
+    t = run(room, t, 2 * MIN);
     const dec = room.s.pings.filter((m) => m.pid === 'p1').pop()!;
     expect(dec.n).toBe(3);
     expect(haversine(dec.at, p1.fix!)).toBeGreaterThan(80);
@@ -727,5 +730,65 @@ describe('persistence', () => {
     room.apply('host', { t: 'start' }, T0);
     room.apply('host', { t: 'leave' }, T0 + 5000);
     expect(room.s.phase).toBe('over');
+  });
+});
+
+describe('small groups', () => {
+  it('tunes pings and the shrinking zone by player count, and leaves bigger games alone', () => {
+    const base = { ...defaultSettings(), roundMin: 30, pingMin: 4, zoneBehaviour: 'shrink' as const };
+    const s = simplifySettings(base);
+    expect(tuneForPlayers(s, 6)).toBe(s);
+    expect(tuneForPlayers(s, undefined)).toBe(s);
+    const pings = [2, 3, 4, 5].map((n) => tuneForPlayers(s, n).pingMin);
+    expect(pings).toEqual([2, 3, 3, 3]);
+    expect([2, 3, 4, 5].map((n) => tuneForPlayers(s, n).shrink.finalPct)).toEqual([25, 25, 30, 35]);
+    expect(tuneForPlayers(s, 3).shrink.startMin).toBe(8);
+    // The host's own settings are never changed.
+    expect(s.pingMin).toBe(4);
+    expect(s.shrink.finalPct).toBe(40);
+    // Pings stay off when the host turned them off, and never drop under a minute.
+    expect(tuneForPlayers({ ...s, pingMin: 0 }, 2).pingMin).toBe(0);
+    expect(tuneForPlayers({ ...s, pingMin: 1 }, 2).pingMin).toBe(1);
+    expect(tuningNote(s, 3)).toBe('Small game: pings every 3 min, zone closes to 25%.');
+    expect(tuningNote(s, 8)).toBe('');
+  });
+  it('plays a 3-player round with the tuned rules and says so', () => {
+    const { room } = makeRoom({ roundMin: 30, pingMin: 4, headStartMin: 2, zoneBehaviour: 'shrink' }, 3);
+    expect(room.apply('host', { t: 'start' }, T0).ok).toBe(true);
+    expect(room.settings.pingMin).toBe(4);
+    expect(room.viewFor('host', T0).feed.some((f) => /Small game: pings every 3 min, zone closes to 25%/.test(f.text))).toBe(true);
+    const shrinks = room.s.zoneStages.filter((z) => z.kind === 'shrink');
+    expect(shrinks[0].at).toBe(2 * MIN + 8 * MIN);
+    expect((shrinks[shrinks.length - 1].shape as any).r).toBeCloseTo(100, 0);
+    // Pings at hunt start (2:00) then every 3 minutes.
+    let t = run(room, T0, 2 * MIN + 1000);
+    expect(room.s.pingCount).toBe(1);
+    t = run(room, t, 3 * MIN);
+    expect(room.s.pingCount).toBe(2);
+  });
+  it('keeps big games on the host\'s rules', () => {
+    const { room } = makeRoom({ roundMin: 30, pingMin: 4, headStartMin: 2, zoneBehaviour: 'shrink' }, 6);
+    room.apply('host', { t: 'start' }, T0);
+    expect(room.viewFor('host', T0).feed.some((f) => /Small game/.test(f.text))).toBe(false);
+    let t = run(room, T0, 2 * MIN + 1000);
+    t = run(room, t, 3 * MIN);
+    expect(room.s.pingCount).toBe(1);
+    const shrinks = room.s.zoneStages.filter((z) => z.kind === 'shrink');
+    expect((shrinks[shrinks.length - 1].shape as any).r).toBeCloseTo(160, 0);
+  });
+  it('Undercover: fewer quests, and a crew down to one against one can still win', () => {
+    const { room } = makeRoom({ mode: 'undercover', roundMin: 20, headStartMin: 0, undercover: { agents: 1, quests: 5, huddles: 1, tagCooldownSec: 60, tagRangeM: 25, voteSec: 60 } }, 3, 9);
+    expect(room.apply('host', { t: 'start' }, T0).ok).toBe(true);
+    expect(room.s.quests.length).toBe(3);
+    expect(room.viewFor('host', T0).feed.some((f) => /agents must catch the whole crew/.test(f.text))).toBe(true);
+    const agent = room.players().find((p) => p.agent)!;
+    const crew = room.players().filter((p) => !p.agent);
+    // Tag one crew member: 1 agent vs 1 crew, but the round goes on.
+    room.updateFix(crew[0].id, { ...agent.fix!, t: T0 + 1000 }, T0 + 1000);
+    room.updateFix(agent.id, { ...agent.fix!, t: T0 + 1000 }, T0 + 1000);
+    const r = room.apply(agent.id, { t: 'utag', target: crew[0].id }, T0 + 1000);
+    expect(r.ok).toBe(true);
+    room.tick(T0 + 2000);
+    expect(room.s.phase).toBe('hunt');
   });
 });

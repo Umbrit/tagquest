@@ -26,7 +26,7 @@ import type {
   Team,
 } from './types';
 import { Rng, randomSeed } from './rng';
-import { defaultSettings, mergeSettings, MAX_PLAYERS_RELAY, validZone } from './settings';
+import { defaultSettings, isSmallGroup, mergeSettings, MAX_PLAYERS_RELAY, tuneForPlayers, tuningNote, validZone } from './settings';
 import { buildZoneSchedule, isInside, randomPointInside, zoneAt, zoneLabel, zoneRadius } from './zone';
 import { haversine, offset, formatDistance } from './geo';
 import { PLAYER_COLOURS, QUEST_NAMES, cleanName, cleanText } from './words';
@@ -223,6 +223,10 @@ export class GameRoom {
   }
   get settings() {
     return this.s.settings;
+  }
+  /** The rules this round plays with: the host's settings, tuned for small groups. */
+  get roundRules() {
+    return tuneForPlayers(this.s.settings, this.s.roundPlayers);
   }
   get headMs() {
     return Math.round(this.s.settings.headStartMin * MIN);
@@ -559,6 +563,8 @@ export class GameRoom {
     }
 
     this.s.round++;
+    this.s.roundPlayers = parts.length;
+    const rules = this.roundRules;
     this.s.startedAt = now;
     this.s.pausedMs = 0;
     this.s.paused = undefined;
@@ -608,7 +614,7 @@ export class GameRoom {
       p.tagCode = code;
     }
 
-    this.s.zoneStages = buildZoneSchedule({ settings: s, headMs: this.headMs, roundMs: this.roundMs, seed: Math.floor(this.rng.next() * 2 ** 31) });
+    this.s.zoneStages = buildZoneSchedule({ settings: rules, headMs: this.headMs, roundMs: this.roundMs, seed: Math.floor(this.rng.next() * 2 ** 31) });
     if (s.mode === 'undercover') this.placeQuests();
     if (s.drops && s.mode !== 'undercover') this.s.nextDropG = this.headMs + RULES.dropFirstMin * MIN;
     else this.s.nextDropG = undefined;
@@ -617,10 +623,12 @@ export class GameRoom {
     this.s.phase = this.headMs > 0 ? 'headstart' : 'hunt';
     const nT = parts.filter((p) => p.team === 'tagger').length;
     const nR = parts.filter((p) => p.team === 'runner').length;
+    const small = tuningNote(s, parts.length);
     if (s.mode === 'undercover') {
-      this.addFeed({ kind: 'phase', to: 'all', text: `Round ${this.s.round}: Undercover. ${parts.length} players, ${s.undercover.quests} quests. Trust nobody.`, alert: true, tone: 'info' }, now);
+      this.addFeed({ kind: 'phase', to: 'all', text: `Round ${this.s.round}: Undercover. ${parts.length} players, ${this.s.quests.length || rules.undercover.quests} quests. Trust nobody.`, alert: true, tone: 'info' }, now);
+      if (small) this.addFeed({ kind: 'phase', to: 'all', text: small }, now);
     } else {
-      this.addFeed({ kind: 'phase', to: 'all', text: `Round ${this.s.round}: ${nT} tagger${nT === 1 ? '' : 's'} vs ${nR} runner${nR === 1 ? '' : 's'}.` }, now);
+      this.addFeed({ kind: 'phase', to: 'all', text: `Round ${this.s.round}: ${nT} tagger${nT === 1 ? '' : 's'} vs ${nR} runner${nR === 1 ? '' : 's'}.${small ? ` ${small}` : ''}` }, now);
       if (this.headMs > 0) {
         this.addFeed({ kind: 'phase', to: 'team:runner', text: `Head start! You have ${minutes(s.headStartMin)} to hide. Go!`, alert: true, tone: 'good' }, now);
         this.addFeed({ kind: 'phase', to: 'team:tagger', text: `Runners have a ${minutes(s.headStartMin)} head start. Wait here, no peeking.`, alert: true, tone: 'info' }, now);
@@ -631,7 +639,7 @@ export class GameRoom {
   }
 
   private firstPingG(): number {
-    const every = this.s.settings.pingMin * MIN;
+    const every = this.roundRules.pingMin * MIN;
     return this.headMs > 0 ? this.headMs : every;
   }
 
@@ -670,7 +678,7 @@ export class GameRoom {
 
   private placeQuests() {
     const z = this.s.settings.zone;
-    const count = this.s.settings.undercover.quests;
+    const count = this.roundRules.undercover.quests;
     const names = this.rng.shuffle([...QUEST_NAMES]);
     const spots: QuestSpot[] = [];
     const r = zoneRadius(z);
@@ -982,7 +990,7 @@ export class GameRoom {
       // Say on the card when this vote decides the round (the results follow the card).
       const agents = this.freeAgents().length;
       const crew = this.freeRunners().length;
-      if (agents === 0 || crew === 0 || agents >= crew) h.result.final = true;
+      if (agents === 0 || crew === 0 || (!isSmallGroup(this.s.roundPlayers ?? 0) && agents >= crew)) h.result.final = true;
     } else this.addFeed({ kind: 'huddle', to: 'all', text: tie ? 'Tied vote. Nobody was voted out.' : 'Skipped. Nobody was voted out.', alert: true, tone: 'info' }, now);
     this.touch();
   }
@@ -1062,7 +1070,7 @@ export class GameRoom {
   }
 
   private scheduleNextPing(fromG: number) {
-    const s = this.s.settings;
+    const s = this.roundRules;
     if (s.pingMin <= 0) {
       this.s.nextPingG = undefined;
       return;
@@ -1287,8 +1295,10 @@ export class GameRoom {
     if (this.undercover) {
       const agents = this.freeAgents().length;
       const crew = this.freeRunners().length;
+      // A small crew can still win on quests when it's down to one against one, so agents must catch everyone.
+      const sweepNeeded = isSmallGroup(this.s.roundPlayers ?? 0);
       if (agents === 0) this.finish(now, 'crew', 'votes');
-      else if (crew === 0 || agents >= crew) this.finish(now, 'agents', 'agents');
+      else if (crew === 0 || (!sweepNeeded && agents >= crew)) this.finish(now, 'agents', 'agents');
       return;
     }
     const runners = this.players().filter((p) => p.team === 'runner' && p.status === 'free');
