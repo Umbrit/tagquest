@@ -25,5 +25,15 @@ java -Xmx10g -jar build/planetiler.jar \
   --download_dir=build/sources --tmpdir=build/tmp \
   --only_layers=water,waterway,landcover,landuse,park,building,transportation,transportation_name,water_name,place \
   --languages=en \
-  --output=build/uk.pmtiles --force
+  --output=build/full.mbtiles --force
+ls -la build/full.mbtiles
+
+# Keep only what the app's map style draws (much smaller), then pack as PMTiles.
+node tools/tiles/slim.mjs build/full.mbtiles build/slim.mbtiles
+rm -f build/full.mbtiles
+if [ ! -x build/pmtiles ]; then
+  url="$(curl -fsSL https://api.github.com/repos/protomaps/go-pmtiles/releases/latest | jq -r '.assets[].browser_download_url | select(test("Linux_x86_64.tar.gz$"))')"
+  curl -fsSL --retry 3 "$url" | tar -xz -C build pmtiles
+fi
+build/pmtiles convert build/slim.mbtiles build/uk.pmtiles
 ls -la build/uk.pmtiles

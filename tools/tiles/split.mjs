@@ -9,6 +9,9 @@ const [src, outDir] = process.argv.slice(2);
 if (!src || !outDir) throw new Error('usage: split.mjs <file.pmtiles> <outDir>');
 const CHUNK = 48 * 1024 * 1024; // 48 MiB: small enough for any CDN cache, well under 100 MB
 const size = statSync(src).size;
+// GitHub Pages sites may be at most 1 GB, and the app needs room too.
+const MAX = Number(process.env.MAX_MB ?? 900) * 1e6;
+if (size > MAX) throw new Error(`map is ${(size / 1e6).toFixed(0)} MB, more than the ${MAX / 1e6} MB that fits on GitHub Pages`);
 rmSync(outDir, { recursive: true, force: true });
 const hash = createHash('sha256');
 const fd = openSync(src, 'r');

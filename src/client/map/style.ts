@@ -5,8 +5,12 @@ import type { StyleSpecification, LayerSpecification } from 'maplibre-gl';
 
 export type MapTheme = 'day' | 'night';
 
+/** OpenFreeMap: the backup for our own UK tiles (ukTiles.ts), and the map outside the British Isles. */
 export const TILE_SOURCE_URL = 'https://tiles.openfreemap.org/planet';
 export const GLYPHS_URL = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
+/** URL schemes answered by ukTiles.ts. */
+export const TILE_PROTOCOL = 'tq';
+export const FONT_PROTOCOL = 'tq-font';
 export const ATTRIBUTION =
   '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>';
 
@@ -427,16 +431,19 @@ function gameLayers(p: Palette, theme: MapTheme): LayerSpecification[] {
 export const GAME_SOURCES = ['tq-mask', 'tq-zone', 'tq-nogo', 'tq-next', 'tq-trail', 'tq-marks', 'tq-quests', 'tq-drops', 'tq-pings', 'tq-players', 'tq-edit'] as const;
 export type GameSource = (typeof GAME_SOURCES)[number];
 
-export function buildStyle(theme: MapTheme, tileUrl = TILE_SOURCE_URL): StyleSpecification {
+/** The map style. Tiles come from our own UK archive with OpenFreeMap as backup (ukTiles.ts), unless a tile URL is given (tests). */
+export function buildStyle(theme: MapTheme, tileUrl?: string): StyleSpecification {
   const p = PALETTES[theme];
   const sources: StyleSpecification['sources'] = {
-    omt: { type: 'vector', url: tileUrl, attribution: ATTRIBUTION },
+    omt: tileUrl
+      ? { type: 'vector', url: tileUrl, attribution: ATTRIBUTION }
+      : { type: 'vector', tiles: [`${TILE_PROTOCOL}://{z}/{x}/{y}`], minzoom: 0, maxzoom: 14, attribution: ATTRIBUTION },
   };
   for (const id of GAME_SOURCES) sources[id] = { type: 'geojson', data: EMPTY as any };
   return {
     version: 8,
     name: `Tag Quest ${theme}`,
-    glyphs: GLYPHS_URL,
+    glyphs: `${FONT_PROTOCOL}://{fontstack}/{range}`,
     sources,
     layers: [...baseLayers(p), ...gameLayers(p, theme)],
   };

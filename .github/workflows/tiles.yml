@@ -2,7 +2,9 @@ name: Build UK map tiles
 
 # Builds Tag Quest's own UK map (OpenStreetMap, OpenMapTiles schema) with Planetiler,
 # keeping only the layers the app draws, and splits it into chunks under GitHub's 100 MB
-# file limit. This job only builds and reports the size; it publishes nothing.
+# file limit. On the live branch (the one the site is deployed from) it then publishes the
+# tiles to the site's tiles/ folder, leaving the app as it is. To refresh the map with new
+# OpenStreetMap edits, change tools/tiles/REFRESH on that branch.
 on:
   workflow_dispatch:
   push:
@@ -10,7 +12,11 @@ on:
     paths: ['.github/workflows/tiles.yml', 'tools/tiles/**']
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: deploy-pages
+  cancel-in-progress: false
 
 jobs:
   tiles:
@@ -24,7 +30,9 @@ jobs:
           java-version: 25
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
+          cache: npm
+      - run: npm ci
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h .
       - name: Build tiles with Planetiler
@@ -33,3 +41,8 @@ jobs:
         run: node tools/tiles/split.mjs build/uk.pmtiles build/out && ls -la build/out/* && du -sh build/out
       - name: Fonts
         run: bash tools/tiles/fonts.sh build/out/fonts
+      - name: Publish to the live site (tiles/ only)
+        if: github.ref == 'refs/heads/claude/project-thread-ehw9gj'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash tools/tiles/publish.sh build/out
