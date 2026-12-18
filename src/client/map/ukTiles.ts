@@ -11,6 +11,7 @@
 // Fonts work the same way (tq-font://).
 import maplibregl from 'maplibre-gl';
 import { PMTiles, type Source, type RangeResponse } from 'pmtiles';
+import { tileUrlOverride } from '../config';
 
 import { TILE_SOURCE_URL as OFM_TILEJSON, GLYPHS_URL as OFM_GLYPHS, TILE_PROTOCOL, FONT_PROTOCOL } from './style';
 
@@ -256,6 +257,60 @@ async function font(stack: string, range: string, signal: AbortSignal): Promise<
     }
   }
   throw new Error('font unavailable');
+}
+
+function tileX(lng: number, z: number) {
+  return Math.floor(((lng + 180) / 360) * 2 ** z);
+}
+function tileY(lat: number, z: number) {
+  const r = (lat * Math.PI) / 180;
+  return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z);
+}
+
+/** The z/x/y tiles covering a box [[w, s], [e, n]], most detailed last, at most `max` of them. */
+export function tilesFor(box: [[number, number], [number, number]], zooms = [12, 13, 14], max = 160) {
+  const out: [number, number, number][] = [];
+  for (const z of zooms) {
+    const x0 = tileX(box[0][0], z),
+      x1 = tileX(box[1][0], z),
+      y0 = tileY(box[1][1], z),
+      y1 = tileY(box[0][1], z);
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) if (out.length < max) out.push([z, x, y]);
+  }
+  return out;
+}
+
+let prefetched = '';
+/**
+ * Save the map of the game area on this phone before the round (into Cache Storage), so the round's
+ * map draws at once and keeps working on patchy signal. The box gets a margin of about `marginM` metres.
+ */
+export async function prefetchArea(box: [[number, number], [number, number]] | null, marginM = 400) {
+  if (!box || !registered || tileUrlOverride()) return 0;
+  const dLat = marginM / 111_320;
+  const dLng = dLat / Math.cos((((box[0][1] + box[1][1]) / 2) * Math.PI) / 180);
+  const b: [[number, number], [number, number]] = [
+    [box[0][0] - dLng, box[0][1] - dLat],
+    [box[1][0] + dLng, box[1][1] + dLat],
+  ];
+  const key = b.flat().map((v) => v.toFixed(4)).join(',');
+  if (key === prefetched) return 0;
+  prefetched = key;
+  const list = tilesFor(b);
+  const ctl = new AbortController();
+  let i = 0,
+    done = 0;
+  const worker = async () => {
+    while (i < list.length && key === prefetched) {
+      const [z, x, y] = list[i++];
+      try {
+        await tile(z, x, y, ctl.signal);
+        done++;
+      } catch {}
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  return done;
 }
 
 let registered = false;

@@ -40,6 +40,10 @@ try {
   const cached = await waitFor(cachedNow, { timeout: 5000, msg: 'tiles in Cache Storage' }).catch(() => 0);
   console.log('tiles in Cache Storage:', cached);
   assert(cached > 0, 'tiles kept in Cache Storage');
+  // The whole zone (400 m) plus a margin is saved at z12-14, not just what the mini map showed.
+  const saved = await waitFor(async () => ((await cachedNow()) >= 12 ? cachedNow() : 0), { timeout: 10000, msg: 'zone map saved' }).catch(() => cachedNow());
+  console.log('zone tiles saved before the round:', saved);
+  assert(saved >= 12, 'zone map saved on the phone');
   // A reload draws from the cache without asking the archive for tiles again.
   const before = srv.stats.ukRanges;
   await a.page.reload();
