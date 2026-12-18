@@ -63,7 +63,10 @@ function alertRecords() {
 
 /** The "game on" notification's dump. */
 function gameRecord() {
-  return notificationBlocks().find((b) => /channel=game\b/.test(b)) ?? '';
+  // dumpsys lists a record more than once (one-line summaries too): take the full one, with its extras.
+  return notificationBlocks()
+    .filter((b) => /channel=game\b/.test(b))
+    .sort((a, b) => b.length - a.length)[0] ?? '';
 }
 
 let shrinker;
@@ -229,7 +232,7 @@ try {
     assert(alerts.length > alertsBefore || alerts.some((a) => a.channel === 'pings'), `${label}: a ping alert notification posted while the screen was off`);
     assert(alerts.some((a) => a.channel === 'pings' && a.vis === 'PUBLIC'), `${label}: ping alert on the "pings" channel, public on the lock screen`);
     const game = gameRecord();
-    assert(/showChronometer=[^\n]*true/.test(game) && /chronometerCountDown=[^\n]*true/.test(game), `${label}: the game notification counts down: ${game.slice(0, 600)}`);
+    assert(/showChronometer=[^\n]*true/.test(game) && /chronometerCountDown=[^\n]*true/.test(game), `${label}: the game notification counts down: ${game.split('\n').filter((l) => /channel=|chronometer|when|android\.(title|text)/i.test(l)).join(' | ').slice(0, 1500)}`);
     note(`${label}: lock-screen countdown on the game notification`);
     const page = await app.page.evaluate(async () => {
       let n = 0;
