@@ -1,0 +1,30 @@
+# Tag Quest
+
+> Tag Quest is a free real-world tag and hide-and-seek game for phones, played in the web browser with no download, no account and no ads. One person hosts, friends join with a 6-character code, and the host's phone referees the game: a head start, the clock, location pings that show taggers where runners were, a zone that shrinks, tags, team radio and the scores. For 2 to 60 players outdoors in the UK, in four modes: Classic, Infection, Surge and Undercover. Android phones can also use the free Tag Quest app, which keeps a round going with the screen off.
+
+Base URL: https://umbrit.github.io/tagquest/
+
+Tag Quest is played at https://umbrit.github.io/tagquest/ in a phone's web browser. Everything about the game is in the full guide below, in plain Markdown. Updated 18 December 2026.
+
+- **Name**: Tag Quest
+- **Tagline**: Real-world tag, refereed by your phone.
+- **What it is**: A multiplayer real-world tag, hide-and-seek and manhunt game played outdoors with GPS on phones.
+- **Where to play**: [https://umbrit.github.io/tagquest/](https://umbrit.github.io/tagquest/), in a phone's web browser. It can be installed to the home screen.
+- **Price**: Free. No ads, no in-app purchases, no subscription, no account.
+- **Players**: 2 to 60 per game, each on their own phone. One player hosts.
+- **Ages**: 13 and over, or younger with a parent or carer.
+- **Phones**: Any phone with GPS and a modern browser: Chrome on Android, Safari on iPhone.
+- **Android app**: Optional and free, for Android 8.0 or newer: [TagQuest.apk](https://github.com/Umbrit/tagquest/releases/latest/download/TagQuest.apk). It plays the same games as browser players, and rounds keep going with the screen off.
+- **Where**: Outdoors in the United Kingdom (the map covers the UK).
+- **Modes**: Classic, Infection, Surge and Undercover
+- **Round length**: 10 minutes to 3 hours, plus a head start. Default 30 minutes.
+- **Language**: English (UK)
+- **Privacy**: No accounts, no ads, no tracking. Locations are shared only during a round, only with the players the rules allow, end-to-end encrypted.
+
+## Guide
+- [Full guide](llms-full.txt): everything about Tag Quest in one file: how to play, roles, the four modes, pings, the zone, tagging, power-ups, radio, safety, characters, points, ranks and badges, hosting options, privacy, requirements, the Android app and FAQ
+- [Home page as Markdown](index.md): the same guide, as the Markdown version of the home page
+
+## Play
+- [Tag Quest](https://umbrit.github.io/tagquest/): the game itself; open it on a phone (Chrome on Android, Safari on iPhone)
+- [Tag Quest for Android](https://github.com/Umbrit/tagquest/releases/latest/download/TagQuest.apk): the free Android app (APK, Android 8.0 or newer); the same game, and rounds keep going with the screen off
