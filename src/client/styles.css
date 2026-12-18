@@ -3484,7 +3484,8 @@ body.ping-flash .round::after {
 }
 .scan-view {
   position: relative;
-  width: min(100%, 260px);
+  /* Short phones: keep the whole keypad on screen under the camera. */
+  width: min(100%, 260px, 30dvh);
   aspect-ratio: 1;
   border-radius: 18px;
   overflow: hidden;
@@ -3524,6 +3525,17 @@ body.ping-flash .round::after {
 }
 .scan .key {
   height: 50px;
+}
+@media (max-height: 700px) {
+  .scan .key {
+    height: 44px;
+  }
+  .scan .slot {
+    height: 50px;
+  }
+  .scan .code-slots {
+    margin-bottom: 6px;
+  }
 }
 .myqr {
   display: flex;

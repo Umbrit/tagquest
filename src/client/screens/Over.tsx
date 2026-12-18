@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks';
 import type { LatLng, PlayerView, RoundResult } from '../../engine/types';
 import { roundAwards } from '../awards';
 import type { SessionBase } from '../../net/session';
-import { describeCatch } from '../../engine/room';
+import { describeCatch, RULES } from '../../engine/room';
 import { formatDistance, formatSpeed } from '../../engine/geo';
 import { modeName } from '../../engine/settings';
 import { app, winnerIsMine } from '../state';
@@ -64,6 +64,8 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
   const rp = s.replay && s.replay.round === v.round ? s.replay : null;
   const undercover = v.settings.mode === 'undercover';
   const infected = v.settings.mode === 'infection' && mine?.startTeam === 'runner' && mine.team === 'tagger';
+  // A runner (or crew member) who was caught still wins with the team, but shouldn't read as if they survived.
+  const caughtWon = !!mine && !infected && !!mine.caughtHow && mine.startTeam === 'runner';
   const awards = roundAwards(r.standings, v.settings.mode, v.settings.units);
   const winTeam = r.winner === 'runner' || r.winner === 'crew' ? 'runner' : r.winner === 'tagger' || r.winner === 'agents' ? 'tagger' : null;
 
@@ -132,23 +134,30 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
         </div>
         <h1 class="over-title">{winnerText(v, r)}</h1>
         <p class="over-reason">{reasonText(r)}</p>
-        {won != null && <div class={`over-you ${won ? 'won' : 'lost'}`}>{won ? (infected ? 'Infected · you won' : 'You won') : 'You lost'}</div>}
+        {won != null && <div class={`over-you ${won ? 'won' : 'lost'}`}>{won ? (infected ? 'Infected · you won' : caughtWon ? 'Caught · your team won' : 'You won') : 'You lost'}</div>}
       </div>
 
       {mine && (
         <div class="card my-round">
           <TrailSketch pts={trail} color={teamColour(mine.startTeam)} w={88} h={88} />
           <div class="my-stats">
-            {(mine.startTeam === 'runner' || undercover) && (
+            {mine.startTeam === 'runner' && !mine.undercover && (
               <div>
-                <small>Survived</small>
+                <small>{mine.caughtHow && !infected ? 'Caught at' : 'Survived'}</small>
                 <b>{fmtClock(mine.survivedMs)}</b>
               </div>
             )}
-            <div>
-              <small>Tags</small>
-              <b>{mine.tags}</b>
-            </div>
+            {undercover && !mine.undercover ? (
+              <div>
+                <small>Quests</small>
+                <b>{mine.questsDone ?? 0}</b>
+              </div>
+            ) : (
+              <div>
+                <small>Tags</small>
+                <b>{mine.tags}</b>
+              </div>
+            )}
             <div>
               <small>Distance</small>
               <b>{formatDistance(mine.distanceM, v.settings.units)}</b>
@@ -164,7 +173,7 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
           </div>
         </div>
       )}
-      {!r.counted && <p class="muted small center">This round didn’t count for the leaderboards.</p>}
+      {!r.counted && <p class="muted small center">Didn’t count for the leaderboards: rounds need {RULES.seasonMinHuntMin}+ min of chase.</p>}
 
       {awards.length > 0 && (
         <div class="card awards">

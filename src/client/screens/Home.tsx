@@ -587,15 +587,15 @@ function YouTab() {
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">
             OpenStreetMap contributors
           </a>
-          , tiles by{' '}
+          , tiles built by Tag Quest (with{' '}
           <a href="https://openfreemap.org" target="_blank" rel="noopener">
             OpenFreeMap
           </a>{' '}
-          ©{' '}
+          as backup) in the{' '}
           <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">
             OpenMapTiles
-          </a>
-          , drawn in Tag Quest's own minimal style.
+          </a>{' '}
+          schema, drawn in Tag Quest's own minimal style.
         </p>
       </div>
 

@@ -43,6 +43,17 @@ describe('round highlights', () => {
     expect(roundAwards([st({ pid: 'a' }), st({ pid: 'b', team: 'tagger', startTeam: 'tagger' })], 'classic', 'metric')).toEqual([]);
     expect(roundAwards([st({ tags: 3 })], 'classic', 'metric')).toEqual([]);
   });
+  it('names the quest master in Undercover (crew only)', () => {
+    const a = roundAwards(
+      [st({ pid: 'g', name: 'Gus', undercover: true, questsDone: 0, tags: 1 }), st({ pid: 'i', name: 'Ivy', questsDone: 2 }), st({ pid: 'j', name: 'Jo', questsDone: 1 })],
+      'undercover',
+      'metric',
+    );
+    expect(a.map((x) => [x.title, x.name, x.value])).toEqual([
+      ['Sharpest agent', 'Gus', '1 tag'],
+      ['Quest master', 'Ivy', '2 quests'],
+    ]);
+  });
   it('skips players who left', () => {
     const a = roundAwards([st({ pid: 'a', status: 'left', tags: 5 }), st({ pid: 'b', tags: 1 }), st({ pid: 'c' })], 'classic', 'metric');
     expect(a[0].pid).toBe('b');
