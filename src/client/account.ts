@@ -10,6 +10,7 @@ import { SUPABASE_KEY, SUPABASE_URL } from './account-config';
 import { app, type Prefs, type Profile, type RoundRecord } from './state';
 import { friendsHub, startFriends } from './friends';
 import { relayOverride } from './config';
+import { deleteLeaderboardData, resetLeaderboardSync, syncLeaderboard } from './leaderboard';
 
 export const accountsOn = !!(SUPABASE_URL && SUPABASE_KEY);
 const TABLE = 'players';
@@ -50,6 +51,7 @@ function sb(): Promise<SupabaseClient> {
     );
   return clientP;
 }
+export const supabase = sb;
 
 const dirty = {
   get: () => {
@@ -135,6 +137,7 @@ export async function push(): Promise<boolean> {
     dirty.set(false);
     account.lastSync = Date.now();
     account.error = undefined;
+    void syncLeaderboard();
   } catch (e: any) {
     account.error = "Couldn't save to your account. It'll try again.";
     pushTimer = setTimeout(() => void push(), 30_000);
@@ -247,6 +250,7 @@ export async function signOut() {
     const c = await sb();
     await c.auth.signOut();
   } catch {}
+  resetLeaderboardSync();
   setUser(null);
 }
 
@@ -255,6 +259,7 @@ export async function deleteAccountData(): Promise<boolean> {
   if (!account.user) return false;
   try {
     const c = await sb();
+    await deleteLeaderboardData();
     const { error } = await c.from(TABLE).delete().eq('id', account.user.id);
     if (error) throw error;
     await c.auth.signOut();
