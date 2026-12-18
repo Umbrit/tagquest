@@ -1,0 +1,234 @@
+// The website's side of the Android app, in headless Chromium (no emulator needed):
+//  • Android browsers get the "Get the Android app" card; other browsers don't.
+//  • Inside the app (a stand-in for the app's native plugin, window.Capacitor.Plugins.TagQuest) the site takes its
+//    GPS from the app, keeps the "game on" service running from lobby to the end, keeps the screen on through the
+//    app and vibrates through it, shows the app's status card and, for an out-of-date app, an update banner.
+//  • An app player hosts and a browser player joins the same game; the app's GPS reaches the browser in pings.
+// The real app on a real Android system is tested by e2e/android-emulator.mjs (CI).
+//   npm run build && node e2e/android-web.mjs
+import { join } from 'node:path';
+import { startServer } from './server.mjs';
+import { startRelay } from '../tools/nostr-relay.mjs';
+import { chromium, ROOT, OUT, CENTRE, offset, phone, onboard, sleep, waitFor, assert } from './lib.mjs';
+
+const PORT = 4175;
+const RELAY_PORT = 7781;
+const ANDROID_CHROME = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+const RELEASE_API = 'https://api.github.com/repos/Umbrit/tagquest/releases/latest';
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+// The app's WebView: Android WebView's own user agent plus the marker the app appends.
+const APP_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 TagQuestApp';
+
+/** A stand-in for the app's native plugin: records calls, answers like the app, and reports a GPS position. */
+function fakeApp({ versionCode, lat, lng }) {
+  return `(() => {
+    const calls = (window.__nativeCalls = []);
+    const listeners = {};
+    window.__nativePos = { lat: ${lat}, lng: ${lng} };
+    const answers = {
+      info: () => ({ versionName: '1.0.0', versionCode: ${versionCode}, sdk: 34, manufacturer: 'Google', model: 'Pixel 8', gameRunning: false,
+        locationEnabled: true, location: !!window.__granted, preciseLocation: !!window.__granted, notifications: true, batteryUnrestricted: false, visible: true }),
+      requestLocation: () => ((window.__granted = true), { granted: true, precise: true, state: 'granted', locationEnabled: true }),
+      startLocation: () => ({ started: true, locationEnabled: true }),
+      startGame: () => ({ started: true }),
+      requestNotifications: () => ({ granted: true }),
+    };
+    const TagQuest = new Proxy({}, {
+      get(_, name) {
+        if (name === 'then') return undefined;
+        if (name === 'addListener') return (ev, fn) => ((listeners[ev] = listeners[ev] || []).push(fn), { remove() {} });
+        return async (o) => { calls.push([name, o === undefined ? null : JSON.parse(JSON.stringify(o))]); const a = answers[name]; return a ? a(o) : undefined; };
+      },
+    });
+    window.Capacitor = { Plugins: { TagQuest } };
+    // The app's GPS reports every second while it runs.
+    setInterval(() => {
+      if (!calls.some(([n]) => n === 'startLocation')) return;
+      const p = window.__nativePos;
+      for (const fn of listeners.location || []) fn({ lat: p.lat, lng: p.lng, acc: 5, t: Date.now(), provider: 'fused' });
+    }, 1000);
+  })();`;
+}
+
+const srv = await startServer({ root: join(ROOT, 'dist'), port: PORT, centre: CENTRE });
+const relay = startRelay({ port: RELAY_PORT, latencyMs: 20 });
+await relay.ready;
+const browser = await chromium.launch();
+const errors = [];
+const q = `?relays=ws://localhost:${RELAY_PORT}&tiles=${encodeURIComponent(srv.url + '/test-tiles/tiles.json')}`;
+let failed = false;
+
+async function step(name, fn) {
+  const t0 = Date.now();
+  process.stdout.write(`• ${name} … `);
+  await fn();
+  console.log(`ok (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+}
+
+const calls = (p, name) => p.page.evaluate((n) => window.__nativeCalls.filter(([c]) => c === n).map(([, o]) => o), name);
+
+try {
+  await step('no download card until a release with the APK is out', async () => {
+    const early = await phone(browser, { name: 'Early', pos: CENTRE, base: srv.url, query: q, errors, userAgent: ANDROID_CHROME });
+    await early.context.route(RELEASE_API, (r) => r.fulfill({ status: 404, contentType: 'application/json', body: '{"message":"Not Found"}' }));
+    await onboard(early, { name: 'Eve' });
+    await sleep(1500);
+    assert((await early.page.getByTestId('get-android-app').count()) === 0, 'no card while there is no release');
+    await early.context.close();
+  });
+
+  await step('an Android browser offers the app; an iPhone and the app itself do not', async () => {
+    const droid = await phone(browser, { name: 'Droid', pos: CENTRE, base: srv.url, query: q, errors, userAgent: ANDROID_CHROME });
+    await droid.context.route(RELEASE_API, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tag_name: 'android-v1.0.0', assets: [{ name: 'TagQuest.apk' }] }) }));
+    await onboard(droid, { name: 'Dee' });
+    const card = droid.page.getByTestId('get-android-app');
+    await card.waitFor();
+    const href = await card.getByRole('link', { name: 'Download APK' }).getAttribute('href');
+    assert(href === 'https://github.com/Umbrit/tagquest/releases/latest/download/TagQuest.apk', 'download link points at the latest release APK: ' + href);
+    await droid.page.screenshot({ path: join(OUT, 'android-1-get-app.png') });
+    await card.getByRole('button', { name: 'Not now' }).click();
+    await droid.page.reload();
+    await droid.page.getByRole('button', { name: 'Host a game' }).waitFor();
+    assert((await droid.page.getByTestId('get-android-app').count()) === 0, '"Not now" hides the card for good');
+    await droid.context.close();
+
+    const ios = await phone(browser, { name: 'Ios', pos: CENTRE, base: srv.url, query: q, errors, userAgent: IPHONE });
+    await onboard(ios, { name: 'Ira' });
+    assert((await ios.page.getByTestId('get-android-app').count()) === 0, 'no Android card on an iPhone');
+    await ios.context.close();
+  });
+
+  const here = offset(CENTRE, 120, 60);
+  const A = await phone(browser, { name: 'App', pos: CENTRE, base: srv.url, query: q, errors, userAgent: APP_UA, noGeo: true, initScript: fakeApp({ versionCode: 10000, lat: here.lat, lng: here.lng }) });
+  const B = await phone(browser, { name: 'Web', pos: CENTRE, base: srv.url, query: q, errors });
+  let code = '';
+
+  await step('in the app, "Allow location" asks the app, and GPS comes from the app', async () => {
+    await onboard(A, { name: 'Ada', avatar: 1 });
+    assert((await calls(A, 'requestLocation')).length >= 1, 'asked the app for location permission');
+    assert((await calls(A, 'startLocation')).length >= 1, "started the app's GPS");
+    const fix = await waitFor(() => A.page.evaluate(() => window.__tq.locator.fix), { msg: 'a fix from the app' });
+    assert(Math.abs(fix.lat - here.lat) < 1e-6 && Math.abs(fix.lng - here.lng) < 1e-6, 'the fix is the app position');
+    assert((await A.page.getByTestId('get-android-app').count()) === 0, 'no download card inside the app');
+    assert((await A.page.getByTestId('app-update').count()) === 0, 'no update banner for an up-to-date app');
+  });
+
+  await step("the You tab shows the app's status card", async () => {
+    await A.page.getByRole('button', { name: 'You' }).click();
+    const card = A.page.getByTestId('android-settings');
+    await card.waitFor();
+    await card.scrollIntoViewIfNeeded();
+    await A.page.screenshot({ path: join(OUT, 'android-2-app-settings.png') });
+    await card.getByRole('button', { name: 'Allow' }).click();
+    assert((await calls(A, 'openSettings')).some((o) => o.what === 'battery'), 'battery shortcut opens Android settings');
+    await A.page.getByRole('button', { name: 'Play' }).click();
+  });
+
+  await step('the app player hosts: the "game on" service starts and the app keeps the screen on', async () => {
+    await A.page.getByRole('button', { name: 'Host a game' }).click();
+    await A.page.locator('.lobby-code b').waitFor();
+    code = (await A.page.locator('.lobby-code b').innerText()).replace(/\s/g, '');
+    await waitFor(async () => (await calls(A, 'startGame')).length === 1, { msg: 'startGame' });
+    const [g] = await calls(A, 'startGame');
+    assert(/lobby/i.test(g.title), 'notification says lobby: ' + g.title);
+    assert((await calls(A, 'requestNotifications')).length === 1, 'asked for the notification permission once');
+    assert((await calls(A, 'keepAwake')).some((o) => o.on === true), 'screen kept on by the app');
+  });
+
+  await step('a browser player joins the app player’s game', async () => {
+    await onboard(B, { name: 'Bob', avatar: 4 });
+    await B.page.getByLabel('Game code').fill(code);
+    await B.page.getByRole('button', { name: 'Join' }).click();
+    await B.page.locator('.lobby-code b').waitFor({ timeout: 30000 });
+    for (const p of [A, B]) await waitFor(async () => (await p.view())?.players.length === 2, { msg: `${p.name} sees 2 players` });
+  });
+
+  await step("a round starts: the notification shows the role, cues vibrate through the app, and the app's GPS reaches the browser in pings", async () => {
+    const ids = (await A.view()).players;
+    const ada = ids.find((p) => p.name === 'Ada');
+    const bob = ids.find((p) => p.name === 'Bob');
+    assert((await A.send({ t: 'settings', patch: { roundMin: 10, pingMin: 0.25, headStartMin: 0.1, zone: { kind: 'circle', c: CENTRE, r: 400 }, zoneBehaviour: 'fixed', pickTaggers: true } })).ok, 'settings');
+    assert((await A.send({ t: 'assign', pid: bob.id, team: 'tagger' })).ok, 'Bob tagger');
+    assert((await A.send({ t: 'assign', pid: ada.id, team: 'runner' })).ok, 'Ada runner');
+    await A.page.getByRole('button', { name: /Start Classic/ }).click();
+    for (const p of [A, B]) {
+      const rv = p.page.locator('.reveal');
+      await rv.waitFor({ timeout: 20000 });
+      await rv.click().catch(() => {});
+    }
+    await waitFor(async () => (await calls(A, 'updateGame')).some((o) => /Runner/.test(o.title)), { msg: 'notification shows the Runner role' });
+    await waitFor(async () => (await calls(A, 'vibrate')).length > 0, { msg: 'a cue vibrates through the app' });
+    // Ada moves (in the app's GPS only); the browser tagger's next ping shows her new spot.
+    const moved = offset(CENTRE, -90, 140);
+    await A.page.evaluate((p) => (window.__nativePos = p), moved);
+    const ping = await waitFor(
+      async () => {
+        const v = await B.view();
+        const mine = (v?.pings || []).filter((x) => x.pid === ada.id);
+        const last = mine[mine.length - 1];
+        return last && Math.abs(last.at.lat - moved.lat) < 1e-5 && Math.abs(last.at.lng - moved.lng) < 1e-5 ? last : null;
+      },
+      { timeout: 45000, msg: "a ping at the app player's new position" },
+    );
+    console.log(`\n  ping #${ping.n} at ${ping.at.lat.toFixed(5)}, ${ping.at.lng.toFixed(5)}`);
+    await A.page.screenshot({ path: join(OUT, 'android-3-app-round.png') });
+  });
+
+  await step('app 1.0 asks for an update before voice chat; game alerts go to the app as notifications', async () => {
+    await A.page.getByRole('button', { name: 'Radio' }).click();
+    await A.page.getByRole('tab', { name: /Runners/ }).click();
+    await A.page.locator('.call-panel').getByRole('button', { name: 'Join' }).click();
+    await waitFor(async () => /Update the Tag Quest app to use voice chat/.test(await A.text()), { msg: 'update needed for voice chat' });
+    assert(!(await A.page.evaluate(() => window.__tq.call.joined)), 'not in the call');
+    await A.page.getByRole('button', { name: 'Close', exact: true }).click();
+    await waitFor(async () => (await calls(A, 'alert')).some((o) => /Ping/.test(o.text) && o.kind === 'ping'), { timeout: 30000, msg: 'a ping reaches the app as a "ping" notification' });
+    await B.send({ t: 'radio', text: 'Everyone back to the gate', ch: 'all' });
+    await waitFor(async () => (await calls(A, 'alert')).some((o) => /Bob: Everyone back to the gate/.test(o.text) && o.kind === 'msg'), { msg: 'a message to everyone reaches the app as a "msg" notification' });
+    // The "game on" notification counts down to the end of the round (lock screen clock).
+    const v = await A.view();
+    const notes = [...(await calls(A, 'startGame')), ...(await calls(A, 'updateGame'))].filter((o) => o?.endsAt);
+    const last = notes.at(-1);
+    assert(last, 'the game notification gets a countdown: ' + JSON.stringify(notes));
+    const expect = Date.now() + (v.timers.roundEndG - (v.game + (Date.now() - v.now)));
+    assert(Math.abs(last.endsAt - expect) < 15000, `countdown ends with the round (${last.endsAt} vs ${expect})`);
+    console.log(`\n  game notification: ${last.title} / ${last.text} (ends in ${Math.round((last.endsAt - Date.now()) / 1000)} s)`);
+  });
+
+  await step('the round ending reaches the app as a "round" notification', async () => {
+    assert((await A.send({ t: 'end' })).ok, 'the host (app) ends the round');
+    await waitFor(async () => (await calls(A, 'alert')).some((o) => o.kind === 'round' && /round over/i.test(o.title)), { timeout: 20000, msg: 'round over alert' });
+    const o = (await calls(A, 'alert')).find((o) => o.kind === 'round' && /round over/i.test(o.title));
+    console.log(`\n  ${o.title}: ${o.text}`);
+  });
+
+  await step('leaving the game stops the service and lets the screen sleep', async () => {
+    await A.page.evaluate(() => window.__tq.app.endSession(true));
+    await waitFor(async () => (await calls(A, 'stopGame')).length >= 1, { msg: 'stopGame' });
+    assert((await calls(A, 'keepAwake')).at(-1).on === false, 'screen allowed to sleep again');
+    await waitFor(async () => /host ended/i.test(await B.text()), { timeout: 20000, msg: 'the browser player is told' });
+  });
+
+  await step('an app older than the site needs shows an update banner', async () => {
+    const old = await phone(browser, { name: 'Old', pos: CENTRE, base: srv.url, query: q, errors, userAgent: APP_UA, noGeo: true, initScript: fakeApp({ versionCode: 1, lat: CENTRE.lat, lng: CENTRE.lng }) });
+    await onboard(old, { name: 'Ola' });
+    await old.page.getByTestId('app-update').waitFor();
+    await old.page.screenshot({ path: join(OUT, 'android-4-update-banner.png') });
+  });
+} catch (e) {
+  failed = true;
+  console.log('FAILED');
+  console.error(e);
+  let i = 0;
+  for (const c of browser.contexts()) for (const pg of c.pages()) await pg.screenshot({ path: join(OUT, `android-fail-${++i}.png`) }).catch(() => {});
+}
+
+const pageErrors = errors.filter((e) => !/tiles|Failed to load resource|geolocation/i.test(e));
+if (pageErrors.length) {
+  console.log('Page errors:');
+  for (const e of pageErrors) console.log('  ' + e);
+}
+await browser.close();
+relay.close();
+await srv.close();
+await sleep(50);
+process.exit(failed || pageErrors.length ? 1 : 0);

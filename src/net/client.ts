@@ -1,0 +1,445 @@
+// RelayClientSession: a phone that joined someone else's game by code, over encrypted relay messages.
+import type { Command, CommandResult, Fix, Profile } from '../engine/types';
+import { SessionBase, defaultStore, type KeyStore } from './session';
+import { RelayPool, pickRelays } from './nostr';
+import { importAesKey, importKeyPair, newKeyPair, pairKey, randomId, roomKey, roomTopic, seal, tryOpen, type KeyPair } from './crypto';
+import { parseWire, type AudKey, type CmdBody, type FramePayload, type HelloBody, type SignalBody, type VoiceBody, type WelcomeBody, type Wire } from './protocol';
+
+export const JOIN_SAVE_KEY = 'tq.join';
+const HELLO_EVERY = 2500;
+const FIND_TIMEOUT = 25_000;
+const HOST_QUIET_MS = 45_000;
+const CMD_RESEND = 8000;
+const CMD_FAIL = 22_000;
+const POS_EVERY = 6000;
+const POS_FAST = 2000;
+/** The host counts a phone as gone after a minute of silence; a quiet lobby sends nothing else, so say hello. */
+const KEEPALIVE_MS = 20_000;
+
+export interface SavedJoin {
+  v: 1;
+  code: string;
+  pid: string;
+  key: { pub: string; jwk: JsonWebKey };
+  resume?: string;
+  savedAt: number;
+  /** The host removed this phone: rejoining with the same code is refused, and Home doesn't offer it. */
+  removed?: boolean;
+}
+
+export interface ClientOptions {
+  code: string;
+  profile: Profile;
+  seasonPts?: number;
+  store?: KeyStore;
+  relays?: string[];
+  WebSocketImpl?: typeof WebSocket;
+  log?: (m: string) => void;
+  pid?: string;
+  /** Join only to watch. */
+  watch?: boolean;
+  /** This phone's friend key. */
+  fpub?: string;
+  /** How often a quiet phone tells the host it's still here (tests shorten it). */
+  keepaliveMs?: number;
+}
+
+interface Pending {
+  id: number;
+  cmd: Command;
+  sentAt: number;
+  firstAt: number;
+  resolve: (r: CommandResult) => void;
+}
+
+export class RelayClientSession extends SessionBase {
+  readonly kind = 'relay' as const;
+  relayUrls: string[] = [];
+  welcomed = false;
+  private opts: ClientOptions;
+  private store: KeyStore;
+  private pool?: RelayPool;
+  private kp!: KeyPair;
+  private rk!: CryptoKey;
+  private pk?: CryptoKey;
+  private hostPub?: string;
+  private resume?: string;
+  private removed?: boolean;
+  private keys: { pub: AudKey | null; read: AudKey[] } = { pub: null, read: [] };
+  private audKeys = new Map<string, Promise<CryptoKey>>();
+  private pending = new Map<number, Pending>();
+  private nextId = 1;
+  private startedAt = Date.now();
+  private lastFrameAt = 0;
+  private lastHelloAt = 0;
+  /** Last time this phone sent the host anything (hello, command or position). */
+  private lastSentAt = 0;
+  /** The host said goodbye to this phone (removed it, or ended the game). */
+  private byeMsg?: string;
+  private lastPosAt = 0;
+  private lastPosFix?: Fix;
+  private timer?: ReturnType<typeof setInterval>;
+  private closed = false;
+  private hostGone = false;
+  private failMsg?: string;
+
+  /** Joined only to watch. */
+  get watching(): boolean {
+    return !!this.opts.watch;
+  }
+
+  private constructor(opts: ClientOptions, pid: string) {
+    super(opts.code, pid);
+    this.opts = opts;
+    this.store = opts.store ?? defaultStore();
+  }
+
+  static async join(opts: ClientOptions): Promise<RelayClientSession> {
+    const store = opts.store ?? defaultStore();
+    let saved: SavedJoin | null = null;
+    try {
+      const raw = store.getItem(JOIN_SAVE_KEY);
+      if (raw) {
+        const s = JSON.parse(raw) as SavedJoin;
+        if (s.v === 1 && s.code === opts.code && Date.now() - s.savedAt < 12 * 3600_000) saved = s;
+      }
+    } catch {}
+    const pid = saved?.pid ?? opts.pid ?? 'p' + randomId(8);
+    const c = new RelayClientSession({ ...opts, store }, pid);
+    c.kp = saved ? await importKeyPair(saved.key.pub, saved.key.jwk) : await newKeyPair();
+    c.resume = saved?.resume;
+    c.removed = saved?.removed;
+    c.rk = await roomKey(opts.code);
+    c.save();
+    const topic = await roomTopic(opts.code);
+    c.relayUrls = opts.relays?.length ? opts.relays : pickRelays(topic);
+    c.pool = new RelayPool({
+      urls: c.relayUrls,
+      topic,
+      WebSocketImpl: opts.WebSocketImpl,
+      log: opts.log,
+      onContent: (content) => void c.onWire(content),
+      onStatus: (n, list) => {
+        c.setStatus({ relays: n, relaysTotal: list.filter((r) => r.state !== 'retired').length });
+        if (n > 0 && !c.welcomed) c.sendHello();
+        c.updateState();
+      },
+    });
+    c.status = { state: 'connecting', relays: 0, relaysTotal: c.relayUrls.length, detail: 'Finding the game…' };
+    c.timer = setInterval(() => c.loop(), 1000);
+    return c;
+  }
+
+  private save() {
+    const s: SavedJoin = { v: 1, code: this.code, pid: this.pid, key: { pub: this.kp.pub, jwk: this.kp.jwk! }, resume: this.resume, savedAt: Date.now(), ...(this.removed ? { removed: true } : {}) };
+    try {
+      this.store.setItem(JOIN_SAVE_KEY, JSON.stringify(s));
+    } catch {}
+  }
+
+  forget() {
+    try {
+      const raw = this.store.getItem(JOIN_SAVE_KEY);
+      if (raw && JSON.parse(raw).code === this.code) this.store.removeItem(JOIN_SAVE_KEY);
+    } catch {}
+  }
+
+  override wake() {
+    if (this.closed) return;
+    this.pool?.nudge();
+    const stale = () => this.welcomed && !this.hostGone && Date.now() - this.lastFrameAt > 8000;
+    // Ask the host for a fresh view now, and again shortly in case a socket was dead.
+    if (stale() && Date.now() - this.lastHelloAt > 2000) void this.sendHello();
+    setTimeout(() => {
+      if (!this.closed && stale() && Date.now() - this.lastHelloAt > 4000) void this.sendHello();
+    }, 6000);
+  }
+
+  private async sendHello() {
+    if (!this.pool || this.closed) return;
+    this.lastHelloAt = this.lastSentAt = Date.now();
+    const body: HelloBody = { profile: this.opts.profile, seasonPts: this.opts.seasonPts, resume: this.resume, app: 'tq-web-1', ...(this.opts.watch ? { watch: true } : {}), ...(this.opts.fpub ? { fpub: this.opts.fpub } : {}) };
+    const w: Wire = { v: 1, k: 'h', pid: this.pid, pub: this.kp.pub, d: await seal(this.rk, body) };
+    this.pool.publish(JSON.stringify(w));
+  }
+
+  private updateState() {
+    if (this.closed) return;
+    const now = Date.now();
+    const relays = this.status.relays ?? 0;
+    let state = this.status.state;
+    let detail: string | undefined;
+    if (this.byeMsg) {
+      state = 'closed';
+      detail = this.byeMsg;
+    } else if (this.failMsg) {
+      state = 'error';
+      detail = this.failMsg;
+    } else if (this.hostGone) {
+      state = 'closed';
+      detail = 'The host ended this game.';
+    } else if (!this.welcomed) {
+      if (relays === 0) {
+        state = 'connecting';
+        detail = 'Connecting…';
+      } else if (now - this.startedAt > FIND_TIMEOUT) {
+        state = 'error';
+        detail = "Can't find that game. Check the code, and ask the host to keep Tag Quest open.";
+      } else {
+        state = 'connecting';
+        detail = 'Finding the game…';
+      }
+    } else if (relays === 0) {
+      state = 'offline';
+      detail = 'No connection. Retrying…';
+    } else if (now - this.lastFrameAt > HOST_QUIET_MS) {
+      state = 'waiting-host';
+      detail = "The host's phone has gone quiet. Ask them to keep Tag Quest open.";
+    } else state = 'online';
+    if (state !== this.status.state || detail !== this.status.detail) this.setStatus({ state, detail, lastFrameAt: this.lastFrameAt });
+  }
+
+  private loop() {
+    if (this.closed) return;
+    const now = Date.now();
+    if (!this.welcomed && !this.failMsg && !this.hostGone) {
+      const every = now - this.startedAt > FIND_TIMEOUT ? 10_000 : HELLO_EVERY;
+      if (now - this.lastHelloAt >= every) void this.sendHello();
+    }
+    if (this.welcomed && now - this.lastFrameAt > 30_000 && now - this.lastHelloAt > 15_000) {
+      // Nudge the host for a fresh frame (it also re-welcomes us if it restarted).
+      void this.sendHello();
+    } else if (this.welcomed && !this.byeMsg && !this.hostGone && now - this.lastSentAt > (this.opts.keepaliveMs ?? KEEPALIVE_MS)) void this.send({ t: 'here' });
+    for (const p of this.pending.values()) {
+      if (now - p.firstAt > CMD_FAIL) {
+        this.pending.delete(p.id);
+        p.resolve({ ok: false, error: 'timeout', msg: "The host didn't answer. Check your connection." });
+      } else if (now - p.sentAt > CMD_RESEND) {
+        p.sentAt = now;
+        void this.publishCmd(p.id, p.cmd);
+      }
+    }
+    // Send a fresh fix just before a ping.
+    const v = this.view;
+    if (v && v.timers.nextPingG != null && this.lastPosFix) {
+      const until = v.timers.nextPingG - this.gameNow();
+      if (until > 0 && until < 10_000 && now - this.lastPosAt > 3000) void this.publishPos(this.lastPosFix);
+    }
+    this.updateState();
+  }
+
+  private async onWire(content: string) {
+    const w = parseWire(content);
+    if (!w || this.closed) return;
+    switch (w.k) {
+      case 'w': {
+        if (w.to !== this.pid) return;
+        if (!this.pk || this.hostPub !== w.hpub) {
+          this.hostPub = w.hpub;
+          this.pk = await pairKey(this.kp, w.hpub, `${this.code}|${this.pid}`);
+        }
+        const body = await tryOpen<WelcomeBody>(this.pk, w.d);
+        if (!body) return;
+        if (!body.ok) {
+          this.failMsg = body.msg || "Couldn't join this game.";
+          if (body.error === 'removed' && !this.removed) {
+            this.removed = true;
+            this.save();
+          }
+          this.updateState();
+          return;
+        }
+        if (body.resume && body.resume !== this.resume) {
+          this.resume = body.resume;
+          this.save();
+        }
+        if (!this.welcomed) {
+          this.welcomed = true;
+          this.lastFrameAt = Date.now();
+        }
+        this.updateState();
+        return;
+      }
+      case 'f': {
+        const mine = w.to?.[this.pid];
+        if (!mine || !this.pk) return;
+        const payload = await tryOpen<FramePayload>(this.pk, mine);
+        if (!payload) return;
+        this.lastFrameAt = Date.now();
+        this.welcomed = true;
+        if (payload.bye) {
+          this.byeMsg = payload.bye === 'removed' ? 'The host removed you from this game.' : 'This game has ended.';
+          // Keep this phone's seat id after a removal, so typing the code again doesn't sneak back in.
+          if (payload.bye === 'removed') {
+            this.removed = true;
+            this.save();
+          } else this.forget();
+        }
+        if (payload.keys) this.setKeys(payload.keys);
+        if (payload.acks)
+          for (const a of payload.acks) {
+            const p = this.pending.get(a.id);
+            if (p) {
+              this.pending.delete(a.id);
+              p.resolve(a.res);
+            }
+          }
+        if (payload.replay && Array.isArray(payload.replay.players)) this.replay = payload.replay;
+        if (payload.view) this.acceptView(payload.view);
+        this.updateState();
+        return;
+      }
+      case 'p': {
+        if (w.pid === this.pid || !w.aud || !w.a || w.ep == null) return;
+        const key = this.audKeys.get(`${w.aud}:${w.ep}`);
+        if (!key) return;
+        const fix = await tryOpen<Fix>(await key, w.a);
+        if (!fix) return;
+        const prev = this.direct.get(w.pid);
+        if (!prev || fix.t > prev.t) {
+          this.direct.set(w.pid, { pid: w.pid, lat: fix.lat, lng: fix.lng, acc: fix.acc, t: fix.t, hdg: fix.hdg, why: 'team' });
+          this.emit();
+        }
+        return;
+      }
+      case 'v': {
+        // Only the host broadcasts voice, to everyone.
+        if (w.pid === this.pid || w.aud !== 'E' || !this.view || w.pid !== this.view.hostId) return;
+        const key = this.audKeys.get(`${w.aud}:${w.ep}`);
+        if (!key) return;
+        const body = await tryOpen<VoiceBody>(await key, w.a);
+        if (body) this.onVoice?.({ from: w.pid, mime: body.mime, data: body.data, dur: body.dur, at: Date.now() });
+        return;
+      }
+      case 's': {
+        // Voice chat signalling, only from this phone's own team.
+        if (w.pid === this.pid || !this.keys.pub || w.aud !== this.keys.pub.aud) return;
+        const key = this.audKeys.get(`${w.aud}:${w.ep}`);
+        if (!key) return;
+        const body = await tryOpen<SignalBody>(await key, w.a);
+        if (body && typeof body.t === 'string' && typeof body.n === 'string') this.onSignal?.(w.pid, body);
+        return;
+      }
+      case 'b': {
+        const body = await tryOpen<{ reason: string }>(this.rk, w.d);
+        if (!body) return;
+        this.hostGone = true;
+        this.forget();
+        this.updateState();
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  private setKeys(keys: { pub: AudKey | null; read: AudKey[] }) {
+    this.keys = keys;
+    const all = [...keys.read, ...(keys.pub ? [keys.pub] : [])];
+    for (const k of all) {
+      const id = `${k.aud}:${k.ep}`;
+      if (!this.audKeys.has(id)) this.audKeys.set(id, importAesKey(k.k));
+    }
+    // keep the map small: drop keys for epochs older than current-1
+    const latest = new Map<string, number>();
+    for (const k of all) latest.set(k.aud, Math.max(latest.get(k.aud) ?? 0, k.ep));
+    for (const id of [...this.audKeys.keys()]) {
+      const [aud, ep] = id.split(':');
+      const l = latest.get(aud);
+      if (l == null || +ep < l - 1) this.audKeys.delete(id);
+    }
+  }
+
+  private async publishCmd(id: number, cmd: Command) {
+    if (!this.pool || !this.pk) return;
+    this.lastSentAt = Date.now();
+    const body: CmdBody = { id, cmd };
+    const w: Wire = { v: 1, k: 'c', pid: this.pid, d: await seal(this.pk, body) };
+    this.pool.publish(JSON.stringify(w));
+  }
+
+  send(cmd: Command): Promise<CommandResult> {
+    if (this.closed) return Promise.resolve({ ok: false, error: 'closed' });
+    if (!this.pk || !this.welcomed) return Promise.resolve({ ok: false, error: 'not-connected', msg: 'Still connecting to the game…' });
+    const id = this.nextId++;
+    return new Promise((resolve) => {
+      const now = Date.now();
+      this.pending.set(id, { id, cmd, sentAt: now, firstAt: now, resolve });
+      void this.publishCmd(id, cmd);
+    });
+  }
+
+  sendFix(fix: Fix) {
+    const t = Math.round(fix.t + this.offset);
+    const f: Fix = { ...fix, t };
+    this.lastPosFix = f;
+    const now = Date.now();
+    const since = now - this.lastPosAt;
+    const moved = this.lastSentFix ? distanceRough(this.lastSentFix, f) : Infinity;
+    if (since >= POS_EVERY || (since >= POS_FAST && moved > 25)) void this.publishPos(f);
+  }
+
+  private lastSentFix?: Fix;
+
+  private async publishPos(fix: Fix) {
+    if (!this.pool || !this.pk || this.closed) return;
+    this.lastPosAt = this.lastSentAt = Date.now();
+    this.lastSentFix = fix;
+    const w: Wire = { v: 1, k: 'p', pid: this.pid, r: await seal(this.pk, fix) };
+    const pub = this.keys.pub;
+    if (pub) {
+      const key = this.audKeys.get(`${pub.aud}:${pub.ep}`);
+      if (key) {
+        w.aud = pub.aud;
+        w.ep = pub.ep;
+        w.a = await seal(await key, fix);
+      }
+    }
+    this.pool.publish(JSON.stringify(w));
+  }
+
+  override voiceRoom(): string | null {
+    return this.keys.pub?.aud ?? null;
+  }
+
+  override sendSignal(body: SignalBody) {
+    void (async () => {
+      const pub = this.keys.pub;
+      if (!this.pool || !pub || this.closed) return;
+      const key = this.audKeys.get(`${pub.aud}:${pub.ep}`);
+      if (!key) return;
+      const w: Wire = { v: 1, k: 's', pid: this.pid, aud: pub.aud, ep: pub.ep, a: await seal(await key, body) };
+      this.pool.publish(JSON.stringify(w));
+    })();
+  }
+
+  relayInfo() {
+    return this.pool?.relays() ?? [];
+  }
+
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    clearInterval(this.timer);
+    for (const p of this.pending.values()) p.resolve({ ok: false, error: 'closed' });
+    this.pending.clear();
+    this.pool?.close();
+    this.setStatus({ state: 'closed' });
+  }
+
+  /** Leave for good: tell the host, then disconnect and forget this game. */
+  async leave() {
+    // Forget the seat first, so Home doesn't offer to rejoin a game you just left.
+    this.forget();
+    if (this.welcomed && !this.closed) {
+      await Promise.race([this.send({ t: 'leave' }), new Promise((r) => setTimeout(r, 2500))]);
+    }
+    this.close();
+  }
+}
+
+function distanceRough(a: Fix, b: Fix): number {
+  const dy = (b.lat - a.lat) * 111_320;
+  const dx = (b.lng - a.lng) * 111_320 * Math.cos((a.lat * Math.PI) / 180);
+  return Math.hypot(dx, dy);
+}

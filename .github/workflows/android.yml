@@ -1,0 +1,192 @@
+name: Android app
+
+# Builds the Tag Quest Android app (android-app/), tests it on an Android emulator against a browser player,
+# and publishes the signed APK as a GitHub Release when the app's version (android-app/package.json) is new.
+# The app runs the live website, so website changes never need a new APK.
+on:
+  push:
+    branches: [main, 'claude/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-side:
+    name: Website inside the app (browser test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install Playwright Chromium
+        run: |
+          sudo grep -ls packages.microsoft.com /etc/apt/sources.list.d/* | xargs -r sudo rm -f
+          npm install -g playwright@1.63.0
+          for i in 1 2 3; do npx -y playwright@1.63.0 install --with-deps chromium && break; [ "$i" = 3 ] && exit 1; sleep 15; done
+      - name: App bridge, download card, update banner, app + browser game
+        run: NODE_PATH="$(npm root -g)" node e2e/android-web.mjs
+
+  build:
+    name: Build the APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      signed: ${{ steps.release.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: android-app/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - id: version
+        run: echo "version=$(node -p "require('./android-app/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Install Capacitor and sync the Android project
+        working-directory: android-app
+        run: |
+          npm ci
+          npx cap sync android
+      - name: Release APK (loads https://umbrit.github.io/tagquest/)
+        id: release
+        working-directory: android-app/android
+        env:
+          KEYSTORE_B64: ${{ secrets.TQ_KEYSTORE_B64 }}
+          TQ_KEYSTORE_PASSWORD: ${{ secrets.TQ_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export TQ_KEYSTORE="$RUNNER_TEMP/release.jks"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No TQ_KEYSTORE_B64 secret: the release APK is unsigned and won't be published. See android-app/README.md."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+          ./gradlew --no-daemon assembleRelease
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          src=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          cp "$src" "$GITHUB_WORKSPACE/out/TagQuest.apk"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging "$GITHUB_WORKSPACE/out/TagQuest.apk" | grep -E "^package:|^sdkVersion|^targetSdkVersion|^application-label:|uses-permission" || true
+          if [ -n "$KEYSTORE_B64" ]; then "$BT/apksigner" verify --print-certs "$GITHUB_WORKSPACE/out/TagQuest.apk"; fi
+          rm -f "$RUNNER_TEMP/release.jks"
+      - name: Test APK (debug build that loads the site from the test machine)
+        working-directory: android-app/android
+        run: |
+          node -e "
+            const f = 'app/src/main/assets/capacitor.config.json';
+            const c = JSON.parse(require('fs').readFileSync(f, 'utf8'));
+            c.server.url = 'http://localhost:4176/'; // the emulator test forwards this to the runner (adb reverse); localhost is a secure context
+            require('fs').writeFileSync(f, JSON.stringify(c, null, 2));
+          "
+          ./gradlew --no-daemon assembleDebug
+          cp app/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/out/TagQuest-test.apk"
+          ls -l "$GITHUB_WORKSPACE/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apks
+          path: out/
+          retention-days: 14
+
+  emulator:
+    name: App + browser game on an Android emulator
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # Android 14 and 15. (Older emulator images ship a WebView too old for the site; real phones update theirs.)
+        api-level: [34, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/download-artifact@v4
+        with:
+          name: apks
+          path: out/
+      - name: Install Playwright Chromium
+        run: |
+          sudo grep -ls packages.microsoft.com /etc/apt/sources.list.d/* | xargs -r sudo rm -f
+          npm install -g playwright@1.63.0
+          for i in 1 2 3; do npx -y playwright@1.63.0 install --with-deps chromium && break; [ "$i" = 3 ] && exit 1; sleep 15; done
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Play on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          # No Google Play services: the app doesn't need them (and their crashes on a fresh emulator kill apps that use their fonts).
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: NODE_PATH="$(npm root -g)" APK=out/TagQuest-test.apk PRINT_SHOTS=1 node e2e/android-emulator.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-screenshots-${{ matrix.api-level }}
+          path: e2e/out/emu-*
+          retention-days: 14
+
+  publish:
+    name: Publish the APK as a GitHub Release
+    needs: [build, emulator, web-side]
+    if: needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apks
+          path: out/
+      - name: Create the release for this app version (once)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          TAG="android-v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists: nothing to publish (bump android-app/package.json to release a new app)."
+            exit 0
+          fi
+          cat > notes.md <<EOF
+          **Tag Quest for Android $VERSION.** Download **TagQuest.apk** below and open it on your phone to install (allow installs from your browser if Android asks).
+
+          The app runs the live Tag Quest website, so it's always on the same version as browser players and updates itself: you only need a new APK when a new app version is announced. App and browser players join the same games.
+
+          What the app adds over the browser:
+          - Rounds keep going with the screen off or another app open (a "game on" notification shows while you play).
+          - GPS straight from Android, also with the screen off.
+          - Lock-screen alerts: tags, pings, zone warnings, round start and end and messages to everyone buzz and show on the lock screen, each with its own buzz, and the "game on" notification counts down the round.
+          - Vibration for pings and tags, and the screen kept on when you want it.
+          - Invite links (tagquest://join/CODE) open the game in the app.
+
+          Needs Android 8.0 or newer.
+          EOF
+          gh release create "$TAG" out/TagQuest.apk --target "$GITHUB_SHA" --title "Tag Quest for Android $VERSION" --notes-file notes.md --latest

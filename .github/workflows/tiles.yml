@@ -1,0 +1,65 @@
+name: Build UK map tiles
+
+# Builds Tag Quest's own UK map (OpenStreetMap, OpenMapTiles schema) with Planetiler,
+# keeping only the layers the app draws, and splits it into chunks under GitHub's 100 MB
+# file limit. On the live branch (the one the site is deployed from) it then publishes the
+# tiles to the site's tiles/ folder, leaving the app as it is. To refresh the map with new
+# OpenStreetMap edits, change tools/tiles/REFRESH on that branch.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/tiles.yml', 'tools/tiles/**']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-pages
+  cancel-in-progress: false
+
+jobs:
+  tiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h .
+      - name: Week number (OpenStreetMap download is reused for a week)
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: osm
+        with:
+          path: build/sources/isles.osm.pbf
+          key: osm-isles-${{ steps.week.outputs.week }}
+      - name: Download OpenStreetMap
+        run: bash tools/tiles/build.sh download
+      - uses: actions/cache/save@v4
+        if: steps.osm.outputs.cache-hit != 'true'
+        with:
+          path: build/sources/isles.osm.pbf
+          key: osm-isles-${{ steps.week.outputs.week }}
+      - name: Build tiles with Planetiler
+        env:
+          LAYER_STATS: '1'
+        run: bash tools/tiles/build.sh
+      - name: Split into chunks
+        run: node tools/tiles/split.mjs build/uk.pmtiles build/out && ls -la build/out/* && du -sh build/out
+      - name: Fonts
+        run: bash tools/tiles/fonts.sh build/out/fonts
+      - name: Publish to the live site (tiles/ only)
+        if: github.ref == 'refs/heads/claude/project-thread-ehw9gj'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash tools/tiles/publish.sh build/out
