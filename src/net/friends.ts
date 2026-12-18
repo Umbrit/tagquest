@@ -51,7 +51,7 @@ export interface GameInvite {
 /** What friends send each other (sealed). */
 export interface FriendMsg {
   id: string;
-  t: 'req' | 'ok' | 'no' | 'rm' | 'inv' | 'seen';
+  t: 'req' | 'ok' | 'no' | 'rm' | 'inv' | 'seen' | 'end';
   at: number;
   p: FriendProfile;
   code?: string;
@@ -70,6 +70,10 @@ interface Saved {
   done: string[];
   /** Invites friends have opened: invite id → time. */
   seen: Record<string, number>;
+  /** Who we invited into each game (code → friend keys, time), so they hear when the game ends. */
+  sent?: Record<string, { pubs: string[]; at: number }>;
+  /** Games friends told us have ended ("friend key|code" → time): a late copy of their invite is ignored. */
+  ended?: Record<string, number>;
   syncedAt: number;
 }
 
@@ -138,6 +142,8 @@ export class FriendsHub {
   private listeners = new Set<() => void>();
   /** A new invite arrived (for a pop-up). */
   onInvite?: (inv: GameInvite) => void;
+  /** An invite was taken back because its game ended. */
+  onInviteGone?: (code: string) => void;
   /** Something worth a toast happened (a request, an accept). */
   onNotice?: (text: string) => void;
   private closed = false;
@@ -166,6 +172,8 @@ export class FriendsHub {
     else this.me = await newKeyPair();
     this.s = saved ?? { v: 1, me: { pub: this.me.pub, jwk: this.me.jwk! }, friends: [], invites: [], done: [], seen: {}, syncedAt: 0 };
     this.s.seen ??= {};
+    this.s.sent ??= {};
+    this.s.ended ??= {};
     this.inbox = await inboxTopic(this.me.pub);
     this.save();
   }
@@ -223,6 +231,8 @@ export class FriendsHub {
     const now = Date.now();
     this.s.invites = this.s.invites.filter((i) => now - i.at < INVITE_TTL_MS);
     for (const [k, t] of Object.entries(this.s.seen)) if (now - t > INVITE_TTL_MS) delete this.s.seen[k];
+    for (const [k, x] of Object.entries(this.s.sent ?? {})) if (now - x.at > INVITE_TTL_MS) delete this.s.sent![k];
+    for (const [k, t] of Object.entries(this.s.ended ?? {})) if (now - t > INVITE_TTL_MS) delete this.s.ended![k];
     try {
       this.store.setItem(FRIEND_STORE, JSON.stringify(this.s));
     } catch {}
@@ -336,10 +346,22 @@ export class FriendsHub {
     for (const pub of pubs) {
       if (this.friend(pub)?.status !== 'friend') continue;
       delete this.s.seen[`${pub}|${game.code}`];
+      const sent = (this.s.sent![game.code] ??= { pubs: [], at: 0 });
+      sent.at = Date.now();
+      if (!sent.pubs.includes(pub)) sent.pubs.push(pub);
       await this.send(pub, 'inv', { code: game.code, mode: game.mode, watch: game.watch || undefined });
     }
     this.save();
     this.emit();
+  }
+
+  /** The game ended: friends we invited lose the invite instead of joining a game that's gone. */
+  async gameEnded(code: string) {
+    const sent = this.s.sent?.[code];
+    if (!sent) return;
+    delete this.s.sent![code];
+    this.save();
+    for (const pub of sent.pubs) if (this.friend(pub)?.status === 'friend') await this.send(pub, 'end', { code });
   }
 
   dismissInvite(id: string) {
@@ -392,7 +414,7 @@ export class FriendsHub {
     const d = await seal(await this.keyFor(pub), msg);
     const topic = await this.topicFor(pub);
     const content = JSON.stringify({ v: 1, k: 'F', from: this.me.pub, d });
-    const ttl = t === 'inv' || t === 'seen' ? INVITE_TTL_MS : REQUEST_TTL_MS;
+    const ttl = t === 'inv' || t === 'seen' || t === 'end' ? INVITE_TTL_MS : REQUEST_TTL_MS;
     this.pool?.publish(content, { kind: topicKind(topic), tags: [['x', topic]] });
     this.pool?.publish(content, {
       kind: STORED_KIND,
@@ -458,10 +480,22 @@ export class FriendsHub {
       }
       case 'inv': {
         if (!f || f.status !== 'friend' || age > INVITE_TTL_MS || typeof m.code !== 'string' || !/^[A-Z0-9]{6}$/.test(m.code)) return;
+        if (this.s.ended![`${from}|${m.code}`] > (m.at || 0)) return; // that game is already over
         this.s.invites = this.s.invites.filter((i) => !(i.from === from && i.code === m.code));
         const inv: GameInvite = { id: m.id, from, ...prof, code: m.code, mode: typeof m.mode === 'string' ? m.mode.slice(0, 20) : undefined, watch: m.watch === true || undefined, at: m.at };
         this.s.invites.push(inv);
         if (age < 10 * 60_000) this.onInvite?.(inv);
+        return;
+      }
+      case 'end': {
+        if (typeof m.code === 'string') {
+          this.s.ended![`${from}|${m.code}`] = now;
+          const gone = this.s.invites.filter((i) => i.from === from && i.code === m.code);
+          if (gone.length) {
+            this.s.invites = this.s.invites.filter((i) => !gone.includes(i));
+            this.onInviteGone?.(m.code);
+          }
+        }
         return;
       }
       case 'seen': {

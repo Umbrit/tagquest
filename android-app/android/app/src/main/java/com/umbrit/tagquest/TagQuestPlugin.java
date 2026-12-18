@@ -3,6 +3,8 @@ package com.umbrit.tagquest;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.ActivityNotFoundException;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -11,14 +13,18 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
+import android.provider.MediaStore;
 import android.provider.Settings;
+import android.util.Base64;
 import android.view.WindowManager;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -28,6 +34,10 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
 import org.json.JSONException;
 
 /**
@@ -52,7 +62,7 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
     public void load() {
         LocationTracker.get(getContext()).addListener(this);
         GameService.createChannel(getContext());
-        GameService.createAlertChannel(getContext());
+        for (GameService.AlertKind k : GameService.AlertKind.values()) GameService.createAlertChannel(getContext(), k);
     }
 
     @Override
@@ -188,6 +198,7 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
         Intent i = new Intent(c, GameService.class);
         i.putExtra(GameService.EXTRA_TITLE, call.getString("title", ""));
         i.putExtra(GameService.EXTRA_TEXT, call.getString("text", ""));
+        i.putExtra(GameService.EXTRA_ENDS_AT, endsAt(call));
         try {
             ContextCompat.startForegroundService(c, i);
         } catch (RuntimeException e) {
@@ -209,13 +220,22 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
     @SuppressLint("MissingPermission")
     @PluginMethod
     public void updateGame(PluginCall call) {
+        long endsAt = endsAt(call);
+        // Also kept for a restart of the service (joining or leaving voice chat), which used to bring back the old text.
+        GameService.setLast(call.getString("title", ""), call.getString("text", ""), endsAt);
         if (GameService.isRunning() && Permissions.notificationsAllowed(getContext())) {
             NotificationManagerCompat.from(getContext()).notify(
                 GameService.NOTIFICATION_ID,
-                GameService.build(getContext(), call.getString("title", ""), call.getString("text", ""))
+                GameService.build(getContext(), call.getString("title", ""), call.getString("text", ""), endsAt)
             );
         }
         call.resolve();
+    }
+
+    /** endsAt (app 1.3.0+): wall-clock ms the "game on" notification counts down to (the head start or round end). */
+    private static long endsAt(PluginCall call) {
+        // A big whole number arrives as a Long, which getDouble() doesn't read: ask the JSON for a long.
+        return Math.max(0, call.getData().optLong("endsAt", 0));
     }
 
     @PluginMethod
@@ -310,20 +330,30 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
         } catch (RuntimeException ignored) {}
     }
 
-    /** A game alert (a tag, a ping, a message to everyone) as a pop-up notification, only while the app is off screen. */
+    /** When the last alert notification went up (its own buzz stands in for the page's). */
+    private static volatile long lastAlertAt = 0;
+
+    /**
+     * A game alert (a tag, a ping, the zone, the round, a message to everyone) as a pop-up notification, only while
+     * the app is off screen: with the phone locked it shows on the lock screen and buzzes. kind (app 1.3.0+): tag,
+     * ping, zone, round or msg picks the channel, the buzz and the slot, so different alerts don't replace each other.
+     */
     @SuppressLint("MissingPermission")
     @PluginMethod
     public void alert(PluginCall call) {
         Context c = getContext();
         boolean shown = false;
-        if (!TagQuestWebView.isReallyVisible() && Permissions.notificationsAllowed(c)) {
+        GameService.AlertKind kind = GameService.AlertKind.of(call.getString("kind", null));
+        if (!TagQuestWebView.isReallyVisible() && GameService.alertsOn(c, kind)) {
             String title = call.getString("title", "Tag Quest");
             String text = call.getString("text", "");
-            NotificationManagerCompat.from(c).notify(GameService.ALERT_ID, GameService.buildAlert(c, title, text));
+            NotificationManagerCompat.from(c).notify(kind.id, GameService.buildAlert(c, kind, title, text));
+            lastAlertAt = System.currentTimeMillis();
             shown = true;
         }
         JSObject r = new JSObject();
         r.put("shown", shown);
+        r.put("kind", kind.channel);
         call.resolve(r);
     }
 
@@ -343,6 +373,23 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
     @SuppressWarnings("deprecation")
     @PluginMethod
     public void vibrate(PluginCall call) {
+        // Off screen in a game, alerts arrive as notifications that buzz by themselves (and respect silent mode and
+        // Do Not Disturb). The page asks for the buzz just before the alert, so hold it a moment and drop it if an
+        // alert notification goes up meanwhile; otherwise (a small cue with no notification) buzz as usual.
+        if (GameService.isRunning() && !TagQuestWebView.isReallyVisible()) {
+            final long asked = System.currentTimeMillis();
+            final PluginCall held = call;
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                if (lastAlertAt >= asked - 50) held.resolve();
+                else buzz(held);
+            }, 400);
+            return;
+        }
+        buzz(call);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void buzz(PluginCall call) {
         JSArray arr = call.getArray("pattern");
         long[] timings;
         try {
@@ -407,5 +454,93 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
             } catch (ActivityNotFoundException ignored) {}
         }
         call.resolve();
+    }
+
+    // ---------- sharing files (app 1.2.0+: the round recap video) ----------
+
+    /** A safe file name: letters, digits, dots, dashes and underscores only. */
+    private static String fileName(String name, String fallback) {
+        String n = name == null ? "" : name.replaceAll("[^A-Za-z0-9._-]", "");
+        return n.isEmpty() || n.startsWith(".") ? fallback : n;
+    }
+
+    /** Android's share sheet for a file the page made (data: base64). WebView has no navigator.share. */
+    @PluginMethod
+    public void shareFile(PluginCall call) {
+        String data = call.getString("data");
+        if (data == null || data.isEmpty()) {
+            call.reject("No file to share");
+            return;
+        }
+        String name = fileName(call.getString("name"), "tag-quest.mp4");
+        String mime = call.getString("mime", "video/mp4");
+        try {
+            byte[] bytes = Base64.decode(data, Base64.DEFAULT);
+            File dir = new File(getContext().getCacheDir(), "share");
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("No cache folder");
+            File f = new File(dir, name);
+            try (FileOutputStream o = new FileOutputStream(f)) {
+                o.write(bytes);
+            }
+            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
+            Intent send = new Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            String text = call.getString("text");
+            if (text != null && !text.isEmpty()) send.putExtra(Intent.EXTRA_TEXT, text);
+            Intent chooser = Intent.createChooser(send, call.getString("title", "Share"));
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (getActivity() != null) getActivity().startActivity(chooser);
+            else getContext().startActivity(chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            JSObject r = new JSObject();
+            r.put("shared", true);
+            call.resolve(r);
+        } catch (IOException | IllegalArgumentException | ActivityNotFoundException e) {
+            call.reject("Couldn't share: " + e.getMessage());
+        }
+    }
+
+    /** Saves a video the page made into the phone's gallery (Movies/Tag Quest). Android 10+; older phones get saved: false. */
+    @PluginMethod
+    public void saveVideo(PluginCall call) {
+        String data = call.getString("data");
+        if (data == null || data.isEmpty()) {
+            call.reject("No video to save");
+            return;
+        }
+        JSObject r = new JSObject();
+        if (Build.VERSION.SDK_INT < 29) {
+            r.put("saved", false);
+            call.resolve(r);
+            return;
+        }
+        String name = fileName(call.getString("name"), "tag-quest.mp4");
+        String mime = call.getString("mime", "video/mp4");
+        ContentResolver cr = getContext().getContentResolver();
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.Video.Media.DISPLAY_NAME, name);
+        v.put(MediaStore.Video.Media.MIME_TYPE, mime);
+        v.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Tag Quest");
+        v.put(MediaStore.Video.Media.IS_PENDING, 1);
+        Uri uri = null;
+        try {
+            byte[] bytes = Base64.decode(data, Base64.DEFAULT);
+            uri = cr.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), v);
+            if (uri == null) throw new IOException("The gallery refused the file");
+            try (OutputStream o = cr.openOutputStream(uri)) {
+                if (o == null) throw new IOException("Can't write the file");
+                o.write(bytes);
+            }
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.Video.Media.IS_PENDING, 0);
+            cr.update(uri, done, null, null);
+            r.put("saved", true);
+            call.resolve(r);
+        } catch (IOException | IllegalArgumentException | SecurityException e) {
+            if (uri != null) {
+                try {
+                    cr.delete(uri, null, null);
+                } catch (RuntimeException ignored) {}
+            }
+            call.reject("Couldn't save: " + e.getMessage());
+        }
     }
 }

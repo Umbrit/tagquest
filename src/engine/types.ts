@@ -101,6 +101,17 @@ export interface Settings {
   units: 'metric' | 'imperial';
   /** No-go areas the host marked (roads, car parks, private land): phones buzz when a player walks into one. */
   nogo: ZoneShape[];
+  /** Safe zones the host placed before the round (e.g. at the start spot): runners inside can't be tagged, for a while. */
+  safe: ZoneShape[];
+}
+
+/** A short-lived safe spot the host drops during the chase. */
+export interface SafeDrop {
+  id: string;
+  at: LatLng;
+  r: number;
+  /** Game ms when it disappears. */
+  endsG: number;
 }
 
 export interface Profile {
@@ -219,7 +230,7 @@ export interface Standing {
   questsDone?: number;
 }
 
-export type CaughtHow = 'confirm' | 'code' | 'zone' | 'host' | 'agent' | 'vote';
+export type CaughtHow = 'confirm' | 'code' | 'scan' | 'zone' | 'host' | 'agent' | 'vote';
 
 export interface PlayerState extends Profile {
   id: string;
@@ -272,6 +283,11 @@ export interface PlayerState extends Profile {
   batteryWarned?: number;
   /** Where and when (wall clock) the player was caught, for the replay. */
   caughtAt?: { lat: number; lng: number; t: number };
+  /** Safe zones: 'in' = protected since safeSinceG, 'over' = stayed too long (exposed, taggable), 'cool' = came back too soon. */
+  safeState?: 'in' | 'over' | 'cool';
+  safeSinceG?: number;
+  /** Game ms until safe zones protect this runner again. */
+  safeCoolG?: number;
 }
 
 export interface PausedState {
@@ -297,6 +313,8 @@ export interface RoomState {
   pausedMs: number;
   paused?: PausedState;
   round: number;
+  /** Players in the current round when it started (small groups get tuned rules, see tuneForPlayers). */
+  roundPlayers?: number;
   zoneStages: ZoneStageState[];
   pings: PingMark[];
   pingCount: number;
@@ -307,6 +325,9 @@ export interface RoomState {
   drops: Drop[];
   nextDropG?: number;
   quests: QuestSpot[];
+  /** Safe spots the host dropped this round (live ones), and how many were dropped. */
+  safeDrops?: SafeDrop[];
+  safeDropsUsed?: number;
   huddle?: HuddleState;
   feed: FeedItem[];
   feedSeq: number;
@@ -393,6 +414,8 @@ export interface YouView {
   sonarM?: number;
   /** Code attempts are locked until this game time after repeated misses. */
   codeLockG?: number;
+  /** Safe zone: protected until untilG, stayed too long (over), or no cover until coolG. */
+  safe?: { untilG?: number; over?: boolean; coolG?: number };
 }
 
 export interface ZoneView {
@@ -437,6 +460,10 @@ export interface PlayerView {
   feed: FeedItem[];
   drops: Drop[];
   quests: QuestSpot[];
+  /** Safe spots the host dropped (live ones). The host's own placed ones are in settings.safe. */
+  safeDrops: SafeDrop[];
+  /** Host only: safe spots left to drop this round. */
+  safeDropsLeft?: number;
   huddle?: HuddleView;
   result?: RoundResult;
   counts: { runnersFree: number; runnersTotal: number; taggers: number; players: number; questsDone: number; questsTotal: number };
@@ -458,6 +485,8 @@ export type Command =
   | { t: 'lobby' }
   | { t: 'tagged' }
   | { t: 'tagCode'; code: string }
+  /** A runner confirms a tag by scanning the tagger's QR code (qr) or typing the 3-digit PIN under it. */
+  | { t: 'scanTag'; code: string; qr?: boolean }
   | { t: 'utag'; target: string }
   | { t: 'undoTag'; pid: string }
   | { t: 'hostTag'; pid: string }
@@ -471,7 +500,8 @@ export type Command =
   | { t: 'seasonPts'; pts: number }
   | { t: 'watch'; on: boolean }
   | { t: 'battery'; pct: number; charging?: boolean }
-  | { t: 'rematch' };
+  | { t: 'rematch' }
+  | { t: 'safeDrop'; at: LatLng };
 
 /** Everything needed to play a finished round back on the map (sent once, after the round). */
 export interface Replay {
@@ -484,6 +514,8 @@ export interface Replay {
   players: { pid: string; name: string; emoji: string; color: string; team: Team; agent?: boolean; pts: [number, number, number][] }[];
   tags: { t: number; pid: string; by?: string; how?: CaughtHow; lat: number; lng: number }[];
   zones: { t: number; shape: ZoneShape }[];
+  /** No-go areas as they were in the round. */
+  nogo?: ZoneShape[];
 }
 
 export interface CommandResult {

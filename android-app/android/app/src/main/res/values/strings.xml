@@ -8,6 +8,16 @@
     <string name="channel_game_description">Shown while you are in a game, so it keeps going with the screen off.</string>
     <string name="game_running_title">Tag Quest game on</string>
     <string name="game_running_text">Your location is shared with your game while you play. Tap to open.</string>
-    <string name="channel_alerts">Game alerts</string>
-    <string name="channel_alerts_description">Tags, pings and messages to everyone, while Tag Quest is off screen.</string>
+    <string name="channel_alerts">Other game alerts</string>
+    <string name="channel_alerts_description">Other things that need you during a round, while Tag Quest is off screen or the phone is locked.</string>
+    <string name="channel_tags">Tags</string>
+    <string name="channel_tags_description">You were tagged, or your team tagged someone. Long buzz.</string>
+    <string name="channel_pings">Pings</string>
+    <string name="channel_pings_description">Location pings: runners were pinged, or you were. Triple buzz.</string>
+    <string name="channel_zone">Zone and no-go areas</string>
+    <string name="channel_zone_description">The zone is moving or shrinking, you are outside it, or you walked into a no-go area.</string>
+    <string name="channel_round">Round start and end</string>
+    <string name="channel_round_description">Head start over, hunt on, round over.</string>
+    <string name="channel_messages">Messages to everyone</string>
+    <string name="channel_messages_description">Messages and voice clips sent to every player.</string>
 </resources>

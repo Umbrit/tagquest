@@ -332,6 +332,16 @@ function gameLayers(p: Palette, theme: MapTheme): LayerSpecification[] {
       layout: { 'text-field': 'NO-GO', 'text-font': FONT_BOLD, 'text-size': 11, 'text-allow-overlap': false },
       paint: { 'text-color': '#FF5468', 'text-halo-color': p.halo, 'text-halo-width': 1.6 },
     },
+    { id: 'tq-safe-fill', type: 'fill', source: 'tq-safe', paint: { 'fill-color': '#22D69A', 'fill-opacity': 0.22 } },
+    { id: 'tq-safe-line', type: 'line', source: 'tq-safe', paint: { 'line-color': '#22D69A', 'line-width': 2.5 } },
+    {
+      id: 'tq-safe-label',
+      type: 'symbol',
+      source: 'tq-safe',
+      minzoom: 14,
+      layout: { 'text-field': 'SAFE', 'text-font': FONT_BOLD, 'text-size': 11, 'text-allow-overlap': false },
+      paint: { 'text-color': theme === 'day' ? '#0E9F6E' : '#22D69A', 'text-halo-color': p.halo, 'text-halo-width': 1.6 },
+    },
     { id: 'tq-next-line', type: 'line', source: 'tq-next', paint: { 'line-color': p.next, 'line-width': 3, 'line-dasharray': [2, 1.5] } },
     { id: 'tq-trail', type: 'line', source: 'tq-trail', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 3.5, 'line-opacity': 0.85 } },
     { id: 'tq-marks-dot', type: 'circle', source: 'tq-marks', paint: { 'circle-radius': 8, 'circle-color': ['get', 'color'], 'circle-stroke-width': 2.5, 'circle-stroke-color': '#FFFFFF' } },
@@ -428,7 +438,7 @@ function gameLayers(p: Palette, theme: MapTheme): LayerSpecification[] {
   ] as LayerSpecification[];
 }
 
-export const GAME_SOURCES = ['tq-mask', 'tq-zone', 'tq-nogo', 'tq-next', 'tq-trail', 'tq-marks', 'tq-quests', 'tq-drops', 'tq-pings', 'tq-players', 'tq-edit'] as const;
+export const GAME_SOURCES = ['tq-mask', 'tq-zone', 'tq-nogo', 'tq-safe', 'tq-next', 'tq-trail', 'tq-marks', 'tq-quests', 'tq-drops', 'tq-pings', 'tq-players', 'tq-edit'] as const;
 export type GameSource = (typeof GAME_SOURCES)[number];
 
 /** The map style. Tiles come from our own UK archive with OpenFreeMap as backup (ukTiles.ts), unless a tile URL is given (tests). */

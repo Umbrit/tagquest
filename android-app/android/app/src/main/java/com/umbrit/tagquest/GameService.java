@@ -27,6 +27,7 @@ public class GameService extends Service {
     static final int NOTIFICATION_ID = 7;
     static final String EXTRA_TITLE = "title";
     static final String EXTRA_TEXT = "text";
+    static final String EXTRA_ENDS_AT = "endsAt";
     static final String ALERT_CHANNEL_ID = "alerts";
     static final int ALERT_ID = 8;
 
@@ -35,9 +36,17 @@ public class GameService extends Service {
     static volatile boolean micWanted = false;
     private static String lastTitle = null;
     private static String lastText = null;
+    private static long lastEndsAt = 0;
 
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
+
+    /** Remembers the latest text and countdown, so a restart (mic on or off) keeps them. */
+    static void setLast(String title, String text, long endsAt) {
+        lastTitle = title;
+        lastText = text;
+        lastEndsAt = endsAt;
+    }
 
     static boolean isRunning() {
         return running;
@@ -53,23 +62,82 @@ public class GameService extends Service {
         nm.createNotificationChannel(ch);
     }
 
-    /** Loud channel for game alerts (tags, pings, messages to everyone) while the app is off screen. */
-    static void createAlertChannel(Context c) {
+    /**
+     * The kinds of game alert. Each has its own channel (so players can tune them in Android's settings), its own
+     * buzz pattern (felt in a pocket without looking), and its own notification slot (a ping doesn't hide a tag).
+     */
+    enum AlertKind {
+        TAG("tags", R.string.channel_tags, R.string.channel_tags_description, new long[] { 0, 400, 100, 400, 100, 400 }, 21, 120_000),
+        PING("pings", R.string.channel_pings, R.string.channel_pings_description, new long[] { 0, 200, 80, 200, 80, 200 }, 22, 60_000),
+        ZONE("zone", R.string.channel_zone, R.string.channel_zone_description, new long[] { 0, 150, 80, 150, 80, 150 }, 23, 60_000),
+        ROUND("round", R.string.channel_round, R.string.channel_round_description, new long[] { 0, 100, 50, 100, 50, 300 }, 24, 120_000),
+        MSG("messages", R.string.channel_messages, R.string.channel_messages_description, new long[] { 0, 120, 60, 120 }, 25, 60_000),
+        OTHER(ALERT_CHANNEL_ID, R.string.channel_alerts, R.string.channel_alerts_description, new long[] { 0, 250, 100, 250 }, ALERT_ID, 60_000);
+
+        final String channel;
+        final int name;
+        final int description;
+        final long[] buzz;
+        final int id;
+        final long timeout;
+
+        AlertKind(String channel, int name, int description, long[] buzz, int id, long timeout) {
+            this.channel = channel;
+            this.name = name;
+            this.description = description;
+            this.buzz = buzz;
+            this.id = id;
+            this.timeout = timeout;
+        }
+
+        static AlertKind of(String k) {
+            if (k == null) return OTHER;
+            switch (k) {
+                case "tag":
+                    return TAG;
+                case "ping":
+                    return PING;
+                case "zone":
+                    return ZONE;
+                case "round":
+                    return ROUND;
+                case "msg":
+                    return MSG;
+                default:
+                    return OTHER;
+            }
+        }
+    }
+
+    /** Loud channels for game alerts while the app is off screen or the phone is locked; shown in full on the lock screen. */
+    static void createAlertChannel(Context c, AlertKind k) {
         if (Build.VERSION.SDK_INT < 26) return;
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        if (nm == null || nm.getNotificationChannel(ALERT_CHANNEL_ID) != null) return;
-        NotificationChannel ch = new NotificationChannel(ALERT_CHANNEL_ID, c.getString(R.string.channel_alerts), NotificationManager.IMPORTANCE_HIGH);
-        ch.setDescription(c.getString(R.string.channel_alerts_description));
+        if (nm == null || nm.getNotificationChannel(k.channel) != null) return;
+        NotificationChannel ch = new NotificationChannel(k.channel, c.getString(k.name), NotificationManager.IMPORTANCE_HIGH);
+        ch.setDescription(c.getString(k.description));
         ch.enableVibration(true);
+        ch.setVibrationPattern(k.buzz);
+        ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
     }
 
-    static Notification buildAlert(Context c, String title, String text) {
-        createAlertChannel(c);
+    /** Whether alerts of this kind can show and buzz (notifications allowed and the channel not switched off). */
+    static boolean alertsOn(Context c, AlertKind k) {
+        if (!Permissions.notificationsAllowed(c)) return false;
+        if (Build.VERSION.SDK_INT < 26) return true;
+        createAlertChannel(c, k);
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        NotificationChannel ch = nm != null ? nm.getNotificationChannel(k.channel) : null;
+        return ch == null || ch.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
+    static Notification buildAlert(Context c, AlertKind k, String title, String text) {
+        createAlertChannel(c, k);
         Intent open = new Intent(c, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         PendingIntent pi = PendingIntent.getActivity(c, 1, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new NotificationCompat.Builder(c, ALERT_CHANNEL_ID)
+        return new NotificationCompat.Builder(c, k.channel)
             .setSmallIcon(R.drawable.ic_stat_tagquest)
             .setColor(0xFF2F6BFF)
             .setContentTitle(title)
@@ -78,17 +146,24 @@ public class GameService extends Service {
             .setContentIntent(pi)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setCategory(k == AlertKind.MSG ? NotificationCompat.CATEGORY_MESSAGE : NotificationCompat.CATEGORY_EVENT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setTimeoutAfter(60_000)
+            // Android before 8 has no channels: the buzz goes on the notification itself.
+            .setVibrate(k.buzz)
+            .setTimeoutAfter(k.timeout)
             .build();
     }
 
     static Notification build(Context c, String title, String text) {
+        return build(c, title, text, 0);
+    }
+
+    /** The "game on" notification. With endsAt (wall-clock ms), it counts down to it, on the lock screen too. */
+    static Notification build(Context c, String title, String text, long endsAt) {
         createChannel(c);
         Intent open = new Intent(c, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         PendingIntent pi = PendingIntent.getActivity(c, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new NotificationCompat.Builder(c, CHANNEL_ID)
+        NotificationCompat.Builder b = new NotificationCompat.Builder(c, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_tagquest)
             .setColor(0xFF2F6BFF)
             .setContentTitle(title == null || title.isEmpty() ? c.getString(R.string.game_running_title) : title)
@@ -100,8 +175,11 @@ public class GameService extends Service {
             .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .build();
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
+        if (endsAt > System.currentTimeMillis()) {
+            b.setWhen(endsAt).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true);
+        }
+        return b.build();
     }
 
     @Override
@@ -112,12 +190,13 @@ public class GameService extends Service {
         if (intent != null && intent.hasExtra(EXTRA_TITLE)) {
             lastTitle = title;
             lastText = text;
+            lastEndsAt = intent.getLongExtra(EXTRA_ENDS_AT, 0);
         } else {
             title = lastTitle;
             text = lastText;
         }
         boolean mic = micWanted && Permissions.hasMic(this);
-        Notification n = build(this, title, text);
+        Notification n = build(this, title, text, lastEndsAt);
         int type = Build.VERSION.SDK_INT >= 29 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION : 0;
         // In a team call: the mic keeps working with the screen off (Android 11+ needs the service to say so).
         if (mic && Build.VERSION.SDK_INT >= 30) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;

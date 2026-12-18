@@ -2,6 +2,7 @@
 // watch links, battery warnings to the host, no-go areas, saved presets, rematch, the map replay and the
 // install button.  npm run build && node e2e/features.mjs   (screenshots in e2e/out/f-*.png)
 import { join } from 'node:path';
+import { writeFileSync } from 'node:fs';
 import { startServer } from './server.mjs';
 import { startRelay } from '../tools/nostr-relay.mjs';
 import { chromium, ROOT, CENTRE, offset, phone, phones, onboard, sleep, waitFor, assert } from './lib.mjs';
@@ -35,6 +36,45 @@ async function step(name, fn) {
   console.log(`ok (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
 }
 
+/** Makes the round's recap video on a phone and checks it: a playable 1080×1920 MP4 of about 12–16 s, with and without the map. */
+async function recapVideo(P) {
+  await P.page.getByRole('button', { name: 'Make a recap video' }).click();
+  await P.page.getByText(/Making your video/).waitFor({ timeout: 10000 });
+  await P.shot('f-11b-recap-making.png');
+  const check = async (label) => {
+    await P.page.locator('video.recap-preview').waitFor({ timeout: 90000 });
+    const info = await P.page.evaluate(async () => {
+      const v = document.querySelector('video.recap-preview');
+      if (v.readyState < 1) await new Promise((r) => v.addEventListener('loadedmetadata', r, { once: true }));
+      const blob = await (await fetch(v.src)).blob();
+      return { w: v.videoWidth, h: v.videoHeight, d: v.duration, type: blob.type, size: blob.size };
+    });
+    console.log(`  recap (${label}): ${info.w}×${info.h}, ${info.d.toFixed(1)} s, ${info.type}, ${(info.size / 1e6).toFixed(2)} MB`);
+    assert(info.w === 1080 && info.h === 1920, `recap is 1080×1920 (${label})`);
+    assert(info.d > 10 && info.d < 18, `recap lasts 10–18 s (${label})`);
+    assert(info.size > 50000, `recap has real content (${label})`);
+  };
+  await check('map');
+  // Keep the video for a look (e2e/out/recap-map.mp4).
+  const b64 = await P.page.evaluate(async () => {
+    const blob = await (await fetch(document.querySelector('video.recap-preview').src)).blob();
+    return await new Promise((r) => {
+      const fr = new FileReader();
+      fr.onload = () => r(String(fr.result).split(',')[1]);
+      fr.readAsDataURL(blob);
+    });
+  });
+  writeFileSync(join(ROOT, 'e2e', 'out', 'recap-map.mp4'), Buffer.from(b64, 'base64'));
+  await sleep(4000);
+  await P.shot('f-11c-recap.png');
+  const first = await P.page.locator('video.recap-preview').getAttribute('src');
+  await P.page.getByRole('radio', { name: 'No map' }).click();
+  await waitFor(async () => (await P.page.locator('video.recap-preview').getAttribute('src').catch(() => null)) !== first, { timeout: 90000, msg: 'the no-map video replaces the map one' });
+  await check('no map');
+  await P.shot('f-11d-recap-nomap.png');
+  await P.page.getByRole('button', { name: 'Close', exact: true }).click();
+}
+
 const lowBattery = `navigator.getBattery = () => Promise.resolve(Object.assign(new EventTarget(), { level: 0.12, charging: false }));`;
 
 const A = await phone(browser, { name: 'Amy', pos: CENTRE, base: srv.url, query: q, errors, scale: SCALE });
@@ -46,7 +86,7 @@ await step('Amy and Ben add each other as friends from a friend link', async () 
   await onboard(A, { name: 'Amy', avatar: 0 });
   await onboard(B, { name: 'Ben', avatar: 3 });
   await A.page.getByRole('button', { name: 'Friends' }).click();
-  await A.page.getByRole('button', { name: 'My friend code' }).click();
+  await A.page.getByRole('button', { name: 'My code', exact: true }).click();
   await A.page.locator('.qr').waitFor();
   await sleep(400);
   await A.shot('f-01-friend-code.png');
@@ -115,6 +155,18 @@ await step('the host marks a no-go area and saves the rules as a preset', async 
   await waitFor(async () => (await B.view()).settings.nogo.length === 1, { msg: 'no-go area reaches Ben' });
   await sleep(300);
   await A.page.locator('.zone-card').screenshot({ path: join(ROOT, 'e2e', 'out', 'f-07b-zone-card-nogo.png') });
+  // A safe zone too (e.g. at the start spot).
+  await A.page.locator('.safe-meta').getByRole('button', { name: 'Add' }).click();
+  await A.page.locator('.safe-editor').waitFor();
+  await sleep(1500);
+  const sbox = await A.page.locator('.safe-editor .map').boundingBox();
+  await A.page.mouse.click(sbox.x + sbox.width * 0.5, sbox.y + sbox.height * 0.62);
+  await sleep(500);
+  await A.shot('f-07c-safe-editor.png');
+  await A.page.getByRole('button', { name: 'Save safe zones' }).click();
+  await waitFor(async () => (await B.view()).settings.safe.length === 1, { msg: 'safe zone reaches Ben' });
+  await sleep(300);
+  await A.page.locator('.zone-card').screenshot({ path: join(ROOT, 'e2e', 'out', 'f-07d-zone-card-safe.png') });
   await A.page.locator('.card-btn', { hasText: 'Rules' }).click();
   await A.page.getByRole('button', { name: 'Save these rules' }).click();
   await A.page.getByPlaceholder('e.g. Sunday park game').fill('Hyde Park');
@@ -123,6 +175,7 @@ await step('the host marks a no-go area and saves the rules as a preset', async 
   await A.shot('f-08-presets.png');
   const saved = await A.page.evaluate(() => window.__tq.app.prefs.presets);
   assert(saved.length === 1 && saved[0].settings.nogo.length === 1, 'preset keeps the no-go area');
+  assert(saved[0].settings.safe.length === 1, 'preset keeps the safe zone');
   await A.page.getByRole('button', { name: 'Close', exact: true }).click();
 });
 
@@ -149,6 +202,30 @@ await step('in the round, walking into the no-go area warns the player', async (
   }
 });
 
+await step("a runner in a safe zone can't be tagged; the host drops a safe spot", async () => {
+  const va = await A.view();
+  const [R, T] = va.you.team === 'runner' ? [A, B] : [B, A];
+  const sz = va.settings.safe[0];
+  await R.move(sz.c);
+  await R.page.locator('.banner', { hasText: 'SAFE' }).waitFor({ timeout: 20000 });
+  await sleep(500);
+  await R.shot('f-09b-safe-banner.png');
+  const code = (await R.view()).you.tagCode;
+  const r = await T.send({ t: 'tagCode', code });
+  assert(!r.ok && r.error === 'safe', 'tag refused in the safe zone: ' + JSON.stringify(r));
+  // The host drops a short-lived safe spot from the menu by tapping the map.
+  await A.page.getByRole('button', { name: 'Menu' }).click();
+  await A.page.getByRole('button', { name: /Drop a safe spot/ }).click();
+  await A.page.locator('.banner', { hasText: 'Tap the map to drop a safe spot' }).waitFor();
+  const mbox = await A.page.locator('.round .map').boundingBox();
+  await A.page.mouse.click(mbox.x + mbox.width * 0.45, mbox.y + mbox.height * 0.55);
+  await waitFor(async () => (await B.view()).safeDrops.length === 1, { msg: 'safe spot reaches Ben' });
+  await sleep(800);
+  await A.shot('f-09c-safe-drop.png');
+  await R.move(offset(sz.c, 120, 200));
+  await waitFor(async () => !(await R.view()).you.safe?.untilG, { msg: 'runner left the safe zone' });
+});
+
 await step('the round ends; everyone can watch the replay; the host starts a rematch', async () => {
   await A.send({ t: 'end' });
   await B.page.getByRole('button', { name: 'Watch the replay' }).waitFor({ timeout: 20000 });
@@ -161,6 +238,7 @@ await step('the round ends; everyone can watch the replay; the host starts a rem
   assert(rp.players.length === 2 && rp.players.every((p) => p.pts.length >= 2), 'replay has both routes');
   await B.shot('f-11-replay.png');
   await B.page.getByRole('button', { name: 'Close replay' }).click();
+  await recapVideo(B);
   await A.page.getByRole('button', { name: 'Rematch now' }).click();
   await waitFor(async () => (await B.view())?.round === 2 && (await B.view()).phase !== 'over', { msg: 'round 2 under way on Ben' });
 });
@@ -186,7 +264,12 @@ await step('the install button shows when the browser offers it', async () => {
 });
 
 // A pretend Supabase (the real one isn't reachable from tests): sign-up, sign-in and the players table.
-const sb = { rows: new Map(), users: new Map(), pw: new Map() };
+const sb = { rows: new Map(), users: new Map(), pw: new Map(), lbPlayers: new Map(), lbRounds: new Map() };
+// Two other players already on the boards.
+for (const [id, name, avatar, color, pts] of [['u-zed', 'Zed', 'shark', '#FF4F7B', 64], ['u-ola', 'Ola', 'owl', '#19D3FF', 12]]) {
+  sb.lbPlayers.set(id, { id, name, avatar, color, fpub: null, shown: true });
+  sb.lbRounds.set(id + '|r', { user_id: id, round_id: 'r', ended_at: new Date(Date.now() - 2 * 3600_000).toISOString(), points: pts, won: true });
+}
 async function fakeSupabase(context) {
   await context.route(/cfytzdxqeanccxluyzss\.supabase\.co/, async (route) => {
     const req = route.request();
@@ -228,6 +311,50 @@ async function fakeSupabase(context) {
         return json(204);
       }
     }
+    // Leaderboards: the two tables and the board function (supabase/leaderboards.sql).
+    const uid = (req.headers()['authorization'] || '').replace('Bearer tok-', '');
+    if (url.pathname === '/rest/v1/lb_players' && req.method() === 'POST') {
+      const body = req.postDataJSON();
+      for (const row of Array.isArray(body) ? body : [body]) {
+        if (row.id !== uid) return json(403, { message: 'row level security' });
+        sb.lbPlayers.set(uid, row);
+      }
+      return json(201);
+    }
+    if (url.pathname === '/rest/v1/lb_rounds' && req.method() === 'POST') {
+      const body = req.postDataJSON();
+      for (const row of Array.isArray(body) ? body : [body]) {
+        if (row.user_id !== uid) return json(403, { message: 'row level security' });
+        if (row.points > 200) return json(400, { code: '23514', message: 'check' });
+        const k = uid + '|' + row.round_id;
+        if (!sb.lbRounds.has(k)) sb.lbRounds.set(k, row);
+      }
+      return json(201);
+    }
+    if (/^\/rest\/v1\/lb_/.test(url.pathname) && req.method() === 'DELETE') {
+      for (const [k, r] of sb.lbRounds) if (r.user_id === uid) sb.lbRounds.delete(k);
+      sb.lbPlayers.delete(uid);
+      return json(204);
+    }
+    if (url.pathname === '/rest/v1/rpc/leaderboard') {
+      const { period, friends } = req.postDataJSON();
+      const since = period === 'week' ? Date.now() - 7 * 86400_000 : 0;
+      const tot = new Map();
+      for (const r of sb.lbRounds.values()) {
+        if (Date.parse(r.ended_at) < since) continue;
+        const t = tot.get(r.user_id) ?? { points: 0, rounds: 0, wins: 0 };
+        t.points += r.points;
+        t.rounds++;
+        if (r.won) t.wins++;
+        tot.set(r.user_id, t);
+      }
+      const rows = [...tot]
+        .map(([id, t]) => ({ id, p: sb.lbPlayers.get(id), ...t }))
+        .filter((x) => x.p && (x.p.shown || x.id === uid) && (!friends || x.id === uid || friends.includes(x.p.fpub)))
+        .sort((a, b) => b.points - a.points)
+        .map((x, i, all) => ({ rank: all.findIndex((y) => y.points === x.points) + 1, name: x.p.name, avatar: x.p.avatar, color: x.p.color, points: x.points, rounds: x.rounds, wins: x.wins, me: x.id === uid }));
+      return json(200, rows);
+    }
     return json(404, { message: 'not mocked: ' + url.pathname });
   });
 }
@@ -252,6 +379,41 @@ await step('accounts: sign up on one phone, sign in on a new phone and get the s
   await sleep(400);
   await E.shot('f-14-account.png');
   const evePub = await E.page.evaluate(() => window.__tq.friends().pub);
+
+  // Leaderboards: a counted round goes up with Eve's name (never her email) and she's ranked on the board.
+  await E.page.evaluate(() => {
+    const a = window.__tq.app;
+    const now = Date.now();
+    const base = { code: 'ABC123', mode: 'classic', team: 'runner', startTeam: 'runner', winner: 'runner', reason: 'time', counted: true, tags: 1, survivedMs: 600000, distanceM: 900, topSpeed: 3, players: 3, place: 1, trail: [], playedWith: [] };
+    a.history = [
+      { ...base, id: 'ABC123:2:' + (now - 60000), round: 2, endedAt: now - 60000, won: true, points: 23 },
+      { ...base, id: 'ABC123:1:' + (now - 900000), round: 1, endedAt: now - 900000, won: false, points: 4, counted: false },
+      ...a.history,
+    ];
+    a.setPrefs({});
+  });
+  await waitFor(() => [...sb.lbRounds.values()].some((r) => r.points === 23), { msg: 'counted round sent to the leaderboard' });
+  assert(![...sb.lbRounds.values()].some((r) => r.points === 4), 'uncounted round stays off the board');
+  const evePlayer = [...sb.lbPlayers.values()].find((p) => p.name === 'Eve');
+  assert(evePlayer && evePlayer.fpub === evePub && evePlayer.shown === true, 'board row has name, friend key and shown flag');
+  assert(!JSON.stringify([...sb.lbPlayers.values(), ...sb.lbRounds.values()]).includes('example.com'), 'no email on the boards');
+  await E.page.getByRole('button', { name: 'Ranks' }).click();
+  await E.page.locator('.lb li.me').getByText('Eve').waitFor({ timeout: 15000 });
+  const ranks = await E.page.locator('.lb li').allInnerTexts();
+  assert(ranks.length === 3 && /Zed/.test(ranks[0]) && /Eve/.test(ranks[1]) && /Ola/.test(ranks[2]), 'board order: ' + JSON.stringify(ranks));
+  assert(/#2/.test(await E.page.locator('.lb-me').innerText()), 'own rank shown');
+  await sleep(300);
+  await E.shot('f-16-leaderboard.png');
+  // Friends board: just Eve until her friends have points.
+  await E.page.getByRole('radio', { name: 'Friends' }).click();
+  await waitFor(async () => (await E.page.locator('.lb li').count()) === 1, { msg: 'friends board shows only Eve' });
+  await E.page.getByRole('radio', { name: 'All time' }).click();
+  await sleep(300);
+  await E.shot('f-17-leaderboard-friends.png');
+  // Hiding yourself: others stop seeing you.
+  await E.page.getByRole('button', { name: 'You' }).click();
+  await E.page.getByText('Show me on leaderboards').click();
+  await waitFor(() => [...sb.lbPlayers.values()].find((p) => p.name === 'Eve')?.shown === false, { msg: 'hidden from the boards' });
 
   const F = await phone(browser, { name: 'Eve2', pos: CENTRE, base: srv.url, query: q, errors, scale: SCALE });
   await fakeSupabase(F.context);

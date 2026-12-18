@@ -11,18 +11,20 @@ import { app } from '../state';
 import { act } from '../ui/actions';
 import { Avatar, Btn, HoldButton, Icon, Sheet, fmtClock, useTicker } from '../ui/kit';
 import { MapView, type MapApi } from '../map/MapView';
-import { dropsFC, maskFC, nogoFC, pingsFC, playersFC, questsFC, trailFC, zoneFC } from '../map/geojson';
+import { dropsFC, maskFC, nogoFC, pingsFC, playersFC, questsFC, safeFC, trailFC, zoneFC } from '../map/geojson';
 import { mapTheme, playerName, roleOf, teamColour, useLocator } from '../hooks';
 import { startCompass, stopCompass, cue } from '../device/feedback';
 import { VoiceRecorder, voiceSupported } from '../device/voice';
 import { MAX_IN_CALL, type TeamCall } from '../device/teamcall';
-import { appNeedsMicUpdate } from '../device/native';
+import { appNeedsMicUpdate, nativeAlert } from '../device/native';
 import { useTeamCall } from '../hooks';
+import { QrCode } from '../ui/qr';
+import { cameraSupported, pinFromQr, startQrScan, tagQrText } from '../device/qrscan';
 import { RulesSheet } from './RulesSheet';
 import { HuddleOverlay } from './Huddle';
 import { ConnChip } from './Lobby';
 
-type SheetId = null | 'help' | 'menu' | 'players' | 'code' | 'agent' | 'powers' | 'rules' | 'leave' | 'end';
+type SheetId = null | 'help' | 'menu' | 'players' | 'code' | 'myqr' | 'agent' | 'powers' | 'rules' | 'leave' | 'end';
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const dir = (deg: number) => COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
@@ -49,6 +51,7 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
   const [pocket, setPocket] = useState(false);
   const [headingUp, setHeadingUp] = useState(false);
   const [compassDeg, setCompassDeg] = useState<number | null>(null);
+  const [placingSafe, setPlacingSafe] = useState(false);
   const lastPingSeen = useRef(v.timers.pingN);
   const rootRef = useRef<HTMLDivElement>(null);
   const hudRef = useRef<HTMLDivElement>(null);
@@ -74,15 +77,18 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
     m.setData('tq-drops', dropsFC(v.drops.filter((d) => d.for === 'any' || d.for === y.team)));
     m.setData('tq-quests', questsFC(v.quests));
     m.setData('tq-nogo', nogoFC(v.settings.nogo));
+    m.setData('tq-safe', safeFC(v.settings.safe, v.safeDrops));
   }, [ready, v.rev, theme]);
 
   // No-go areas: buzz once on the way in, and keep a banner up until you're out.
-  const inNogo = !!fix && (v.settings.nogo ?? []).some((z) => signedDistance(z, fix) <= 0);
+  // A few metres of slack on the way out, so GPS wobble at the edge doesn't buzz again and again.
   const wasInNogo = useRef(false);
+  const inNogo = !!fix && (v.settings.nogo ?? []).some((z) => signedDistance(z, fix) <= (wasInNogo.current ? 10 : 0));
   useEffect(() => {
     if (inNogo && !wasInNogo.current) {
       cue('urgent');
-      app.toast("You're in a no-go area. Get out safely.", 'urgent', 5000);
+      // With the phone locked (Android app): the banner can't be seen, so a notification that buzzes.
+      nativeAlert('Tag Quest: no-go area', "You're in a no-go area. Get out safely.", 'zone');
     }
     wasInNogo.current = inNogo;
   }, [inNogo]);
@@ -186,6 +192,14 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
           setReady(true);
         }}
         onMoveStart={() => setFollow(false)}
+        onClick={
+          placingSafe
+            ? (ll) => {
+                setPlacingSafe(false);
+                void act(s, { t: 'safeDrop', at: ll }, false);
+              }
+            : undefined
+        }
       />
 
       {/* ---------- top card ---------- */}
@@ -264,6 +278,36 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
             <Icon name="pause" size={18} /> Paused by the host. Stay where you are.
           </div>
         )}
+        {placingSafe && (
+          <div class="banner b-good safe-placing">
+            <span>
+              <Icon name="safe" size={18} /> Tap the map to drop a safe spot.
+            </span>
+            <button class="link-btn" style="pointer-events:auto" onClick={() => setPlacingSafe(false)}>
+              Cancel
+            </button>
+          </div>
+        )}
+        {y.safe?.untilG != null && alive && (
+          <div class="banner b-good">
+            <Icon name="safe" size={18} /> SAFE: nobody can tag you here. <b>Move on in {fmtClock(y.safe.untilG - g)}</b>
+          </div>
+        )}
+        {y.safe?.over && alive && (
+          <div class="banner b-urgent">
+            <Icon name="safe" size={18} /> {undercover ? 'Safe time is up. Leave the safe zone.' : 'Safe time is up. Taggers can see you: leave the safe zone!'}
+          </div>
+        )}
+        {y.safe?.coolG != null && alive && (
+          <div class="banner b-warn">
+            <Icon name="safe" size={18} /> No cover here yet. <b>Safe again in {fmtClock(y.safe.coolG - g)}</b>
+          </div>
+        )}
+        {v.safeDrops.length > 0 && !y.safe && !placingSafe && (
+          <div class="banner b-info">
+            <Icon name="safe" size={18} /> Safe spot on the map <b>{fmtClock(v.safeDrops[0].endsG - g)} left</b>
+          </div>
+        )}
         {inNogo && (
           <div class="banner b-urgent">
             <Icon name="nogo" size={18} /> NO-GO AREA. Leave it the way you came in, safely.
@@ -332,7 +376,7 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
             {unread > 0 && <span class="badge">{unread > 9 ? '9+' : unread}</span>}
           </button>
           <div class="dock-main">
-            <MainAction s={s} v={v} g={g} openCode={() => setSheet('code')} openAgent={() => setSheet('agent')} />
+            <MainAction v={v} g={g} openCode={() => setSheet('code')} openMyQr={() => setSheet('myqr')} openAgent={() => setSheet('agent')} />
           </div>
           <button class="dock-btn" onClick={() => setSheet('menu')} aria-label="Menu">
             <Icon name="dots" />
@@ -343,7 +387,8 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
 
       {radioOpen && <RadioSheet s={s} v={v} call={call} onClose={() => setRadioOpen(false)} />}
       {sheet === 'help' && <HelpSheet s={s} v={v} onClose={() => setSheet(null)} />}
-      {sheet === 'code' && <CodeSheet s={s} v={v} g={g} onClose={() => setSheet(null)} />}
+      {sheet === 'code' && <ScanSheet s={s} v={v} g={g} onClose={() => setSheet(null)} />}
+      {sheet === 'myqr' && <MyQrSheet v={v} onClose={() => setSheet(null)} />}
       {sheet === 'agent' && <AgentSheet s={s} v={v} g={g} onClose={() => setSheet(null)} />}
       {sheet === 'powers' && <PowersSheet s={s} v={v} onClose={() => setSheet(null)} />}
       {sheet === 'players' && <PlayersSheet s={s} v={v} onClose={() => setSheet(null)} />}
@@ -383,6 +428,17 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
               >
                 Hold to call a huddle ({y.huddlesLeft} left)
               </HoldButton>
+            )}
+            {isHost && v.phase === 'hunt' && !v.paused && (v.safeDropsLeft ?? 0) > 0 && v.safeDrops.length === 0 && (
+              <button
+                class="menu-item"
+                onClick={() => {
+                  setSheet(null);
+                  setPlacingSafe(true);
+                }}
+              >
+                <Icon name="safe" /> Drop a safe spot <small>{v.safeDropsLeft} left this round</small>
+              </button>
             )}
             {isHost && !v.paused && v.phase !== 'huddle' && (
               <button
@@ -453,23 +509,20 @@ function latestPerRunner(v: PlayerView) {
 }
 
 // ---------- the main button ----------
-function MainAction({ s, v, g, openCode, openAgent }: { s: SessionBase; v: PlayerView; g: number; openCode: () => void; openAgent: () => void }) {
+function MainAction({ v, g, openCode, openMyQr, openAgent }: { v: PlayerView; g: number; openCode: () => void; openMyQr: () => void; openAgent: () => void }) {
   const role = roleOf(v);
   const y = v.you;
-  const rule = v.settings.tagRule;
   if (role.key === 'runner') {
-    if (rule === 'code') return <div class="tagcode-big">Tag code <b>{y.tagCode}</b></div>;
     return (
-      <HoldButton icon="tag" onHold={() => void act(s, { t: 'tagged' }, false)} disabled={v.phase !== 'hunt' || !!v.paused}>
-        {v.phase === 'headstart' ? 'Head start: hide!' : 'Hold if you got tagged'}
-      </HoldButton>
+      <Btn kind="runner" icon="tag" onClick={openCode} disabled={v.phase !== 'hunt' || !!v.paused}>
+        {v.phase === 'headstart' ? 'Head start: hide!' : 'Got tagged? Scan'}
+      </Btn>
     );
   }
   if (role.key === 'tagger') {
-    if (rule === 'confirm') return <div class="dock-note">Tag a runner. They confirm it on their phone.</div>;
     return (
-      <Btn kind="tagger" icon="tag" onClick={openCode} disabled={v.phase !== 'hunt'}>
-        {v.phase === 'headstart' ? 'Wait for the hunt' : 'Enter tag code'}
+      <Btn kind="tagger" icon="tag" onClick={openMyQr} disabled={!y.tagCode}>
+        {v.phase === 'headstart' ? 'Your tag QR' : 'Show tag QR'}
       </Btn>
     );
   }
@@ -497,12 +550,6 @@ function Extras({ s, v, g, fix, onPowers }: { s: SessionBase; v: PlayerView; g: 
   const role = roleOf(v);
   const units = v.settings.units;
   const items: JSX.Element[] = [];
-  if (role.key === 'runner' && v.settings.tagRule === 'both' && y.tagCode)
-    items.push(
-      <span class="xchip">
-        Tag code <b>{y.tagCode}</b>
-      </span>,
-    );
   if ((role.key === 'crew' || role.key === 'ghost' || role.key === 'agent') && fix) {
     const open = v.quests.filter((q) => !q.done);
     const near = open.map((q) => ({ q, d: haversine(fix, q.at) })).sort((a, b) => a.d - b.d)[0];
@@ -549,46 +596,122 @@ function Extras({ s, v, g, fix, onPowers }: { s: SessionBase; v: PlayerView; g: 
 }
 
 // ---------- sheets ----------
-function CodeSheet({ s, v, g, onClose }: { s: SessionBase; v: PlayerView; g: number; onClose: () => void }) {
+function Keypad({ value, disabled, onChange }: { value: string; disabled: boolean; onChange: (v: string) => void }) {
+  return (
+    <>
+      <div class="code-slots" aria-live="polite">
+        {[0, 1, 2].map((i) => (
+          <span class={`slot ${value[i] ? 'filled' : ''}`}>{value[i] ?? ''}</span>
+        ))}
+      </div>
+      <div class="keypad">
+        {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'].map((k) =>
+          k === '' ? (
+            <span />
+          ) : (
+            <button class="key" disabled={disabled} onClick={() => onChange(k === '⌫' ? value.slice(0, -1) : (value + k).slice(0, 3))}>
+              {k}
+            </button>
+          ),
+        )}
+      </div>
+    </>
+  );
+}
+
+/** Runner: scan the tagger's QR code to confirm the tag, or type the PIN under it. */
+function ScanSheet({ s, v, g, onClose }: { s: SessionBase; v: PlayerView; g: number; onClose: () => void }) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
+  const [cam, setCam] = useState<'starting' | 'on' | 'off'>(cameraSupported() ? 'starting' : 'off');
+  const video = useRef<HTMLVideoElement>(null);
+  const busyRef = useRef(false);
+  const lastBad = useRef('');
   const locked = v.you.codeLockG != null && v.you.codeLockG > g;
-  const submit = async (c: string) => {
+  const lockedRef = useRef(locked);
+  lockedRef.current = locked;
+
+  const submit = async (c: string, qr: boolean) => {
+    if (busyRef.current || lockedRef.current) return;
+    busyRef.current = true;
     setBusy(true);
-    const r = await act(s, { t: 'tagCode', code: c }, false);
+    const r = await act(s, { t: 'scanTag', code: c, qr }, false);
+    busyRef.current = false;
     setBusy(false);
     if (r.ok) {
       cue('tag');
       onClose();
     } else setCode('');
+    return r;
   };
-  const press = (d: string) => {
+
+  useEffect(() => {
+    if (cam !== 'starting' || !video.current) return;
+    let scan: { stop(): void } | null = null;
+    let dead = false;
+    startQrScan(video.current, (text) => {
+      const pin = pinFromQr(text);
+      // The same wrong code stays in view: only report it once.
+      if (!pin || pin === lastBad.current) return;
+      void submit(pin, true).then((r) => {
+        if (r && !r.ok) lastBad.current = pin;
+      });
+    })
+      .then((sc) => {
+        if (dead) sc.stop();
+        else {
+          scan = sc;
+          setCam('on');
+        }
+      })
+      .catch(() => !dead && setCam('off'));
+    return () => {
+      dead = true;
+      scan?.stop();
+    };
+  }, []);
+
+  const type = (n: string) => {
     if (busy || locked) return;
-    const n = (code + d).slice(0, 3);
     setCode(n);
-    if (n.length === 3) void submit(n);
+    if (n.length === 3) void submit(n, false);
   };
   return (
-    <Sheet title="Enter the runner's tag code" onClose={onClose}>
-      <div class="code-entry">
-        <div class="code-slots" aria-live="polite">
-          {[0, 1, 2].map((i) => (
-            <span class={`slot ${code[i] ? 'filled' : ''}`}>{code[i] ?? ''}</span>
-          ))}
-        </div>
+    <Sheet title="Scan the tagger's QR" onClose={onClose}>
+      <div class="scan">
+        {cam !== 'off' ? (
+          <div class="scan-view">
+            <video ref={video} muted playsInline />
+            <span class="scan-frame" />
+          </div>
+        ) : (
+          <p class="muted small scan-nocam">Camera not available. Type their PIN.</p>
+        )}
         {locked && <p class="form-error">Too many wrong codes. Try again in {fmtClock(v.you.codeLockG! - g)}.</p>}
-        <div class="keypad">
-          {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'].map((k) =>
-            k === '' ? (
-              <span />
-            ) : (
-              <button class="key" disabled={busy || locked} onClick={() => (k === '⌫' ? setCode(code.slice(0, -1)) : press(k))}>
-                {k}
-              </button>
-            ),
-          )}
+        <p class="scan-or">Or type the PIN under their QR</p>
+        <div class="code-entry">
+          <Keypad value={code} disabled={busy || locked} onChange={type} />
         </div>
-        <p class="muted small">Ask the runner you caught to show you the code on their screen.</p>
+      </div>
+    </Sheet>
+  );
+}
+
+/** Tagger: the QR code the runner scans, with the PIN under it as a backup. */
+function MyQrSheet({ v, onClose }: { v: PlayerView; onClose: () => void }) {
+  const pin = v.you.tagCode;
+  // Close by itself once this tagger is no longer tagging (round over, caught in another mode).
+  useEffect(() => {
+    if (!pin) onClose();
+  }, [pin]);
+  if (!pin) return null;
+  return (
+    <Sheet title="Your tag QR" onClose={onClose}>
+      <div class="myqr">
+        <QrCode text={tagQrText(pin)} size={248} />
+        <div class="myqr-pin">
+          PIN <b>{pin}</b>
+        </div>
       </div>
     </Sheet>
   );
@@ -699,6 +822,11 @@ function PlayersSheet({ s, v, onClose }: { s: SessionBase; v: PlayerView; onClos
                     </span>
                     <span class="pr-side">
                       {p.tags > 0 && <span class="pill">{p.tags} tag{p.tags === 1 ? '' : 's'}</span>}
+                      {isHost && p.battery != null && p.battery <= 20 && (
+                        <span class={`pill pill-battery ${p.battery <= 10 ? 'low' : ''}`} title="Battery">
+                          <Icon name="battery" size={13} /> {p.battery}%
+                        </span>
+                      )}
                       <span class={`pill st-${p.status}`}>{p.status === 'free' ? (p.help ? 'Needs help' : p.infected ? 'Infected' : 'In') : p.status === 'caught' ? 'Out' : p.status === 'ghost' ? 'Ghost' : 'Left'}</span>
                       <span class={`conn-dot ${p.connected ? 'on' : ''}`} />
                     </span>

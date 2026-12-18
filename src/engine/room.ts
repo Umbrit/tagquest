@@ -24,9 +24,10 @@ import type {
   Settings,
   Standing,
   Team,
+  ZoneShape,
 } from './types';
 import { Rng, randomSeed } from './rng';
-import { defaultSettings, mergeSettings, MAX_PLAYERS_RELAY, validZone } from './settings';
+import { defaultSettings, isSmallGroup, mergeSettings, MAX_PLAYERS_RELAY, tuneForPlayers, tuningNote, validZone } from './settings';
 import { buildZoneSchedule, isInside, randomPointInside, zoneAt, zoneLabel, zoneRadius } from './zone';
 import { haversine, offset, formatDistance } from './geo';
 import { PLAYER_COLOURS, QUEST_NAMES, cleanName, cleanText } from './words';
@@ -54,9 +55,18 @@ export const RULES = {
   /** Wrong tag codes in a row before code entry locks, and for how long. */
   codeTries: 3,
   codeLockSec: 60,
+  /** A typed tag PIN only counts if the runner and tagger are this close (plus GPS slack). A QR scan needs no check. */
+  pinTagRangeM: 30,
   /** A round counts towards the season with at least this many players and this many minutes of hunting. */
   seasonMinPlayers: 2,
   seasonMinHuntMin: 3,
+  /** Safe zones: a runner inside can't be tagged for this long per visit, then must leave; after leaving, cover returns after the cooldown. */
+  safeStaySec: 60,
+  safeCooldownSec: 120,
+  /** Safe spots the host drops mid-round: this big, lasting this long, this many per round, one at a time. */
+  safeDropRadiusM: 30,
+  safeDropLastsMin: 3,
+  safeDropsPerRound: 3,
 } as const;
 
 /** Points at the end of a round. */
@@ -197,6 +207,7 @@ export class GameRoom {
     r.rng = new Rng(state.rng);
     r.maxPlayers = maxPlayers;
     if (!Array.isArray(state.settings.nogo)) state.settings.nogo = [];
+    if (!Array.isArray(state.settings.safe)) state.settings.safe = [];
     // Bots were removed: in a game saved with bots, they count as having left.
     for (const p of Object.values(state.players)) {
       if (p.id.startsWith('bot-') && p.status !== 'left') {
@@ -223,6 +234,10 @@ export class GameRoom {
   }
   get settings() {
     return this.s.settings;
+  }
+  /** The rules this round plays with: the host's settings, tuned for small groups. */
+  get roundRules() {
+    return tuneForPlayers(this.s.settings, this.s.roundPlayers);
   }
   get headMs() {
     return Math.round(this.s.settings.headStartMin * MIN);
@@ -476,6 +491,8 @@ export class GameRoom {
         return this.selfReportTag(p, now);
       case 'tagCode':
         return this.codeTag(p, cmd.code, now);
+      case 'scanTag':
+        return this.scanTag(p, cmd.code, !!cmd.qr, now);
       case 'utag':
         return this.agentTag(p, cmd.target, now);
       case 'undoTag': {
@@ -517,6 +534,8 @@ export class GameRoom {
       }
       case 'battery':
         return this.battery(p, cmd.pct, !!cmd.charging, now);
+      case 'safeDrop':
+        return needHost() ?? this.safeDrop(cmd.at, now);
       case 'rematch': {
         const e = needHost();
         if (e) return e;
@@ -559,6 +578,8 @@ export class GameRoom {
     }
 
     this.s.round++;
+    this.s.roundPlayers = parts.length;
+    const rules = this.roundRules;
     this.s.startedAt = now;
     this.s.pausedMs = 0;
     this.s.paused = undefined;
@@ -593,7 +614,11 @@ export class GameRoom {
       p.huddlesLeft = s.undercover.huddles;
       p.lastTagG = undefined;
       p.codeMisses = [];
+      this.clearSafe(p);
+      p.safeCoolG = undefined;
     }
+    this.s.safeDrops = [];
+    this.s.safeDropsUsed = 0;
 
     if (s.mode === 'undercover') this.assignUndercover(parts);
     else this.assignTeams(parts);
@@ -608,7 +633,7 @@ export class GameRoom {
       p.tagCode = code;
     }
 
-    this.s.zoneStages = buildZoneSchedule({ settings: s, headMs: this.headMs, roundMs: this.roundMs, seed: Math.floor(this.rng.next() * 2 ** 31) });
+    this.s.zoneStages = buildZoneSchedule({ settings: rules, headMs: this.headMs, roundMs: this.roundMs, seed: Math.floor(this.rng.next() * 2 ** 31) });
     if (s.mode === 'undercover') this.placeQuests();
     if (s.drops && s.mode !== 'undercover') this.s.nextDropG = this.headMs + RULES.dropFirstMin * MIN;
     else this.s.nextDropG = undefined;
@@ -617,10 +642,12 @@ export class GameRoom {
     this.s.phase = this.headMs > 0 ? 'headstart' : 'hunt';
     const nT = parts.filter((p) => p.team === 'tagger').length;
     const nR = parts.filter((p) => p.team === 'runner').length;
+    const small = tuningNote(s, parts.length);
     if (s.mode === 'undercover') {
-      this.addFeed({ kind: 'phase', to: 'all', text: `Round ${this.s.round}: Undercover. ${parts.length} players, ${s.undercover.quests} quests. Trust nobody.`, alert: true, tone: 'info' }, now);
+      this.addFeed({ kind: 'phase', to: 'all', text: `Round ${this.s.round}: Undercover. ${parts.length} players, ${this.s.quests.length || rules.undercover.quests} quests. Trust nobody.`, alert: true, tone: 'info' }, now);
+      if (small) this.addFeed({ kind: 'phase', to: 'all', text: small }, now);
     } else {
-      this.addFeed({ kind: 'phase', to: 'all', text: `Round ${this.s.round}: ${nT} tagger${nT === 1 ? '' : 's'} vs ${nR} runner${nR === 1 ? '' : 's'}.` }, now);
+      this.addFeed({ kind: 'phase', to: 'all', text: `Round ${this.s.round}: ${nT} tagger${nT === 1 ? '' : 's'} vs ${nR} runner${nR === 1 ? '' : 's'}.${small ? ` ${small}` : ''}` }, now);
       if (this.headMs > 0) {
         this.addFeed({ kind: 'phase', to: 'team:runner', text: `Head start! You have ${minutes(s.headStartMin)} to hide. Go!`, alert: true, tone: 'good' }, now);
         this.addFeed({ kind: 'phase', to: 'team:tagger', text: `Runners have a ${minutes(s.headStartMin)} head start. Wait here, no peeking.`, alert: true, tone: 'info' }, now);
@@ -631,7 +658,7 @@ export class GameRoom {
   }
 
   private firstPingG(): number {
-    const every = this.s.settings.pingMin * MIN;
+    const every = this.roundRules.pingMin * MIN;
     return this.headMs > 0 ? this.headMs : every;
   }
 
@@ -670,7 +697,7 @@ export class GameRoom {
 
   private placeQuests() {
     const z = this.s.settings.zone;
-    const count = this.s.settings.undercover.quests;
+    const count = this.roundRules.undercover.quests;
     const names = this.rng.shuffle([...QUEST_NAMES]);
     const spots: QuestSpot[] = [];
     const r = zoneRadius(z);
@@ -719,7 +746,11 @@ export class GameRoom {
       p.agent = false;
       p.powers = [];
       p.effects = {};
+      this.clearSafe(p);
+      p.safeCoolG = undefined;
     }
+    this.s.safeDrops = [];
+    this.s.safeDropsUsed = 0;
     this.s.phase = 'lobby';
     this.s.startedAt = undefined;
     this.s.paused = undefined;
@@ -763,6 +794,7 @@ export class GameRoom {
     if (this.s.phase === 'headstart') return { ok: false, error: 'headstart', msg: "Taggers can't tag during the head start." };
     if (this.s.phase !== 'hunt' || this.s.paused) return this.notRunning();
     if (p.team !== 'runner' || p.status !== 'free') return { ok: false, error: 'not-runner' };
+    if (this.isSafe(p, now)) return { ok: false, error: 'safe', msg: "You're in a safe zone, so that tag doesn't count." };
     const by = this.nearestTagger(p.fix, now);
     this.catch(p, by, 'confirm', now);
     return { ok: true };
@@ -783,8 +815,35 @@ export class GameRoom {
       this.touch();
       return { ok: false, error: 'bad-code', msg: 'No free runner has that code.' };
     }
+    if (this.isSafe(target, now)) return { ok: false, error: 'safe', msg: `${target.name} is in a safe zone. Tag them once they leave.` };
     this.catch(target, p, 'code', now);
     return { ok: true, msg: `You tagged ${target.name}!` };
+  }
+
+  /** The runner scans the tagger's QR code, or types the PIN under it. Typed PINs need the two phones to be close. */
+  private scanTag(p: PlayerState, code: string, qr: boolean, now: number): CommandResult {
+    if (this.undercover) return { ok: false, error: 'mode', msg: 'In Undercover, agents tag in secret.' };
+    if (this.s.phase === 'headstart') return { ok: false, error: 'headstart', msg: "Taggers can't tag during the head start." };
+    if (this.s.phase !== 'hunt' || this.s.paused) return this.notRunning();
+    if (p.team !== 'runner' || p.status !== 'free') return { ok: false, error: 'not-runner' };
+    const g = this.gameNow(now);
+    p.codeMisses = (p.codeMisses || []).filter((m) => g - m < CODE_LOCK_MS);
+    if (p.codeMisses.length >= RULES.codeTries) return { ok: false, error: 'locked', msg: 'Too many wrong codes. Wait a moment.' };
+    const clean = String(code || '').replace(/\D/g, '');
+    const tagger = /^\d{3}$/.test(clean) ? this.players().find((t) => t.team === 'tagger' && t.status === 'free' && !t.spectator && t.tagCode === clean) : undefined;
+    if (!tagger) {
+      p.codeMisses.push(g);
+      this.touch();
+      return { ok: false, error: 'bad-code', msg: qr ? "That QR code isn't from a tagger in this round." : 'No tagger has that PIN.' };
+    }
+    if (!qr && p.fix && tagger.fix && now - p.fix.t <= FRESH_FIX_MS && now - tagger.fix.t <= FRESH_FIX_MS) {
+      const d = haversine(p.fix, tagger.fix);
+      const range = RULES.pinTagRangeM + Math.min(30, (p.fix.acc + tagger.fix.acc) / 2);
+      if (d > range) return { ok: false, error: 'too-far', msg: `${tagger.name} is ${Math.round(d)} m away. Tags only count up close.` };
+    }
+    if (this.isSafe(p, now)) return { ok: false, error: 'safe', msg: "You're in a safe zone, so that tag doesn't count." };
+    this.catch(p, tagger, 'scan', now);
+    return { ok: true, msg: `${tagger.name} tagged you.` };
   }
 
   private agentTag(p: PlayerState, targetId: string, now: number): CommandResult {
@@ -800,6 +859,7 @@ export class GameRoom {
     const range = this.s.settings.undercover.tagRangeM + Math.min(20, (p.fix.acc + t.fix.acc) / 2);
     const d = haversine(p.fix, t.fix);
     if (d > range) return { ok: false, error: 'too-far', msg: `Too far away (${Math.round(d)} m). Get within ${this.s.settings.undercover.tagRangeM} m.` };
+    if (this.isSafe(t, now)) return { ok: false, error: 'safe', msg: `${t.name} is in a safe zone.` };
     p.lastTagG = g;
     this.catch(t, p, 'agent', now);
     return { ok: true, msg: `You secretly tagged ${t.name}.` };
@@ -818,6 +878,7 @@ export class GameRoom {
     r.exposed = false;
     r.outSinceG = undefined;
     r.help = false;
+    this.clearSafe(r);
     if (by && how !== 'zone' && how !== 'host' && how !== 'vote') by.tags++;
     const byName = by ? by.name : 'a tagger';
     const mode = this.s.settings.mode;
@@ -982,7 +1043,7 @@ export class GameRoom {
       // Say on the card when this vote decides the round (the results follow the card).
       const agents = this.freeAgents().length;
       const crew = this.freeRunners().length;
-      if (agents === 0 || crew === 0 || agents >= crew) h.result.final = true;
+      if (agents === 0 || crew === 0 || (!isSmallGroup(this.s.roundPlayers ?? 0) && agents >= crew)) h.result.final = true;
     } else this.addFeed({ kind: 'huddle', to: 'all', text: tie ? 'Tied vote. Nobody was voted out.' : 'Skipped. Nobody was voted out.', alert: true, tone: 'info' }, now);
     this.touch();
   }
@@ -1062,7 +1123,7 @@ export class GameRoom {
   }
 
   private scheduleNextPing(fromG: number) {
-    const s = this.s.settings;
+    const s = this.roundRules;
     if (s.pingMin <= 0) {
       this.s.nextPingG = undefined;
       return;
@@ -1143,6 +1204,7 @@ export class GameRoom {
         }
       }
       this.checkZone(now, g);
+      this.checkSafe(now, g);
       this.checkDrops(now, g);
       this.checkQuests(now, g);
       // Sonar/radar expiry doesn't need events; views compute it.
@@ -1189,6 +1251,108 @@ export class GameRoom {
         this.catch(r, undefined, 'zone', now);
       }
     }
+  }
+
+  // ---------- safe zones ----------
+  /** Every safe area right now: the host's placed ones and live dropped ones. */
+  safeAreas(g: number): ZoneShape[] {
+    const out: ZoneShape[] = [...(this.s.settings.safe ?? [])];
+    for (const d of this.s.safeDrops ?? []) if (d.endsG > g) out.push({ kind: 'circle', c: d.at, r: d.r });
+    return out;
+  }
+
+  private inSafeArea(p: PlayerState, now: number, g: number): boolean {
+    if (!p.fix || now - p.fix.t > FRESH_FIX_MS) return false;
+    const fix = p.fix;
+    return this.safeAreas(g).some((z) => isInside(z, fix, Math.min(10, fix.acc)));
+  }
+
+  private clearSafe(p: PlayerState) {
+    p.safeState = undefined;
+    p.safeSinceG = undefined;
+  }
+
+  /** Update one runner's safe-zone state from their latest position. */
+  private updateSafe(r: PlayerState, now: number, g: number) {
+    const stayMs = RULES.safeStaySec * 1000;
+    if (this.s.phase !== 'hunt' || r.status !== 'free' || r.team !== 'runner' || r.agent) {
+      if (r.safeState) {
+        this.clearSafe(r);
+        this.touch();
+      }
+      return;
+    }
+    const inside = this.inSafeArea(r, now, g);
+    if (!inside) {
+      if (r.safeState === 'in' || r.safeState === 'over') {
+        if (r.safeState === 'over' && !this.undercover) this.addFeed({ kind: 'zone', to: 'team:tagger', text: `${r.name} left the safe zone.` }, now);
+        r.safeCoolG = g + RULES.safeCooldownSec * 1000;
+      }
+      if (r.safeState) {
+        this.clearSafe(r);
+        this.touch();
+      }
+      return;
+    }
+    if (!r.safeState) {
+      if (r.safeCoolG != null && g < r.safeCoolG) {
+        r.safeState = 'cool';
+        this.addFeed({ kind: 'warn', to: r.id, text: `No cover yet: safe zones protect you again in ${minutes((r.safeCoolG - g) / MIN)}.`, alert: true, tone: 'urgent' }, now);
+      } else {
+        r.safeState = 'in';
+        r.safeSinceG = g;
+        this.addFeed({ kind: 'zone', to: r.id, text: `Safe zone: nobody can tag you here for ${minutes(RULES.safeStaySec / 60)}.`, alert: true, tone: 'good' }, now);
+      }
+      this.touch();
+      return;
+    }
+    if (r.safeState === 'in' && r.safeSinceG != null && g - r.safeSinceG >= stayMs) {
+      r.safeState = 'over';
+      this.addFeed(
+        { kind: 'warn', to: r.id, text: this.undercover ? "Safe time's up! You can be tagged here now. Move on." : "Safe time's up! Taggers can see you live and tag you until you leave.", alert: true, tone: 'urgent' },
+        now,
+      );
+      if (!this.undercover) this.addFeed({ kind: 'zone', to: 'team:tagger', text: `${r.name} stayed too long in a safe zone: showing live on your map.`, alert: true, tone: 'info' }, now);
+      this.touch();
+    }
+  }
+
+  /** True when a runner can't be tagged right now because they're inside a safe zone (checked fresh). */
+  isSafe(r: PlayerState, now: number): boolean {
+    const g = this.gameNow(now);
+    this.updateSafe(r, now, g);
+    return r.safeState === 'in';
+  }
+
+  private checkSafe(now: number, g: number) {
+    const drops = this.s.safeDrops ?? [];
+    const live = drops.filter((d) => d.endsG > g);
+    if (live.length !== drops.length) {
+      this.s.safeDrops = live;
+      this.addFeed({ kind: 'zone', to: 'all', text: 'The safe spot is gone.', tone: 'info' }, now);
+      this.touch();
+    }
+    for (const r of this.players()) if (r.safeState || (r.team === 'runner' && r.status === 'free')) this.updateSafe(r, now, g);
+  }
+
+  private safeDrop(at: LatLng, now: number): CommandResult {
+    if (this.s.phase !== 'hunt') return { ok: false, error: 'not-hunt', msg: 'Safe spots can be dropped during the chase.' };
+    if (!at || !isFinite(at.lat) || !isFinite(at.lng)) return { ok: false, error: 'bad' };
+    const g = this.gameNow(now);
+    const used = this.s.safeDropsUsed ?? 0;
+    if (used >= RULES.safeDropsPerRound) return { ok: false, error: 'none-left', msg: `That's all ${RULES.safeDropsPerRound} safe spots for this round.` };
+    if ((this.s.safeDrops ?? []).some((d) => d.endsG > g)) return { ok: false, error: 'one-at-a-time', msg: 'One safe spot at a time. Wait for this one to go.' };
+    const zone = zoneAt(this.s.zoneStages, g).cur;
+    if (zone.kind !== 'none' && !isInside(zone, at)) return { ok: false, error: 'outside', msg: 'Drop it inside the zone.' };
+    const spot = { lat: +at.lat, lng: +at.lng };
+    this.s.safeDrops = [{ id: this.nextId('s'), at: spot, r: RULES.safeDropRadiusM, endsG: g + RULES.safeDropLastsMin * MIN }];
+    this.s.safeDropsUsed = used + 1;
+    this.addFeed(
+      { kind: 'zone', to: 'all', text: `The host dropped a safe spot for ${minutes(RULES.safeDropLastsMin)}. Runners there can't be tagged for ${minutes(RULES.safeStaySec / 60)}.`, alert: true, tone: 'info' },
+      now,
+    );
+    this.touch();
+    return { ok: true };
   }
 
   private checkDrops(now: number, g: number) {
@@ -1287,8 +1451,10 @@ export class GameRoom {
     if (this.undercover) {
       const agents = this.freeAgents().length;
       const crew = this.freeRunners().length;
+      // A small crew can still win on quests when it's down to one against one, so agents must catch everyone.
+      const sweepNeeded = isSmallGroup(this.s.roundPlayers ?? 0);
       if (agents === 0) this.finish(now, 'crew', 'votes');
-      else if (crew === 0 || agents >= crew) this.finish(now, 'agents', 'agents');
+      else if (crew === 0 || (!sweepNeeded && agents >= crew)) this.finish(now, 'agents', 'agents');
       return;
     }
     const runners = this.players().filter((p) => p.team === 'runner' && p.status === 'free');
@@ -1433,7 +1599,8 @@ export class GameRoom {
       : this.s.settings.zone.kind !== 'none'
         ? [{ t: 0, shape: this.s.settings.zone }]
         : [];
-    return { round: this.s.round, mode: this.s.settings.mode, start, end: r.endedAt, headSec: Math.round(this.headMs / 1000), players, tags, zones };
+    const nogo = this.s.settings.nogo?.length ? this.s.settings.nogo : undefined;
+    return { round: this.s.round, mode: this.s.settings.mode, start, end: r.endedAt, headSec: Math.round(this.headMs / 1000), players, tags, zones, ...(nogo ? { nogo } : {}) };
   }
 
   // ---------- visibility ----------
@@ -1534,7 +1701,7 @@ export class GameRoom {
         }
         if (p.status !== 'free') continue;
         if (p.team === me.team) push(p, 'team');
-        else if (me.team === 'tagger' && p.team === 'runner' && p.exposed) push(p, 'exposed');
+        else if (me.team === 'tagger' && p.team === 'runner' && (p.exposed || p.safeState === 'over')) push(p, 'exposed');
         else if (me.team === 'runner' && p.team === 'tagger' && me.effects.radarUntilG != null && g < me.effects.radarUntilG) push(p, 'radar');
       }
     }
@@ -1596,7 +1763,7 @@ export class GameRoom {
         team: me?.team ?? null,
         status: me?.status ?? 'left',
         pref: me?.pref ?? 'random',
-        tagCode: me && me.team === 'runner' && !this.undercover ? me.tagCode : undefined,
+        tagCode: me && me.team && me.status === 'free' && !this.undercover ? me.tagCode : undefined,
         outOfZone:
           me?.outSinceG != null
             ? {
@@ -1620,6 +1787,14 @@ export class GameRoom {
         tags: me?.tags ?? 0,
         sonarM,
         codeLockG: codeMisses.length >= RULES.codeTries ? codeMisses[0] + CODE_LOCK_MS : undefined,
+        safe:
+          me?.safeState === 'in' && me.safeSinceG != null
+            ? { untilG: me.safeSinceG + RULES.safeStaySec * 1000 }
+            : me?.safeState === 'over'
+              ? { over: true }
+              : me?.safeState === 'cool' && me.safeCoolG != null
+                ? { coolG: me.safeCoolG }
+                : undefined,
       },
       timers: {
         headEndG: this.s.startedAt != null ? this.headMs : undefined,
@@ -1634,6 +1809,8 @@ export class GameRoom {
       feed,
       drops: this.playing ? this.s.drops.map((d) => ({ ...d })) : [],
       quests: this.undercover && (this.playing || over) ? this.s.quests.map((q) => ({ ...q })) : [],
+      safeDrops: this.playing ? (this.s.safeDrops ?? []).filter((d) => d.endsG > g).map((d) => ({ ...d, at: { ...d.at } })) : [],
+      safeDropsLeft: id === this.s.hostId && this.playing ? Math.max(0, RULES.safeDropsPerRound - (this.s.safeDropsUsed ?? 0)) : undefined,
       huddle,
       result: this.s.result,
       counts: {
@@ -1664,6 +1841,8 @@ export function describeCatch(how: CaughtHow | undefined): string {
       return 'tagged';
     case 'code':
       return 'tagged by code';
+    case 'scan':
+      return 'tagged';
     case 'zone':
       return 'out of zone';
     case 'host':

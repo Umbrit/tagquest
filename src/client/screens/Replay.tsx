@@ -69,11 +69,29 @@ export function ReplayView({ replay: r, nogo, onClose }: { replay: Replay; nogo?
     const zone = [...r.zones].reverse().find((z) => z.t <= t)?.shape ?? r.zones[0]?.shape ?? null;
     m.setData('tq-zone', zoneFC(zone));
     m.setData('tq-mask', maskFC(zone));
-    m.setData('tq-nogo', nogoFC(nogo));
+    m.setData('tq-nogo', nogoFC(r.nogo ?? nogo));
     const shown = focus ? r.players.filter((p) => p.pid === focus) : r.players;
+    // In Infection a tagged runner joins the hunt: the rest of their route turns tagger pink.
+    const infectedAt = (pid: string) => (r.mode === 'infection' ? caughtAt.get(pid) : undefined);
+    const ll = (x: [number, number, number]) => ({ lat: x[1], lng: x[2] });
     m.setData(
       'tq-trail',
-      trailFC(shown.map((p) => ({ pts: p.pts.filter((x) => x[0] <= t).map((x) => ({ lat: x[1], lng: x[2] })), color: p.team === 'tagger' || p.agent ? '#FF4F7B' : '#19D3FF' }))),
+      trailFC(
+        shown.flatMap((p) => {
+          const pts = p.pts.filter((x) => x[0] <= t);
+          const base = p.team === 'tagger' || p.agent ? '#FF4F7B' : '#19D3FF';
+          const at = infectedAt(p.pid);
+          if (at == null || at > t) return [{ pts: pts.map(ll), color: base }];
+          const cut = pts.findIndex((x) => x[0] >= at);
+          const before = cut < 0 ? pts : pts.slice(0, cut);
+          const after = cut < 0 ? [] : pts.slice(cut);
+          const here = posAt(p.pts, at);
+          return [
+            { pts: [...before.map(ll), ...(here ? [here] : [])], color: base },
+            { pts: [...(here ? [here] : []), ...after.map(ll)], color: '#FF4F7B' },
+          ];
+        }),
+      ),
     );
     const now = Date.now();
     const live: LivePos[] = [];
@@ -83,7 +101,8 @@ export function ReplayView({ replay: r, nogo, onClose }: { replay: Replay; nogo?
       // In Classic and Surge a tagged runner is out: their pin goes, the tag mark stays.
       if (at && !(out && (r.mode === 'classic' || r.mode === 'surge'))) live.push({ pid: p.pid, lat: at.lat, lng: at.lng, acc: 5, t: now, why: 'everyone' });
     }
-    m.setData('tq-players', playersFC(live, people, '', now));
+    const teamNow = people.map((p) => (infectedAt(p.id) != null && infectedAt(p.id)! <= t ? ({ ...p, team: 'tagger' } as PublicPlayer) : p));
+    m.setData('tq-players', playersFC(live, teamNow, '', now));
     const byId = new Map(r.players.map((p) => [p.pid, p]));
     m.setData(
       'tq-marks',
