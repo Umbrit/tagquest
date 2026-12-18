@@ -33,6 +33,8 @@ jobs:
         run: NODE_PATH="$(npm root -g)" node e2e/features.mjs
       - name: Browser test (17 Dec audit fixes)
         run: NODE_PATH="$(npm root -g)" node e2e/audit-dec17.mjs
+      - name: Browser test of our own UK map tiles (cache and backup)
+        run: NODE_PATH="$(npm root -g)" node e2e/tiles.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -7,10 +7,12 @@ import { buildStyle, GAME_SOURCES, UK_MAX_BOUNDS, type GameSource, type MapTheme
 import { boundsOf } from './geojson';
 import { tileUrlOverride } from '../config';
 import { preloadPinDrawings, servePins } from './avatarIcons';
+import { setupUkTiles } from './ukTiles';
 import { AVATAR_URL } from '../brand/avatars';
 import { avatarId } from '../../engine/words';
 
 preloadPinDrawings();
+setupUkTiles();
 
 export interface SelfMarker {
   lat: number;
