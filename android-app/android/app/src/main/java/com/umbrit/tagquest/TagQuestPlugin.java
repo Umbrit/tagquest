@@ -224,8 +224,8 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
 
     /** endsAt (app 1.2.0+): wall-clock ms the "game on" notification counts down to (the head start or round end). */
     private static long endsAt(PluginCall call) {
-        Double d = call.getDouble("endsAt");
-        return d == null || d.isNaN() ? 0 : d.longValue();
+        // A big whole number arrives as a Long, which getDouble() doesn't read: ask the JSON for a long.
+        return Math.max(0, call.getData().optLong("endsAt", 0));
     }
 
     @PluginMethod
