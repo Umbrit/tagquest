@@ -49,6 +49,10 @@ interface TagQuestPlugin {
   voice?(o: { on: boolean }): Promise<{ mic: boolean }>;
   /** App 1.1.0+: a game alert as a pop-up notification while the app is off screen. */
   alert?(o: { title: string; text: string }): Promise<{ shown: boolean }>;
+  /** App 1.2.0+: Android's share sheet for a file the page made (data is base64). */
+  shareFile?(o: { name: string; mime: string; data: string; title?: string; text?: string }): Promise<{ shared: boolean }>;
+  /** App 1.2.0+: save a video into the gallery (Movies/Tag Quest); saved is false on Android 9 and older. */
+  saveVideo?(o: { name: string; mime: string; data: string }): Promise<{ saved: boolean }>;
   addListener(event: 'location', fn: (f: NativeFix) => void): Listener | Promise<Listener>;
 }
 
@@ -62,6 +66,8 @@ export const ANDROID_RELEASES_URL = 'https://github.com/Umbrit/tagquest/releases
 export const MIN_APP_VERSION = 10000;
 /** The first app (1.1.0) that may use the microphone, for team voice chat and the host's broadcasts. */
 export const MIC_APP_VERSION = 10100;
+/** The first app (1.2.0) that can share and save files the page makes (the round recap video). */
+export const SHARE_APP_VERSION = 10200;
 
 let released: Promise<boolean> | null = null;
 
@@ -131,6 +137,15 @@ export async function appNeedsMicUpdate(): Promise<boolean> {
   if (!inAndroidApp()) return false;
   const info = await appInfo();
   return !info || info.versionCode < MIC_APP_VERSION;
+}
+
+/** The app's file sharing (null in a browser, or in an app older than 1.2.0, which can't share files). */
+export async function appFiles(): Promise<{ share: NonNullable<TagQuestPlugin['shareFile']>; save: NonNullable<TagQuestPlugin['saveVideo']> } | null> {
+  const p = nativeApp();
+  if (!p) return null;
+  const info = await appInfo();
+  if (!info || info.versionCode < SHARE_APP_VERSION || !p.shareFile || !p.saveVideo) return null;
+  return { share: (o) => p.shareFile!(o), save: (o) => p.saveVideo!(o) };
 }
 
 /** A game alert as a notification, when the app is off screen (app 1.1.0+; does nothing in a browser). */
