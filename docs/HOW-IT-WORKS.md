@@ -60,6 +60,8 @@ When a round ends, the host's phone sends every phone a **replay** once, in its 
 
 Accounts use Supabase (email and password). When `src/client/account-config.ts` has a project URL and key, the Friends tab offers sign up and sign in, and one row per player (`players`: id, data, updated_at, protected by row level security so only that player can read or change it) holds their profile, settings, round history, friends list and friend key, so everything follows them to a new phone. Games never go through it. With the config empty, accounts are switched off and nothing else changes.
 
+Leaderboards (`supabase/leaderboards.sql`, run once in the SQL editor) add two tables: `lb_players` (the name, character and colour shown on the boards, the friend key so friends can find each other, and a shown flag) and `lb_rounds` (one row per counted round: when it ended and the points). Both are own-row only; a trigger refuses rounds from the future, from before December 2026 and more than 40 a day, and points are capped at 200 a round. Boards are read only through the `leaderboard(period, friends, lim)` function: This week (from Monday 00:00 UK time) or All time, for everyone (top 100) or a list of friend keys, always with the caller's own row. It returns names and points, never ids or friend keys, and other players' rounds reach the Everyone boards an hour after they end. Signed-in phones send new counted rounds after each save to the account (`src/client/leaderboard.ts`).
+
 ## Privacy and data
 
 - **Location** is shared only during a round (head start, hunt, huddles), only with the players the rules allow, and only through encrypted messages that relays don't keep.

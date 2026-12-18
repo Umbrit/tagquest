@@ -186,7 +186,12 @@ await step('the install button shows when the browser offers it', async () => {
 });
 
 // A pretend Supabase (the real one isn't reachable from tests): sign-up, sign-in and the players table.
-const sb = { rows: new Map(), users: new Map(), pw: new Map() };
+const sb = { rows: new Map(), users: new Map(), pw: new Map(), lbPlayers: new Map(), lbRounds: new Map() };
+// Two other players already on the boards.
+for (const [id, name, avatar, color, pts] of [['u-zed', 'Zed', 'shark', '#FF4F7B', 64], ['u-ola', 'Ola', 'owl', '#19D3FF', 12]]) {
+  sb.lbPlayers.set(id, { id, name, avatar, color, fpub: null, shown: true });
+  sb.lbRounds.set(id + '|r', { user_id: id, round_id: 'r', ended_at: new Date(Date.now() - 2 * 3600_000).toISOString(), points: pts, won: true });
+}
 async function fakeSupabase(context) {
   await context.route(/cfytzdxqeanccxluyzss\.supabase\.co/, async (route) => {
     const req = route.request();
@@ -228,6 +233,50 @@ async function fakeSupabase(context) {
         return json(204);
       }
     }
+    // Leaderboards: the two tables and the board function (supabase/leaderboards.sql).
+    const uid = (req.headers()['authorization'] || '').replace('Bearer tok-', '');
+    if (url.pathname === '/rest/v1/lb_players' && req.method() === 'POST') {
+      const body = req.postDataJSON();
+      for (const row of Array.isArray(body) ? body : [body]) {
+        if (row.id !== uid) return json(403, { message: 'row level security' });
+        sb.lbPlayers.set(uid, row);
+      }
+      return json(201);
+    }
+    if (url.pathname === '/rest/v1/lb_rounds' && req.method() === 'POST') {
+      const body = req.postDataJSON();
+      for (const row of Array.isArray(body) ? body : [body]) {
+        if (row.user_id !== uid) return json(403, { message: 'row level security' });
+        if (row.points > 200) return json(400, { code: '23514', message: 'check' });
+        const k = uid + '|' + row.round_id;
+        if (!sb.lbRounds.has(k)) sb.lbRounds.set(k, row);
+      }
+      return json(201);
+    }
+    if (/^\/rest\/v1\/lb_/.test(url.pathname) && req.method() === 'DELETE') {
+      for (const [k, r] of sb.lbRounds) if (r.user_id === uid) sb.lbRounds.delete(k);
+      sb.lbPlayers.delete(uid);
+      return json(204);
+    }
+    if (url.pathname === '/rest/v1/rpc/leaderboard') {
+      const { period, friends } = req.postDataJSON();
+      const since = period === 'week' ? Date.now() - 7 * 86400_000 : 0;
+      const tot = new Map();
+      for (const r of sb.lbRounds.values()) {
+        if (Date.parse(r.ended_at) < since) continue;
+        const t = tot.get(r.user_id) ?? { points: 0, rounds: 0, wins: 0 };
+        t.points += r.points;
+        t.rounds++;
+        if (r.won) t.wins++;
+        tot.set(r.user_id, t);
+      }
+      const rows = [...tot]
+        .map(([id, t]) => ({ id, p: sb.lbPlayers.get(id), ...t }))
+        .filter((x) => x.p && (x.p.shown || x.id === uid) && (!friends || x.id === uid || friends.includes(x.p.fpub)))
+        .sort((a, b) => b.points - a.points)
+        .map((x, i, all) => ({ rank: all.findIndex((y) => y.points === x.points) + 1, name: x.p.name, avatar: x.p.avatar, color: x.p.color, points: x.points, rounds: x.rounds, wins: x.wins, me: x.id === uid }));
+      return json(200, rows);
+    }
     return json(404, { message: 'not mocked: ' + url.pathname });
   });
 }
@@ -252,6 +301,41 @@ await step('accounts: sign up on one phone, sign in on a new phone and get the s
   await sleep(400);
   await E.shot('f-14-account.png');
   const evePub = await E.page.evaluate(() => window.__tq.friends().pub);
+
+  // Leaderboards: a counted round goes up with Eve's name (never her email) and she's ranked on the board.
+  await E.page.evaluate(() => {
+    const a = window.__tq.app;
+    const now = Date.now();
+    const base = { code: 'ABC123', mode: 'classic', team: 'runner', startTeam: 'runner', winner: 'runner', reason: 'time', counted: true, tags: 1, survivedMs: 600000, distanceM: 900, topSpeed: 3, players: 3, place: 1, trail: [], playedWith: [] };
+    a.history = [
+      { ...base, id: 'ABC123:2:' + (now - 60000), round: 2, endedAt: now - 60000, won: true, points: 23 },
+      { ...base, id: 'ABC123:1:' + (now - 900000), round: 1, endedAt: now - 900000, won: false, points: 4, counted: false },
+      ...a.history,
+    ];
+    a.setPrefs({});
+  });
+  await waitFor(() => [...sb.lbRounds.values()].some((r) => r.points === 23), { msg: 'counted round sent to the leaderboard' });
+  assert(![...sb.lbRounds.values()].some((r) => r.points === 4), 'uncounted round stays off the board');
+  const evePlayer = [...sb.lbPlayers.values()].find((p) => p.name === 'Eve');
+  assert(evePlayer && evePlayer.fpub === evePub && evePlayer.shown === true, 'board row has name, friend key and shown flag');
+  assert(!JSON.stringify([...sb.lbPlayers.values(), ...sb.lbRounds.values()]).includes('example.com'), 'no email on the boards');
+  await E.page.getByRole('button', { name: 'Ranks' }).click();
+  await E.page.locator('.lb li.me').getByText('Eve').waitFor({ timeout: 15000 });
+  const ranks = await E.page.locator('.lb li').allInnerTexts();
+  assert(ranks.length === 3 && /Zed/.test(ranks[0]) && /Eve/.test(ranks[1]) && /Ola/.test(ranks[2]), 'board order: ' + JSON.stringify(ranks));
+  assert(/#2/.test(await E.page.locator('.lb-me').innerText()), 'own rank shown');
+  await sleep(300);
+  await E.shot('f-16-leaderboard.png');
+  // Friends board: just Eve until her friends have points.
+  await E.page.getByRole('radio', { name: 'Friends' }).click();
+  await waitFor(async () => (await E.page.locator('.lb li').count()) === 1, { msg: 'friends board shows only Eve' });
+  await E.page.getByRole('radio', { name: 'All time' }).click();
+  await sleep(300);
+  await E.shot('f-17-leaderboard-friends.png');
+  // Hiding yourself: others stop seeing you.
+  await E.page.getByRole('button', { name: 'You' }).click();
+  await E.page.getByText('Show me on leaderboards').click();
+  await waitFor(() => [...sb.lbPlayers.values()].find((p) => p.name === 'Eve')?.shown === false, { msg: 'hidden from the boards' });
 
   const F = await phone(browser, { name: 'Eve2', pos: CENTRE, base: srv.url, query: q, errors, scale: SCALE });
   await fakeSupabase(F.context);
