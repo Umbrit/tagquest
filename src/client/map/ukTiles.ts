@@ -10,7 +10,7 @@
 // Tiles are kept in the browser's Cache Storage, so a second game in the same area draws at once.
 // Fonts work the same way (tq-font://).
 import maplibregl from 'maplibre-gl';
-import { PMTiles, type Source, type RangeResponse } from 'pmtiles';
+import { PMTiles, FetchSource, type Source, type RangeResponse } from 'pmtiles';
 import { tileUrlOverride } from '../config';
 
 import { TILE_SOURCE_URL as OFM_TILEJSON, GLYPHS_URL as OFM_GLYPHS, TILE_PROTOCOL, FONT_PROTOCOL } from './style';
@@ -120,8 +120,9 @@ export class ChunkedSource implements Source {
 let base = '';
 let archive: Promise<{ pm: PMTiles; m: Manifest } | null> | null = null;
 let ofm: Promise<string | null> | null = null;
+let world: Promise<PMTiles | null> | null = null;
 let cacheName = '';
-const stats = { own: 0, ofm: 0, cached: 0, failed: 0 };
+const stats = { own: 0, world: 0, ofm: 0, cached: 0, failed: 0 };
 (globalThis as any).__tqTileStats = stats;
 
 function loadArchive() {
@@ -149,6 +150,38 @@ function loadArchive() {
     }
   })();
   return archive;
+}
+
+/** Our world map (tiles/world.json points at the planet archive behind our Cloudflare Worker), if there is one. */
+function loadWorld() {
+  world ??= (async () => {
+    let res: Response;
+    try {
+      res = await fetch(new URL('tiles/world.json', base).href, { cache: 'no-cache' });
+    } catch {
+      world = null;
+      return null;
+    }
+    if (!res.ok) return null;
+    const w = (await res.json().catch(() => null)) as { url?: string } | null;
+    if (!w?.url) return null;
+    try {
+      const pm = new PMTiles(new FetchSource(w.url));
+      await pm.getHeader();
+      return pm;
+    } catch {
+      world = null;
+      return null;
+    }
+  })();
+  return world;
+}
+
+async function worldTile(z: number, x: number, y: number, signal: AbortSignal): Promise<ArrayBuffer | null> {
+  const pm = await loadWorld();
+  if (!pm) return null;
+  const r = await pm.getZxy(z, x, y, signal);
+  return r?.data ?? null;
 }
 
 function loadOfm() {
@@ -224,13 +257,15 @@ async function tile(z: number, x: number, y: number, signal: AbortSignal): Promi
     stats.cached++;
     return hit;
   }
-  const order = ours ? [ownTile, ofmTile] : [ofmTile, ownTile];
+  // Over the British Isles: our slim UK archive. Elsewhere: our world archive. OpenFreeMap is the backup.
+  const order = ours ? [ownTile, worldTile, ofmTile] : [worldTile, ofmTile, ownTile];
   for (const get of order) {
     try {
       const data = await get(z, x, y, signal);
-      // Our archive keeps empty tiles (open fields), so an empty tile from it is an answer, not a miss.
-      if (data && (data.byteLength || get === ownTile)) {
+      // Our archives keep empty tiles (open fields), so an empty tile from them is an answer, not a miss.
+      if (data && (data.byteLength || get !== ofmTile)) {
         if (get === ownTile) stats.own++;
+        else if (get === worldTile) stats.world++;
         else stats.ofm++;
         toCache(key, data);
         return data;
@@ -329,13 +364,15 @@ export function setupUkTiles(siteBase: string = document.baseURI) {
     if (!m) throw new Error('bad font url');
     return { data: await font(decodeURIComponent(m[1]), m[2], abort.signal) };
   });
-  // Warm up: the manifest and the archive's header are ready before the first map asks.
+  // Warm up: the manifests and the archives' headers are ready before the first map asks.
   void loadArchive();
+  void loadWorld();
 }
 
 /** For tests: forget everything loaded. */
 export function resetUkTiles() {
   archive = null;
   ofm = null;
+  world = null;
   cacheName = '';
 }

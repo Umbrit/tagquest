@@ -45,6 +45,21 @@ export async function startServer({ root, port = 4173, centre, ukTiles = null })
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, `http://localhost:${port}`);
+      if (url.pathname.endsWith('/tiles/world.json')) {
+        if (!uk || !ukTiles.world) return res.writeHead(404).end();
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ version: 'w1', url: `http://localhost:${port}/world/planet-w1.pmtiles` }));
+      }
+      if (uk && ukTiles.world && url.pathname === '/world/planet-w1.pmtiles') {
+        const r = String(req.headers.range ?? '').match(/bytes=(\d+)-(\d+)/);
+        stats.worldRanges = (stats.worldRanges ?? 0) + 1;
+        const all = uk.archive;
+        if (!r) return res.writeHead(200, { 'content-length': all.length }).end(all);
+        const a = Number(r[1]),
+          b = Math.min(Number(r[2]), all.length - 1);
+        res.writeHead(206, { 'content-range': `bytes ${a}-${b}/${all.length}`, 'content-length': b - a + 1, etag: '"w1"' });
+        return res.end(all.subarray(a, b + 1));
+      }
       if (url.pathname.endsWith('/tiles/uk.json')) {
         if (!uk) return res.writeHead(404).end();
         res.writeHead(200, { 'content-type': 'application/json' });
