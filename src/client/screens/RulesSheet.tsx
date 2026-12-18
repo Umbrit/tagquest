@@ -4,11 +4,34 @@ import { HEAD_STEPS, MODES, PING_STEPS, PRESETS, ROUND_STEPS, applyPreset, autoS
 import { Btn, Icon, Segmented, Sheet, Stepper, Toggle, fmtMins } from '../ui/kit';
 import { useState } from 'preact/hooks';
 import { app, useApp } from '../state';
-import { zoneLabel } from '../../engine/zone';
+import { zoneCentre, zoneLabel } from '../../engine/zone';
+import { formatDistance, haversine } from '../../engine/geo';
+import { locator } from '../device/locator';
 import { RULES } from '../../engine/room';
 
 const AGENTS = [0, 1, 2, 3];
 const MAX_PRESETS = 8;
+/** A saved zone further than this from the host is somewhere else: its rules load, its map areas don't. */
+const PRESET_FAR_M = 3000;
+
+/** How far a preset's zone is from this phone, or null when either is unknown. */
+function presetAway(p: Partial<Settings>): number | null {
+  const fix = locator.fix;
+  const c = p.zone && p.zone.kind !== 'none' ? zoneCentre(p.zone) : null;
+  return fix && c ? haversine(c, { lat: fix.lat, lng: fix.lng }) : null;
+}
+
+function loadPreset(p: { name: string; settings: Partial<Settings> }, onPatch: (p: Partial<Settings>) => void) {
+  const away = presetAway(p.settings);
+  if (away != null && away > PRESET_FAR_M) {
+    const { zone: _z, nogo: _n, safe: _s, ...rules } = p.settings;
+    onPatch(rules);
+    app.toast(`Loaded "${p.name}". Its zone is ${formatDistance(away, p.settings.units ?? 'metric')} away, so your zone stays.`, 'info', 4500);
+    return;
+  }
+  onPatch(p.settings);
+  app.toast(`Loaded "${p.name}"`, 'good', 1800);
+}
 
 /** The rules a saved preset keeps: everything the host sets, including the zone, no-go areas and safe zones. */
 function presetOf(s: Settings): Partial<Settings> {
@@ -37,11 +60,12 @@ function SavedPresets({ s, onPatch }: { s: Settings; onPatch: (p: Partial<Settin
         <div class="chips">
           {list.map((p) => (
             <span class="chip chip-saved">
-              <button class="chip-main" onClick={() => onPatch(p.settings)}>
+              <button class="chip-main" onClick={() => loadPreset(p, onPatch)}>
                 <b>{p.name}</b>
                 <small>
                   {modeLabel(p.settings.mode)} · {fmtMins(p.settings.roundMin ?? 30)}
                   {p.settings.zone && p.settings.zone.kind !== 'none' ? ` · ${zoneLabel(p.settings.zone, p.settings.units ?? 'metric')}` : ''}
+                  {(presetAway(p.settings) ?? 0) > PRESET_FAR_M ? ' · elsewhere' : ''}
                 </small>
               </button>
               <button class="chip-x" aria-label={`Delete ${p.name}`} onClick={() => app.setPrefs({ presets: list.filter((x) => x !== p) })}>

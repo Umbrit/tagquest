@@ -15,6 +15,7 @@ import { relayOverride } from './config';
 import { FriendPrompts } from './screens/Friends';
 import { startAccount } from './account';
 import { startBattery } from './device/battery';
+import { startGpsReady } from './device/gpsReady';
 
 function readInvite(): { code: string; watch: boolean } | null {
   const w = location.hash.match(/#\/watch\/([A-Za-z0-9 -]{6,9})/);
@@ -103,6 +104,7 @@ export function App() {
   useEffect(() => {
     startAccount();
     startBattery();
+    startGpsReady();
   }, []);
 
   // Friends list (and game invites from friends) once the player has a profile.

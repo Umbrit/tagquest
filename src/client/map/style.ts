@@ -392,7 +392,15 @@ function gameLayers(p: Palette, theme: MapTheme): LayerSpecification[] {
       type: 'symbol',
       source: 'tq-pings',
       filter: ['==', ['get', 'latest'], true],
-      layout: { 'text-field': ['get', 'label'], 'text-font': FONT_BOLD, 'text-size': 12, 'text-offset': [0, -2.05], 'text-anchor': 'bottom', 'text-allow-overlap': true },
+      // Labels slide to another side of the badge rather than pile on top of each other.
+      layout: {
+        'text-field': ['get', 'label'],
+        'text-font': FONT_BOLD,
+        'text-size': 12,
+        'text-variable-anchor-offset': ['literal', ['bottom', [0, -2.05], 'top', [0, 2.05], 'left', [1.8, 0], 'right', [-1.8, 0]]],
+        'text-allow-overlap': false,
+        'text-padding': 1,
+      },
       paint: { 'text-color': theme === 'day' ? '#005A80' : '#BDEFFF', 'text-halo-color': p.halo, 'text-halo-width': 2 },
     },
     {
@@ -429,7 +437,17 @@ function gameLayers(p: Palette, theme: MapTheme): LayerSpecification[] {
       id: 'tq-player-label',
       type: 'symbol',
       source: 'tq-players',
-      layout: { 'text-field': ['get', 'label'], 'text-font': FONT_BOLD, 'text-size': 12, 'text-offset': [0, 0.55], 'text-anchor': 'top', 'text-allow-overlap': true },
+      // Players standing close together: each name moves beside, under or over its pin instead of covering
+      // another one. Someone who needs help is placed first, stale positions last.
+      layout: {
+        'text-field': ['get', 'label'],
+        'text-font': FONT_BOLD,
+        'text-size': 12,
+        'text-variable-anchor-offset': ['literal', ['top', [0, 0.55], 'left', [1.9, -2.3], 'right', [-1.9, -2.3], 'bottom', [0, -4.1]]],
+        'text-allow-overlap': false,
+        'text-padding': 1,
+        'symbol-sort-key': ['get', 'prio'],
+      },
       paint: { 'text-color': p.place, 'text-halo-color': p.halo, 'text-halo-width': 2 },
     },
     { id: 'tq-edit-fill', type: 'fill', source: 'tq-edit', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': p.zone, 'fill-opacity': 0.12 } },

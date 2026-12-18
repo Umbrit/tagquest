@@ -1,6 +1,7 @@
 // Round over: who won, how you did, the standings, and the shareable round card.
 import { useState } from 'preact/hooks';
 import type { LatLng, PlayerView, RoundResult } from '../../engine/types';
+import { roundAwards } from '../awards';
 import type { SessionBase } from '../../net/session';
 import { describeCatch } from '../../engine/room';
 import { formatDistance, formatSpeed } from '../../engine/geo';
@@ -62,6 +63,8 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
   const [starting, setStarting] = useState(false);
   const rp = s.replay && s.replay.round === v.round ? s.replay : null;
   const undercover = v.settings.mode === 'undercover';
+  const infected = v.settings.mode === 'infection' && mine?.startTeam === 'runner' && mine.team === 'tagger';
+  const awards = roundAwards(r.standings, v.settings.mode, v.settings.units);
   const winTeam = r.winner === 'runner' || r.winner === 'crew' ? 'runner' : r.winner === 'tagger' || r.winner === 'agents' ? 'tagger' : null;
 
   const share = async () => {
@@ -129,7 +132,7 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
         </div>
         <h1 class="over-title">{winnerText(v, r)}</h1>
         <p class="over-reason">{reasonText(r)}</p>
-        {won != null && <div class={`over-you ${won ? 'won' : 'lost'}`}>{won ? 'You won' : 'You lost'}</div>}
+        {won != null && <div class={`over-you ${won ? 'won' : 'lost'}`}>{won ? (infected ? 'Infected · you won' : 'You won') : 'You lost'}</div>}
       </div>
 
       {mine && (
@@ -162,6 +165,24 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
         </div>
       )}
       {!r.counted && <p class="muted small center">This round didn’t count for the leaderboards.</p>}
+
+      {awards.length > 0 && (
+        <div class="card awards">
+          <div class="card-kicker">Highlights</div>
+          <div class="award-grid">
+            {awards.map((a) => (
+              <div class={`award${a.pid === v.me ? ' me' : ''}`}>
+                <Avatar emoji={a.emoji} color={a.color} size={30} />
+                <span>
+                  <small>{a.title}</small>
+                  <b>{a.name}</b>
+                  <em>{a.value}</em>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div class="card">
         <div class="card-kicker">Standings</div>

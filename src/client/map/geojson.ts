@@ -88,7 +88,7 @@ export function playersFC(live: LivePos[], players: PublicPlayer[], me: string, 
         const ring = p?.help ? PIN_RING.help : stale ? PIN_RING.stale : PIN_RING[p?.team ?? 'none'];
         return {
           type: 'Feature',
-          properties: { team: p?.team ?? 'none', label, help: !!p?.help, stale, why: l.why, icon: pinIcon(p?.emoji ?? '', p?.color ?? '#3D7BFF', ring) },
+          properties: { team: p?.team ?? 'none', label, help: !!p?.help, stale, prio: p?.help ? 0 : stale ? 2 : 1, why: l.why, icon: pinIcon(p?.emoji ?? '', p?.color ?? '#3D7BFF', ring) },
           geometry: { type: 'Point', coordinates: [l.lng, l.lat] },
         };
       }),

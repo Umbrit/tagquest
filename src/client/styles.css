@@ -684,6 +684,15 @@ body.in-round .toast {
   font-size: 0.9rem;
   padding: 10px 14px;
 }
+/* Mid-round only the two newest pop-ups show, so the map stays visible when events land together. */
+body.in-round .toast:first-child:nth-last-child(3) {
+  display: none;
+}
+/* Tap a pop-up to clear it. */
+.toast {
+  pointer-events: auto;
+  cursor: pointer;
+}
 /* With a sheet or the huddle card open, pop-ups move to the top so they don't cover buttons. */
 body.in-round:has(.sheet-wrap, .huddle, .reveal) .toasts {
   top: calc(10px + var(--st));
@@ -1083,6 +1092,47 @@ body.in-round:has(.sheet-wrap, .huddle, .reveal) .toasts {
 }
 .season-card .muted {
   color: #d5e6ff;
+}
+.award-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.award {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.award.me {
+  background: rgba(47, 107, 255, 0.16);
+  border-color: rgba(47, 107, 255, 0.5);
+}
+.award span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.award small {
+  color: var(--muted);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.award b,
+.award em {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.award em {
+  font-style: normal;
+  font-size: 0.8rem;
+  color: var(--muted);
 }
 .standings {
   list-style: none;
@@ -3175,6 +3225,14 @@ body.ping-flash .round::after {
 .invite-row {
   grid-template-columns: 1fr 1fr 1fr;
 }
+.pill-gps {
+  background: rgba(255, 176, 32, 0.22);
+  color: var(--amber);
+}
+.pill-gps.none {
+  background: rgba(255, 84, 104, 0.25);
+  color: var(--bad);
+}
 .pill-battery {
   background: rgba(255, 176, 32, 0.22);
   color: var(--amber);
@@ -3490,4 +3548,44 @@ body.ping-flash .round::after {
   font-size: 2.4rem;
   letter-spacing: 0.16em;
   color: #fff;
+}
+
+/* Replay timeline: a mark for each tag, tap to jump there. */
+.replay-scrub-wrap {
+  position: relative;
+}
+.replay-ticks {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: -4px;
+  height: 12px;
+  pointer-events: none;
+}
+.replay-tick {
+  position: absolute;
+  top: 0;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  margin-top: -4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.replay-tick::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 4px;
+  width: 6px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--amber);
+  opacity: 0.55;
+}
+.replay-tick.past::after {
+  opacity: 1;
 }

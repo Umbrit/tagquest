@@ -281,6 +281,8 @@ export interface PlayerState extends Profile {
   charging?: boolean;
   /** Lowest battery warning already sent to the host (15 or 5). */
   batteryWarned?: number;
+  /** How well the phone can see its location, as it last said in the lobby (no coordinates leave the phone there). */
+  gps?: GpsQuality;
   /** Where and when (wall clock) the player was caught, for the replay. */
   caughtAt?: { lat: number; lng: number; t: number };
   /** Safe zones: 'in' = protected since safeSinceG, 'over' = stayed too long (exposed, taggable), 'cool' = came back too soon. */
@@ -376,7 +378,11 @@ export interface PublicPlayer {
   fpub?: string;
   /** Battery level, shown to the host only, when the phone reports it. */
   battery?: number;
+  /** Lobby GPS readiness, shown to the host only. */
+  gps?: GpsQuality;
 }
+
+export type GpsQuality = 'ok' | 'weak' | 'none';
 
 export interface LivePos {
   pid: string;
@@ -500,6 +506,7 @@ export type Command =
   | { t: 'seasonPts'; pts: number }
   | { t: 'watch'; on: boolean }
   | { t: 'battery'; pct: number; charging?: boolean }
+  | { t: 'gps'; q: GpsQuality }
   | { t: 'rematch' }
   | { t: 'safeDrop'; at: LatLng };
 
