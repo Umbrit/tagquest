@@ -38,7 +38,7 @@ interface TagQuestPlugin {
   requestLocation(): Promise<{ granted: boolean; precise: boolean; state: 'granted' | 'denied' | 'prompt'; locationEnabled: boolean }>;
   startLocation(): Promise<{ started: boolean; locationEnabled: boolean; last?: NativeFix }>;
   stopLocation(): Promise<void>;
-  /** endsAt (app 1.2.0+): the "game on" notification counts down to this wall-clock time. */
+  /** endsAt (app 1.3.0+): the "game on" notification counts down to this wall-clock time. */
   startGame(o: { title?: string; text?: string; endsAt?: number }): Promise<{ started: boolean; reason?: string }>;
   updateGame(o: { title?: string; text?: string; endsAt?: number }): Promise<void>;
   stopGame(): Promise<void>;
@@ -49,10 +49,14 @@ interface TagQuestPlugin {
   /** App 1.1.0+: in a team voice call (mic with the screen off, loudspeaker). */
   voice?(o: { on: boolean }): Promise<{ mic: boolean }>;
   /**
-   * App 1.1.0+: a game alert as a pop-up notification while the app is off screen. App 1.2.0+: kind picks its
+   * App 1.1.0+: a game alert as a pop-up notification while the app is off screen. App 1.3.0+: kind picks its
    * channel, buzz and slot, and it shows in full on the lock screen.
    */
   alert?(o: { title: string; text: string; kind?: AlertKind }): Promise<{ shown: boolean }>;
+  /** App 1.2.0+: Android's share sheet for a file the page made (data is base64). */
+  shareFile?(o: { name: string; mime: string; data: string; title?: string; text?: string }): Promise<{ shared: boolean }>;
+  /** App 1.2.0+: save a video into the gallery (Movies/Tag Quest); saved is false on Android 9 and older. */
+  saveVideo?(o: { name: string; mime: string; data: string }): Promise<{ saved: boolean }>;
   addListener(event: 'location', fn: (f: NativeFix) => void): Listener | Promise<Listener>;
 }
 
@@ -64,10 +68,12 @@ export const ANDROID_RELEASES_URL = 'https://github.com/Umbrit/tagquest/releases
  * raise this only when the site starts using something a newer app adds, and older apps get an "update" banner.
  */
 export const MIN_APP_VERSION = 10000;
-/** The first app (1.2.0) with lock-screen alerts (one channel and buzz per kind), the round countdown and the camera. */
-export const ALERTS_APP_VERSION = 10200;
+/** The first app (1.3.0) with lock-screen alerts (one channel and buzz per kind), the round countdown and the camera. */
+export const ALERTS_APP_VERSION = 10300;
 /** The first app (1.1.0) that may use the microphone, for team voice chat and the host's broadcasts. */
 export const MIC_APP_VERSION = 10100;
+/** The first app (1.2.0) that can share and save files the page makes (the round recap video). */
+export const SHARE_APP_VERSION = 10200;
 
 let released: Promise<boolean> | null = null;
 
@@ -139,6 +145,15 @@ export async function appNeedsMicUpdate(): Promise<boolean> {
   return !info || info.versionCode < MIC_APP_VERSION;
 }
 
+/** The app's file sharing (null in a browser, or in an app older than 1.2.0, which can't share files). */
+export async function appFiles(): Promise<{ share: NonNullable<TagQuestPlugin['shareFile']>; save: NonNullable<TagQuestPlugin['saveVideo']> } | null> {
+  const p = nativeApp();
+  if (!p) return null;
+  const info = await appInfo();
+  if (!info || info.versionCode < SHARE_APP_VERSION || !p.shareFile || !p.saveVideo) return null;
+  return { share: (o) => p.shareFile!(o), save: (o) => p.saveVideo!(o) };
+}
+
 /** What an alert is about: each kind has its own channel and buzz in the app. */
 export type AlertKind = 'tag' | 'ping' | 'zone' | 'round' | 'msg';
 
@@ -157,7 +172,7 @@ const ROLE: Record<string, string> = { tagger: 'Tagger', runner: 'Runner' };
 interface GameNote {
   title: string;
   text: string;
-  /** Wall-clock ms the notification counts down to (app 1.2.0+). */
+  /** Wall-clock ms the notification counts down to (app 1.3.0+). */
   endsAt?: number;
 }
 

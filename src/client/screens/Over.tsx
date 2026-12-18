@@ -13,6 +13,7 @@ import { makeRoundCard } from '../ui/roundCard';
 import { shareOrCopy } from '../device/feedback';
 import { teamColour } from '../hooks';
 import { ReplayView } from './Replay';
+import { RecapSheet } from './Recap';
 
 export function winnerText(v: PlayerView, r: RoundResult): string {
   switch (r.winner) {
@@ -57,6 +58,7 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
   const won = mine ? winnerIsMine(v, mine.team, mine.startTeam, mine.undercover) : null;
   const [busy, setBusy] = useState(false);
   const [replay, setReplay] = useState(false);
+  const [recap, setRecap] = useState(false);
   const [starting, setStarting] = useState(false);
   const rp = s.replay && s.replay.round === v.round ? s.replay : null;
   const undercover = v.settings.mode === 'undercover';
@@ -205,6 +207,9 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
         <Btn kind={isHost ? 'ghost' : 'primary'} icon="map" big block disabled={!rp} onClick={() => setReplay(true)}>
           {rp ? 'Watch the replay' : 'Loading the replay…'}
         </Btn>
+        <Btn kind="ghost" icon="film" big block disabled={!rp} onClick={() => setRecap(true)}>
+          Make a recap video
+        </Btn>
         {mine && (
           <Btn kind="ghost" icon="share" big block disabled={busy} onClick={share}>
             {busy ? 'Making your card…' : 'Share round card'}
@@ -233,6 +238,22 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
         )}
       </div>
       {replay && rp && <ReplayView replay={rp} nogo={v.settings.nogo} onClose={() => setReplay(false)} />}
+      {recap && rp && (
+        <RecapSheet
+          input={{
+            replay: rp,
+            title: winnerText(v, r),
+            reason: reasonText(r),
+            winTeam,
+            top: [...r.standings]
+              .filter((p) => p.status !== 'left')
+              .sort((a, b) => b.points - a.points)
+              .slice(0, 3)
+              .map((p) => ({ name: p.name, emoji: p.emoji, color: p.color, points: p.points, team: p.startTeam === 'tagger' || p.undercover ? ('tagger' as const) : ('runner' as const) })),
+          }}
+          onClose={() => setRecap(false)}
+        />
+      )}
     </div>
   );
 }
