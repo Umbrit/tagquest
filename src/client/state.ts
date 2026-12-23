@@ -10,6 +10,7 @@ import { randomId } from '../net/crypto';
 import { relayOverride } from './config';
 import { locator } from './device/locator';
 import { setFeedbackPrefs } from './device/feedback';
+import { wonRound } from '../engine/room';
 import { defaultSettings, simplifySettings } from '../engine/settings';
 
 export interface Profile {
@@ -373,11 +374,7 @@ class AppStore {
 }
 
 export function winnerIsMine(v: PlayerView, team: Team, startTeam: Team, agent?: boolean): boolean | null {
-  const w = v.result?.winner;
-  if (!w || w === 'none') return null;
-  if (v.settings.mode === 'undercover') return agent ? w === 'agents' : w === 'crew';
-  if (v.settings.mode === 'infection') return startTeam === 'runner' && team === 'runner' ? w === 'runner' : w === 'tagger';
-  return w === team;
+  return v.result ? wonRound(v.settings.mode, v.result.winner, { team, startTeam, undercover: agent }) : null;
 }
 
 export const app = new AppStore();

@@ -10,6 +10,7 @@ import type {
   Fix,
   LatLng,
   LivePos,
+  Mode,
   PingMark,
   PlayerState,
   PlayerView,
@@ -94,6 +95,14 @@ export const POINTS = {
   crewPerQuest: 2,
   crewWin: 6,
 } as const;
+
+/** Whether a player was on the winning side. Null when nobody won. */
+export function wonRound(mode: Mode, winner: RoundResult['winner'], p: { team: Team; startTeam: Team; undercover?: boolean }): boolean | null {
+  if (winner === 'none') return null;
+  if (mode === 'undercover') return winner === (p.undercover ? 'agents' : 'crew');
+  if (mode === 'infection') return winner === (p.startTeam === 'runner' && p.team === 'runner' ? 'runner' : 'tagger');
+  return winner === p.team;
+}
 
 const FEED_KEEP = 300;
 const VIEW_FEED = 30;
@@ -730,6 +739,15 @@ export class GameRoom {
     return this.headMs > 0 ? this.headMs : every;
   }
 
+  /** Whose turn it is to tag: whoever has waited longest, drawn at random when several have waited the same. */
+  private nextTaggers(parts: PlayerState[], n: number): PlayerState[] {
+    const last = (p: PlayerState) => this.s.night?.[p.id]?.lastTaggerRound ?? 0;
+    return this.rng
+      .shuffle([...parts])
+      .sort((a, b) => last(a) - last(b))
+      .slice(0, Math.max(1, Math.min(n, parts.length - 1)));
+  }
+
   private assignTeams(parts: PlayerState[]) {
     const s = this.s.settings;
     const n = parts.length;
@@ -738,10 +756,9 @@ export class GameRoom {
       // The host picked them in the lobby; everyone else runs.
       taggers = parts.filter((p) => p.forced === 'tagger');
     } else {
-      // Random: players don't choose a side, so nobody can always grab the role they like.
-      let nT = s.taggers > 0 ? s.taggers : Math.max(1, Math.min(Math.floor(n / 2), Math.round(n / 4)));
-      nT = Math.max(1, Math.min(nT, n - 1));
-      taggers = this.rng.shuffle([...parts]).slice(0, nT);
+      // Random, then in turns: players don't choose a side, and everyone tags before anyone tags again.
+      const nT = s.taggers > 0 ? s.taggers : Math.max(1, Math.min(Math.floor(n / 2), Math.round(n / 4)));
+      taggers = this.nextTaggers(parts, nT);
     }
     const tSet = new Set(taggers.map((p) => p.id));
     for (const p of parts) {
@@ -795,6 +812,9 @@ export class GameRoom {
   }
 
   private backToLobby(now: number) {
+    // Taggers in the round that just ended (none if it stopped before the chase, so nobody loses their turn).
+    const r = this.s.result;
+    const hadTaggers = r && r.endedG > this.headMs && !this.undercover ? r.standings.filter((p) => p.startTeam === 'tagger').length : 0;
     for (const id of [...this.s.order]) {
       const p = this.s.players[id];
       if (p.status === 'left' && !p.watching) {
@@ -816,6 +836,12 @@ export class GameRoom {
       p.effects = {};
       this.clearSafe(p);
       p.safeCoolG = undefined;
+    }
+    // Host picks: line up the next taggers. The host can still change them in the lobby.
+    const parts = this.participants();
+    if (this.s.settings.pickTaggers && hadTaggers && parts.length >= 2) {
+      const next = new Set(this.nextTaggers(parts, hadTaggers).map((p) => p.id));
+      for (const p of this.players()) p.forced = next.has(p.id) ? 'tagger' : null;
     }
     this.s.safeDrops = [];
     this.s.safeDropsUsed = 0;
@@ -1583,6 +1609,7 @@ export class GameRoom {
     const played = this.players().filter((p) => p.startTeam);
     const counted = played.length >= RULES.seasonMinPlayers && huntMs >= RULES.seasonMinHuntMin * MIN;
     this.s.result = { winner, reason, endedG: g, endedAt: now, standings, counted };
+    if (huntMs > 0) this.addToNight(standings, winner);
     this.s.phase = 'over';
     const msg =
       reason === 'host'
@@ -1604,6 +1631,29 @@ export class GameRoom {
                 : 'Round over.';
     this.addFeed({ kind: 'phase', to: 'all', text: msg, alert: true, tone: 'info' }, now);
     this.touch();
+  }
+
+  /** Add a finished round to the running score. */
+  private addToNight(standings: Standing[], winner: RoundResult['winner']) {
+    const night = (this.s.night ??= {});
+    this.s.nightRounds = (this.s.nightRounds ?? 0) + 1;
+    for (const p of standings) {
+      const n = (night[p.pid] ??= { pid: p.pid, name: p.name, emoji: p.emoji, color: p.color, points: 0, rounds: 0, wins: 0, taggerRounds: 0, lastTaggerRound: 0 });
+      Object.assign(n, { name: p.name, emoji: p.emoji, color: p.color });
+      n.points += p.points;
+      n.rounds++;
+      if (wonRound(this.s.settings.mode, winner, p)) n.wins++;
+      if (!this.undercover && p.startTeam === 'tagger') {
+        n.taggerRounds++;
+        n.lastTaggerRound = this.s.round;
+      }
+    }
+  }
+
+  private nightView(): PlayerView['night'] {
+    if (this.playing || !this.s.nightRounds) return undefined;
+    const scores = Object.values(this.s.night ?? {}).sort((a, b) => b.points - a.points || b.wins - a.wins || a.name.localeCompare(b.name));
+    return { rounds: this.s.nightRounds, scores: scores.slice(0, this.maxPlayers) };
   }
 
   computeStandings(winner: RoundResult['winner'], reason: RoundResult['reason'], huntMs: number): Standing[] {
@@ -1913,6 +1963,7 @@ export class GameRoom {
       knocks: id === this.s.hostId && this.s.knocks?.length ? this.s.knocks.map(({ seen: _, ...k }) => k) : undefined,
       huddle,
       result: this.s.result,
+      night: this.nightView(),
       counts: {
         runnersFree: this.undercover && !knowsAgents ? this.players().filter((p) => p.status === 'free' && p.team).length : runnersFree,
         runnersTotal: this.undercover && !knowsAgents ? this.players().filter((p) => p.startTeam).length : runnersTotal,
