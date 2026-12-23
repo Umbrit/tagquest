@@ -230,6 +230,21 @@ export interface Standing {
   questsDone?: number;
 }
 
+/** One player's running score across every round of this game, plus when they last tagged (for the rotation). */
+export interface NightScore {
+  pid: string;
+  name: string;
+  emoji: string;
+  color: string;
+  points: number;
+  /** Rounds played, won, and started as a tagger. */
+  rounds: number;
+  wins: number;
+  taggerRounds: number;
+  /** The last round this player started as a tagger (0 = not yet). */
+  lastTaggerRound: number;
+}
+
 export type CaughtHow = 'confirm' | 'code' | 'scan' | 'zone' | 'host' | 'agent' | 'vote';
 
 export interface PlayerState extends Profile {
@@ -334,6 +349,10 @@ export interface RoomState {
   feed: FeedItem[];
   feedSeq: number;
   result?: RoundResult;
+  /** Running scores by player id. Kept when a player leaves, so coming back carries on. */
+  night?: Record<string, NightScore>;
+  /** Rounds in the running score (a round ended before the chase doesn't count). */
+  nightRounds?: number;
   rng: number;
   idSeq: number;
   /** Bumped on every change, used to decide when to resend views. */
@@ -472,6 +491,8 @@ export interface PlayerView {
   safeDropsLeft?: number;
   huddle?: HuddleView;
   result?: RoundResult;
+  /** The running score, best first (lobby and results only). */
+  night?: { rounds: number; scores: NightScore[] };
   counts: { runnersFree: number; runnersTotal: number; taggers: number; players: number; questsDone: number; questsTotal: number };
   rev: number;
 }
