@@ -241,8 +241,29 @@ await step('the round ends; everyone can watch the replay; the host starts a rem
   await B.shot('f-11-replay.png');
   await B.page.getByRole('button', { name: 'Close replay' }).click();
   await recapVideo(B);
+  const taggerIds = (v) => v.players.filter((p) => p.team === 'tagger').map((p) => p.id);
+  const first = taggerIds(await B.view());
   await A.page.getByRole('button', { name: 'Rematch now' }).click();
   await waitFor(async () => (await B.view())?.round === 2 && (await B.view()).phase !== 'over', { msg: 'round 2 under way on Ben' });
+  const second = taggerIds(await B.view());
+  assert(first.length === 1 && second.length === 1 && first[0] !== second[0], 'the other player tags in round 2');
+});
+
+await step('the running score adds up the rounds, on the results and in the lobby', async () => {
+  // A round stopped in the head start doesn't count, so wait for the chase.
+  await waitFor(async () => (await A.view()).phase === 'hunt', { timeout: 90000, msg: 'round 2 chase' });
+  await sleep(1500);
+  await A.send({ t: 'end' });
+  await B.page.getByText('Running score · 2 rounds').waitFor({ timeout: 20000 });
+  assert((await B.view()).night.scores.every((x) => x.taggerRounds === 1), 'both tagged once');
+  await sleep(4500);
+  await B.page.locator('.running-score').scrollIntoViewIfNeeded();
+  await B.shot('f-11d-running-score.png');
+  await A.page.getByRole('button', { name: /Back to lobby/ }).click();
+  await B.page.locator('.lobby .running-score').waitFor({ timeout: 20000 });
+  await B.page.locator('.running-score').scrollIntoViewIfNeeded();
+  await sleep(500);
+  await B.shot('f-11e-lobby-score.png');
 });
 
 await step('the install button shows when the browser offers it', async () => {

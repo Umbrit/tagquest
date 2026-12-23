@@ -10,6 +10,7 @@ import { app, winnerIsMine } from '../state';
 import { act } from '../ui/actions';
 import { Knocks } from '../ui/Knocks';
 import { Avatar, Btn, HoldButton, Icon, fmtClock } from '../ui/kit';
+import { RunningScore } from '../ui/RunningScore';
 import { TrailSketch } from '../ui/TrailSketch';
 import { makeRoundCard } from '../ui/roundCard';
 import { shareOrCopy } from '../device/feedback';
@@ -216,6 +217,9 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
         </ol>
       </div>
 
+      {/* After one round it would only repeat the standings. */}
+      {(v.night?.rounds ?? 0) > 1 && <RunningScore v={v} />}
+
       <div class="over-actions">
         {isHost && s.status.state !== 'closed' && (
           <Btn
@@ -229,7 +233,7 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
               setStarting(false);
               if (r.ok) {
                 const away = v.players.filter((p) => !p.connected && !p.spectator && p.status !== 'left' && (p.id !== v.hostId || v.settings.hostPlays)).map((p) => p.name);
-                app.toast(away.length ? `Rematch! ${away.join(', ')} ${away.length === 1 ? "isn't" : "aren't"} connected and will watch.` : 'Rematch! Same players, same rules.', 'good', 3500);
+                app.toast(away.length ? `Rematch! ${away.join(', ')} ${away.length === 1 ? "isn't" : "aren't"} connected and will watch.` : undercover ? 'Rematch! Same players, same rules.' : 'Rematch! Taggers swapped, same rules.', 'good', 3500);
               }
             }}
           >

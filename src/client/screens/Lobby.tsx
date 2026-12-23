@@ -10,6 +10,7 @@ import { signedDistance, zoneLabel } from '../../engine/zone';
 import { app } from '../state';
 import { act } from '../ui/actions';
 import { Avatar, Btn, HoldButton, Icon, Segmented, Sheet, Stepper } from '../ui/kit';
+import { RunningScore } from '../ui/RunningScore';
 import { Knocks } from '../ui/Knocks';
 import { QrCode } from '../ui/qr';
 import { MapView, type MapApi } from '../map/MapView';
@@ -198,7 +199,9 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
             {set.pickTaggers ? (
               <p class="muted small">
                 {isHost
-                  ? pickedTaggers === 0
+                  ? v.night && pickedTaggers > 0
+                    ? 'Next taggers are lined up. Tap to change them.'
+                    : pickedTaggers === 0
                     ? 'Tap Tagger next to the players you want hunting. Everyone else runs.'
                     : `${pickedTaggers} tagger${pickedTaggers === 1 ? '' : 's'} picked. Everyone else runs.`
                   : `${v.players.find((p) => p.isHost)?.name ?? 'The host'} is picking the taggers.`}
@@ -206,7 +209,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
             ) : isHost ? (
               <Stepper label="How many" value={set.taggers} steps={TAGGER_COUNTS} onChange={(n) => patch({ taggers: n })} format={(n) => (n ? String(n) : 'Auto')} />
             ) : (
-              <p class="muted small">{set.taggers ? `${set.taggers} picked at random when the round starts.` : 'Picked at random when the round starts.'}</p>
+              <p class="muted small">{`${set.taggers ? `${set.taggers} picked` : 'Picked'} ${v.night ? 'from whoever has waited longest' : 'at random'} when the round starts.`}</p>
             )}
           </div>
         )}
@@ -272,6 +275,8 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
             </div>
           )}
         </div>
+
+        <RunningScore v={v} />
 
         <div class="card zone-card">
           <MiniMap zone={set.zone} nogo={nogo} safe={safe} />
