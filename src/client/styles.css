@@ -3602,6 +3602,25 @@ body.ping-flash .round::after {
   opacity: 1;
 }
 
+/* Forgot password pop-up */
+.forgot-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.forgot-body p {
+  margin: 0;
+}
+.forgot-spam {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 176, 32, 0.14);
+  color: var(--text);
+  text-align: left;
+}
 /* People waiting for the host's OK (after a removal) */
 .knocks {
   display: flex;
