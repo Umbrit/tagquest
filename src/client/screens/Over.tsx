@@ -8,6 +8,7 @@ import { formatDistance, formatSpeed } from '../../engine/geo';
 import { modeName } from '../../engine/settings';
 import { app, winnerIsMine } from '../state';
 import { act } from '../ui/actions';
+import { Knocks } from '../ui/Knocks';
 import { Avatar, Btn, HoldButton, Icon, fmtClock } from '../ui/kit';
 import { TrailSketch } from '../ui/TrailSketch';
 import { makeRoundCard } from '../ui/roundCard';
@@ -137,6 +138,7 @@ export function Over({ s, v, trail }: { s: SessionBase; v: PlayerView; trail: La
         {won != null && <div class={`over-you ${won ? 'won' : 'lost'}`}>{won ? (infected ? 'Infected · you won' : caughtWon ? 'Caught · your team won' : 'You won') : 'You lost'}</div>}
       </div>
 
+      <Knocks s={s} v={v} />
       {mine && (
         <div class="card my-round">
           <TrailSketch pts={trail} color={teamColour(mine.startTeam)} w={88} h={88} />

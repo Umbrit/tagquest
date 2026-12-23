@@ -3601,3 +3601,49 @@ body.ping-flash .round::after {
 .replay-tick.past::after {
   opacity: 1;
 }
+
+/* People waiting for the host's OK (after a removal) */
+.knocks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+}
+.knock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 16px;
+  background: #10205a;
+  border: 1px solid var(--primary);
+  color: #fff;
+}
+.knock-name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.lobby-scroll .knocks,
+.over .knocks {
+  margin-bottom: 12px;
+}
+.knock-name b,
+.knock-name small {
+  display: block;
+  line-height: 1.2;
+}
+.knock-name b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.knock-name small {
+  opacity: 0.75;
+}
+.knock .btn {
+  flex: none;
+  min-height: 44px;
+  padding: 8px 10px;
+  white-space: nowrap;
+}
