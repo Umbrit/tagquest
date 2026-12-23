@@ -105,6 +105,9 @@ const QUEST_RADIUS = RULES.questRadiusM;
 const QUEST_HOLD_MS = RULES.questHoldSec * 1000;
 const MAX_POWERS = RULES.maxPowers;
 const HUDDLE_RESULT_MS = 8_000;
+/** Phones that can wait at the door at once, and how long one stays there after it stops asking. */
+const MAX_KNOCKS = 10;
+const KNOCK_KEEP_MS = 45_000;
 const CODE_LOCK_MS = RULES.codeLockSec * 1000;
 
 export const RUNNER_POWERS: PowerId[] = ['ghost', 'decoy', 'radar'];
@@ -304,7 +307,7 @@ export class GameRoom {
 
   // ---------- membership ----------
   join(id: string, profile: Profile, now: number, opts: JoinOptions = {}): CommandResult {
-    if (this.s.banned.includes(id)) return { ok: false, error: 'removed', msg: 'The host removed you from this game.' };
+    if (this.s.banned.includes(id)) return this.refusal(id);
     const existing = this.s.players[id];
     if (existing) {
       if (existing.status === 'left') {
@@ -324,12 +327,22 @@ export class GameRoom {
       this.touch();
       return { ok: true };
     }
+    const fpub = cleanFpub(opts.fpub);
+    if (fpub && this.s.bannedFpubs?.includes(fpub)) {
+      // A removed player's friend key on a new id (site data cleared, then signed back in).
+      this.s.banned.push(id);
+      this.s.knocks = this.s.knocks?.filter((k) => k.id !== id);
+      this.touch();
+      return this.refusal(id);
+    }
     const count = this.players().filter((p) => p.status !== 'left').length;
     if (count >= this.maxPlayers) return { ok: false, error: 'full', msg: 'This game is full.' };
+    // Ids live on the phone, so a removed player can come back with a new one: after a removal the host checks everyone new.
+    if (this.s.banned.length && !this.s.admitted?.includes(id)) return this.knock(id, profile, now, !!opts.watch);
     const p = blankPlayer(id, { name: cleanName(profile.name), emoji: profile.emoji || 'fox', color: profile.color || PLAYER_COLOURS[count % PLAYER_COLOURS.length] }, now);
     p.seasonPts = opts.seasonPts;
     if (opts.watch) p.spectator = true;
-    p.fpub = cleanFpub(opts.fpub);
+    p.fpub = fpub;
     if (this.playing) {
       // Late joiners watch until the next round.
       p.team = null;
@@ -338,6 +351,42 @@ export class GameRoom {
     this.s.order.push(id);
     if (id !== this.s.hostId)
       this.addFeed({ kind: 'system', to: 'all', text: `${p.name} joined` + (p.spectator ? ' to watch' : this.playing ? ' (watching until the next round)' : '') }, now);
+    this.touch();
+    return { ok: true };
+  }
+
+  private refusal(id: string): CommandResult {
+    return { ok: false, error: 'removed', msg: this.s.denied?.includes(id) ? "The host didn't let you in." : 'The host removed you from this game.' };
+  }
+
+  /** A new phone asks to join after a removal: it waits until the host lets it in. */
+  private knock(id: string, profile: Profile, now: number, watch: boolean): CommandResult {
+    const knocks = (this.s.knocks ??= []);
+    let k = knocks.find((x) => x.id === id);
+    if (!k) {
+      if (knocks.length >= MAX_KNOCKS) return { ok: false, error: 'busy', msg: 'Too many people are waiting to join. Try again in a minute.' };
+      k = { id, name: '', emoji: '', color: '', seen: now };
+      knocks.push(k);
+    }
+    k.seen = now;
+    const next = { name: cleanName(profile.name), emoji: String(profile.emoji || 'fox').slice(0, 24), color: /^#[0-9a-fA-F]{6}$/.test(profile.color) ? profile.color : PLAYER_COLOURS[0], watch: watch || undefined };
+    if (k.name !== next.name || k.emoji !== next.emoji || k.color !== next.color || k.watch !== next.watch) {
+      Object.assign(k, next);
+      this.touch();
+    }
+    return { ok: false, error: 'wait', msg: 'The host has to let you in.' };
+  }
+
+  /** The host answers a waiting phone. One that is let in takes its seat the next time it asks (every few seconds). */
+  private admit(pid: string, ok: boolean): CommandResult {
+    const k = this.s.knocks?.find((x) => x.id === pid);
+    if (!k) return { ok: false, error: 'no-player', msg: "They're not waiting any more." };
+    this.s.knocks = this.s.knocks!.filter((x) => x.id !== pid);
+    if (ok) (this.s.admitted ??= []).push(pid);
+    else {
+      this.s.banned.push(pid);
+      (this.s.denied ??= []).push(pid);
+    }
     this.touch();
     return { ok: true };
   }
@@ -364,6 +413,7 @@ export class GameRoom {
     }
     if (kicked) {
       this.s.banned.push(id);
+      if (p.fpub) (this.s.bannedFpubs ??= []).push(p.fpub);
       this.addFeed({ kind: 'system', to: 'all', text: `${p.name} was removed by the host` }, now);
     } else this.addFeed({ kind: 'system', to: 'all', text: `${p.name} left` }, now);
     if (this.s.paused?.reason === 'help' && this.s.paused.by === id) this.resume(now);
@@ -460,6 +510,8 @@ export class GameRoom {
         this.removePlayer(cmd.pid, now, true);
         return { ok: true };
       }
+      case 'admit':
+        return needHost() ?? this.admit(cmd.pid, !!cmd.ok);
       case 'start': {
         const e = needHost() || inLobby();
         if (e) return e;
@@ -1160,6 +1212,15 @@ export class GameRoom {
     // A long gap means the referee's phone was asleep (or the page reloaded): positions are stale.
     const gap = this.s.lastTickAt != null ? now - this.s.lastTickAt : 0;
     this.s.lastTickAt = now;
+    if (this.s.knocks?.length) {
+      // Nobody could be heard while the referee's phone slept: give waiting phones a moment to ask again.
+      if (gap > 15_000) for (const k of this.s.knocks) k.seen = now;
+      const still = this.s.knocks.filter((k) => now - k.seen <= KNOCK_KEEP_MS);
+      if (still.length !== this.s.knocks.length) {
+        this.s.knocks = still;
+        this.touch();
+      }
+    }
     if (this.s.phase === 'huddle') {
       const h = this.s.huddle;
       if (h && !h.result && now >= h.endsAt) this.closeVote(now);
@@ -1849,6 +1910,7 @@ export class GameRoom {
       safeEndG: this.s.startedAt != null && s.safe.length ? this.safeEndG : undefined,
       safeDrops: this.playing ? (this.s.safeDrops ?? []).filter((d) => d.endsG > g).map((d) => ({ ...d, at: { ...d.at } })) : [],
       safeDropsLeft: id === this.s.hostId && this.playing ? Math.max(0, RULES.safeDropsPerRound - (this.s.safeDropsUsed ?? 0)) : undefined,
+      knocks: id === this.s.hostId && this.s.knocks?.length ? this.s.knocks.map(({ seen: _, ...k }) => k) : undefined,
       huddle,
       result: this.s.result,
       counts: {

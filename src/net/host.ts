@@ -275,6 +275,7 @@ export class HostSession extends SessionBase {
         if (!peer) return;
         const body = await tryOpen<CmdBody>(peer.key, w.d);
         if (!body || typeof body.id !== 'number') return;
+        if (this.room.s.banned.includes(w.pid)) return this.byeAgain(peer);
         peer.lastMsgAt = now;
         this.room.setConnected(w.pid, true, now);
         let res = peer.done.get(body.id);
@@ -295,6 +296,7 @@ export class HostSession extends SessionBase {
         if (!peer) return;
         let fix = await tryOpen<Fix>(peer.key, w.r);
         if (!fix) return;
+        if (this.room.s.banned.includes(w.pid)) return this.byeAgain(peer);
         peer.lastMsgAt = now;
         this.room.setConnected(w.pid, true, now);
         this.room.updateFix(w.pid, fix, now);
@@ -306,7 +308,7 @@ export class HostSession extends SessionBase {
       }
       case 's': {
         // Voice chat signalling from the host's own team.
-        if (w.pid === this.pid || w.aud !== this.room.audiences(this.pid).pub || !this.room.player(w.pid)) return;
+        if (w.pid === this.pid || w.aud !== this.room.audiences(this.pid).pub || !this.room.player(w.pid) || this.room.s.banned.includes(w.pid)) return;
         const aud = this.aud.get(w.aud);
         if (!aud) return;
         const key = aud.ep === w.ep ? await aud.key : aud.prev?.ep === w.ep ? await aud.prev.key : undefined;
@@ -317,6 +319,12 @@ export class HostSession extends SessionBase {
       default:
         return;
     }
+  }
+
+  /** A removed phone is still talking, so it missed the goodbye: nothing it sends counts, tell it again. */
+  private byeAgain(peer: Peer) {
+    peer.bye = undefined;
+    this.flushSoon();
   }
 
   private async onHello(w: Extract<Wire, { k: 'h' }>, now: number) {
@@ -349,6 +357,9 @@ export class HostSession extends SessionBase {
       this.refresh(now);
       this.syncAudiences();
       this.flushSoon();
+    } else if (res.error === 'wait') {
+      // Waiting for the host's OK. Its key stays tied to its id, so nobody else can take the seat once it's let in.
+      this.refresh(now);
     } else if (!this.room.player(w.pid)) this.peers.delete(w.pid);
     this.persist(now, true);
   }
@@ -414,7 +425,7 @@ export class HostSession extends SessionBase {
       const banned = this.room.s.banned.includes(pid);
       if (!p || banned) {
         if (banned && peer.bye !== 'sent') {
-          due.push({ pid, peer, payload: { bye: 'removed' } });
+          due.push({ pid, peer, payload: { bye: this.room.s.denied?.includes(pid) ? 'denied' : 'removed' } });
           peer.bye = 'sent';
         }
         continue;

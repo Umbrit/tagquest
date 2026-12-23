@@ -384,7 +384,7 @@ export function guideSections(): Section[] {
         },
         { p: '**Your presets:** the host can save the current mode, rules, zone, no-go areas and safe zones under a name (on their phone) and use them again in one tap.' },
         {
-          p: 'Other host tools: invite by code, QR code, link, or straight to friends from your friends list; share a **watch link** for people who want to follow the game live without playing; see when a player\'s battery is low (15% and 5%); pick the taggers; remove a player; rule a runner tagged or undo a tag; drop a short-lived safe spot; pause, resume or end a round; end the game. **Plan a game** (on the home screen) makes a calendar invite with the time, place and link to send to friends.',
+          p: 'Other host tools: invite by code, QR code, link, or straight to friends from your friends list; share a **watch link** for people who want to follow the game live without playing; see when a player\'s battery is low (15% and 5%); pick the taggers; remove a player (after that, anyone new waits for the host to let them in, so a removed player cannot slip back); rule a runner tagged or undo a tag; drop a short-lived safe spot; pause, resume or end a round; end the game. **Plan a game** (on the home screen) makes a calendar invite with the time, place and link to send to friends.',
         },
       ],
     },

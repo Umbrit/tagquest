@@ -10,6 +10,7 @@ import { signedDistance, zoneLabel } from '../../engine/zone';
 import { app } from '../state';
 import { act } from '../ui/actions';
 import { Avatar, Btn, HoldButton, Icon, Segmented, Sheet, Stepper } from '../ui/kit';
+import { Knocks } from '../ui/Knocks';
 import { QrCode } from '../ui/qr';
 import { MapView, type MapApi } from '../map/MapView';
 import { boundsOf, maskFC, zoneFC } from '../map/geojson';
@@ -162,6 +163,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
       </header>
 
       <div class="lobby-scroll">
+        <Knocks s={s} v={v} />
         <div class="invite-row">
           <Btn icon="share" onClick={share}>
             Invite
@@ -490,7 +492,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
               <HoldButton
                 icon="close"
                 onHold={() => {
-                  void act(s, { t: 'kick', pid: selected.id }, `${selected.name} was removed`);
+                  void act(s, { t: 'kick', pid: selected.id }, `${selected.name} was removed. New players now need your OK.`);
                   setOpen(null);
                 }}
               >

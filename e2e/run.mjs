@@ -379,6 +379,42 @@ async function classicGame() {
     assert(!(await A.view()).players.some((p) => p.name === 'Cat'), 'Cat is not back in the lobby');
   });
 
+  await step('Cat wipes her site data and tries again: she waits at the door and the host keeps her out', async () => {
+    const seated = (await A.view()).players.length;
+    const rejoin = async (name) => {
+      await C.page.evaluate((n) => {
+        const { app } = window.__tq;
+        app.endSession(false);
+        localStorage.removeItem('tq.join');
+        app.fpub = undefined;
+        app.setProfile({ ...app.profile, name: n });
+      }, name);
+      await C.page.evaluate((c) => void window.__tq.app.join(c), code);
+      await waitFor(async () => /Waiting for the host/.test(await C.text()), { timeout: 20000, msg: `${name} waits` });
+      await A.page.locator('.knock', { hasText: name }).waitFor({ timeout: 10000 });
+    };
+    await rejoin('Kitty');
+    assert((await A.view()).players.length === seated, 'she is not in the lobby');
+    await A.shot('18c-knock-host.png');
+    await C.shot('18d-knock-waiting.png');
+    await A.page.getByRole('button', { name: 'Keep out' }).click();
+    await waitFor(async () => /didn't let you in/.test(await C.text()), { timeout: 20000, msg: 'Cat kept out' });
+    await C.shot('18e-kept-out.png');
+    // Mid-round the request sits over the map; this time the host says yes and she watches.
+    await A.page.getByRole('button', { name: /^Start / }).click();
+    for (const p of [A, B]) await dismissReveal(p);
+    await rejoin('Sorry Cat');
+    await A.page.setViewportSize({ width: 360, height: 740 });
+    await sleep(300);
+    await A.shot('18f-knock-round.png');
+    await A.page.getByRole('button', { name: 'Let in' }).click();
+    await waitFor(async () => (await C.view())?.phase !== undefined, { timeout: 20000, msg: 'Cat let in' });
+    await A.send({ t: 'end' });
+    await waitFor(async () => (await A.view()).phase === 'over', { msg: 'round ended' });
+    await A.send({ t: 'lobby' });
+    await A.page.locator('.lobby-top').waitFor();
+  });
+
   await step('the host ends the game; everyone else is told', async () => {
     await A.page.locator('.lobby-top [aria-label="Leave game"]').click();
     await A.page.getByRole('button', { name: 'End game' }).click();
