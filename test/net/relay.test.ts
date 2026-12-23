@@ -179,6 +179,18 @@ describe('serverless multiplayer over relays', () => {
     await sleep(500);
     expect(host2.view!.players.some((p) => p.id === dee.pid)).toBe(false);
     dee2.close();
+    // With the phone's data wiped they're a stranger: they wait at the door until the host answers.
+    const dee3 = await RelayClientSession.join({ code: 'K7Q2MX', profile: { name: 'Dee', emoji: '🐸', color: '#16C47F' }, relays, store: new MemoryStore() });
+    await until('dee waits', () => dee3.waiting && host2.view!.knocks?.[0]?.id === dee3.pid);
+    expect(dee3.view).toBeNull();
+    expect((await host2.send({ t: 'admit', pid: dee3.pid, ok: false })).ok).toBe(true);
+    await until('dee kept out', () => dee3.status.state === 'error' && dee3.refused);
+    dee3.close();
+    const eve = await RelayClientSession.join({ code: 'K7Q2MX', profile: { name: 'Eve', emoji: '🐸', color: '#16C47F' }, relays, store: new MemoryStore() });
+    await until('eve waits', () => eve.waiting && host2.view!.knocks?.[0]?.id === eve.pid);
+    await host2.send({ t: 'admit', pid: eve.pid, ok: true });
+    await until('eve is in', () => eve.welcomed && !!eve.view?.players.some((p) => p.id === eve.pid));
+    eve.close();
 
     // Host ends the game: phones are told.
     host2.close();

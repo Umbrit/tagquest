@@ -39,7 +39,7 @@ export interface FramePayload {
   view?: PlayerView;
   acks?: { id: number; res: CommandResult }[];
   keys?: { pub: AudKey | null; read: AudKey[] };
-  /** The host is closing the game. */
+  /** Goodbye: 'removed' (taken out), 'denied' (not let in), anything else means the game is over. */
   bye?: string;
   /** The finished round's routes and tags, sent once per round. */
   replay?: Replay;
