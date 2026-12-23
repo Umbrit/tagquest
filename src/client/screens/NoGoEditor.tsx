@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { LatLng, ZoneShape } from '../../engine/types';
 import { DEFAULT_CENTRE, MAX_NOGO, MAX_SAFE, NOGO_RADIUS_STEPS, SAFE_RADIUS_STEPS } from '../../engine/settings';
-import { RULES } from '../../engine/room';
+import { RULES, minutes, safeLastsMin } from '../../engine/room';
 import { formatDistance } from '../../engine/geo';
 import { isInside } from '../../engine/zone';
 import { MapView, type MapApi } from '../map/MapView';
@@ -18,6 +18,7 @@ export function NoGoEditor({
   initial,
   zone,
   units,
+  roundMin = 30,
   onSave,
   onClose,
 }: {
@@ -27,6 +28,8 @@ export function NoGoEditor({
   initial: ZoneShape[];
   zone: ZoneShape;
   units: 'metric' | 'imperial';
+  /** Round length: safe zones run out sooner in short rounds. */
+  roundMin?: number;
   onSave: (list: ZoneShape[]) => void;
   onClose: () => void;
 }) {
@@ -106,7 +109,7 @@ export function NoGoEditor({
       </div>
       <div class="ze-hint">
         {safe
-          ? `Tap the map where runners can't be tagged, like the start spot. Safe for ${RULES.safeStaySec} s, then they must leave. Tap a zone again to remove it.`
+          ? `Tap the map where runners can't be tagged, like the start spot. Safe for ${RULES.safeStaySec} s a visit. Zones run out ${minutes(safeLastsMin(roundMin))} into the chase. Tap one again to remove it.`
           : 'Tap the map on roads, car parks or anywhere players must stay out of. Tap an area again to remove it.'}
       </div>
       <div class="ze-panel">

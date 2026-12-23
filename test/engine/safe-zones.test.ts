@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GameRoom, MIN, RULES } from '../../src/engine/room';
+import { GameRoom, MIN, RULES, safeLastsMin } from '../../src/engine/room';
 import { offset } from '../../src/engine/geo';
 import { mergeSettings, defaultSettings, MAX_SAFE } from '../../src/engine/settings';
 import type { Fix, Settings } from '../../src/engine/types';
@@ -113,6 +113,53 @@ describe('safe zones', () => {
     room.tick(huntT(1));
     expect(room.player('p1')!.safeState).toBeUndefined(); // fix is 51 s old by now
     at(room, 'p1', SPAWN, huntT(2));
+    expect(room.player('p1')!.safeState).toBe('in');
+  });
+
+  it('turns placed safe zones back into normal ground a few minutes into the chase', () => {
+    const room = makeRoom();
+    const ends = RULES.safeLastsMin * 60;
+    expect(room.viewFor('p1', huntT(1)).safeEndG).toBe(HEAD + ends * 1000);
+    // Going in 20 s before the end only gives 20 s of cover, and the countdown says so.
+    at(room, 'p1', SPAWN, huntT(ends - 20));
+    expect(room.viewFor('p1', huntT(ends - 20)).you.safe?.untilG).toBe(HEAD + ends * 1000);
+    expect(room.apply('host', { t: 'tagCode', code: room.player('p1')!.tagCode }, huntT(ends - 1)).error).toBe('safe');
+    at(room, 'p1', SPAWN, huntT(ends));
+    room.tick(huntT(ends + 1));
+    const v = room.viewFor('p1', huntT(ends + 1));
+    expect(v.you.safe).toBeUndefined();
+    expect(v.feed.filter((f) => /Safe zones have run out/.test(f.text)).length).toBe(1);
+    // Later visits get no cover either, and the runner can be tagged.
+    at(room, 'p1', SPAWN, huntT(ends + 200));
+    expect(room.player('p1')!.safeState).toBeUndefined();
+    expect(room.apply('host', { t: 'tagCode', code: room.player('p1')!.tagCode }, huntT(ends + 201)).ok).toBe(true);
+  });
+
+  it('stops showing an overstaying runner live once the zone runs out', () => {
+    const room = makeRoom();
+    const ends = RULES.safeLastsMin * 60;
+    at(room, 'p1', SPAWN, huntT(ends - 90));
+    at(room, 'p1', SPAWN, huntT(ends - 20));
+    expect(room.player('p1')!.safeState).toBe('over');
+    at(room, 'p1', SPAWN, huntT(ends + 1));
+    const v = room.viewFor('host', huntT(ends + 1));
+    expect(v.live.some((l) => l.pid === 'p1')).toBe(false);
+    expect(v.feed.some((f) => /left the safe zone/.test(f.text))).toBe(false);
+  });
+
+  it('runs out sooner in short rounds, and starts fresh each round', () => {
+    expect(safeLastsMin(10)).toBe(2.5);
+    expect(safeLastsMin(20)).toBe(5);
+    expect(safeLastsMin(90)).toBe(5);
+    const room = makeRoom();
+    at(room, 'p1', SPAWN, huntT(RULES.safeLastsMin * 60 + 1));
+    expect(room.viewFor('p1', huntT(RULES.safeLastsMin * 60 + 1)).feed.some((f) => /have run out/.test(f.text))).toBe(true);
+    const later = huntT(400);
+    room.apply('host', { t: 'end' }, later);
+    room.apply('host', { t: 'lobby' }, later + 1000);
+    room.apply('host', { t: 'assign', pid: 'host', team: 'tagger' }, later + 1000);
+    expect(room.apply('host', { t: 'start' }, later + 2000).ok).toBe(true);
+    at(room, 'p1', SPAWN, later + 2000 + HEAD + 1000);
     expect(room.player('p1')!.safeState).toBe('in');
   });
 

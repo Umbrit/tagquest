@@ -288,6 +288,8 @@ export interface PlayerState extends Profile {
   /** Safe zones: 'in' = protected since safeSinceG, 'over' = stayed too long (exposed, taggable), 'cool' = came back too soon. */
   safeState?: 'in' | 'over' | 'cool';
   safeSinceG?: number;
+  /** Game ms when the safe area they're standing in runs out. */
+  safeEndsG?: number;
   /** Game ms until safe zones protect this runner again. */
   safeCoolG?: number;
 }
@@ -350,6 +352,8 @@ export interface RoomState {
   /** Safe spots the host dropped this round (live ones), and how many were dropped. */
   safeDrops?: SafeDrop[];
   safeDropsUsed?: number;
+  /** The lobby-placed safe zones ran out this round (announced). */
+  safeGone?: boolean;
   huddle?: HuddleState;
   feed: FeedItem[];
   feedSeq: number;
@@ -486,6 +490,8 @@ export interface PlayerView {
   feed: FeedItem[];
   drops: Drop[];
   quests: QuestSpot[];
+  /** Game ms when the lobby-placed safe zones (settings.safe) turn back into normal ground. */
+  safeEndG?: number;
   /** Safe spots the host dropped (live ones). The host's own placed ones are in settings.safe. */
   safeDrops: SafeDrop[];
   /** Host only: safe spots left to drop this round. */
