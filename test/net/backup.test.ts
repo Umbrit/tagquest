@@ -259,6 +259,20 @@ describe.concurrent('backup host', () => {
     amy2.leave();
   }, 45000);
 
+  it('keeps running when the backup is removed and its phone asks to join again before the next tick', async () => {
+    const amy = await hostGame('BCKUP7');
+    const ben = await join('BCKUP7', 'Ben');
+    await until('Ben is the backup', () => amy.view!.backup === ben.pid);
+    const h = amy.cur as any;
+    clearInterval(h.timer);
+    await amy.send({ t: 'kick', pid: ben.pid });
+    void (ben.cur as any).sendHello();
+    await until('the host drops his phone', () => !h.peers.has(ben.pid));
+    h.tick();
+    expect(amy.view!.backup).toBeUndefined();
+    amy.leave();
+  }, 20000);
+
   it("doesn't take over when it's the backup that lost its connection, or when the host ended the game", async () => {
     const lone = startRelay({ port: 17472 });
     await lone.ready;

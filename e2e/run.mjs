@@ -400,6 +400,9 @@ async function classicGame() {
     await A.page.getByRole('button', { name: 'Keep out' }).click();
     await waitFor(async () => /didn't let you in/.test(await C.text()), { timeout: 20000, msg: 'Cat kept out' });
     await C.shot('18e-kept-out.png');
+    // The next tagger was picked by rotation: if it was Cat, removing her left nobody. Make it Ben either way.
+    await A.send({ t: 'assign', pid: (await A.view()).me, team: null });
+    await A.send({ t: 'assign', pid: (await B.view()).me, team: 'tagger' });
     // Mid-round the request sits over the map; this time the host says yes and she watches.
     await A.page.getByRole('button', { name: /^Start / }).click();
     for (const p of [A, B]) await dismissReveal(p);

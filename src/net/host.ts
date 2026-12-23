@@ -343,7 +343,11 @@ export class HostSession extends SessionBase {
     list.sort((a, b) => b.score - a.score);
     const next = list.slice(0, BACKUPS).map((x) => x.pid);
     if (next.join() === this.backups.join()) return;
-    for (const pid of this.backups) if (!next.includes(pid)) this.peers.get(pid)!.copy = undefined;
+    for (const pid of this.backups) {
+      // A removed player's phone may already be gone from the list.
+      const peer = this.peers.get(pid);
+      if (peer && !next.includes(pid)) peer.copy = undefined;
+    }
     this.backups = next;
     for (const pid of next) this.peers.get(pid)!.needFrame = true;
   }
