@@ -181,7 +181,7 @@ await step('the host marks a no-go area and saves the rules as a preset', async 
 
 await step('in the round, walking into the no-go area warns the player', async () => {
   const z = (await A.view()).settings.nogo[0];
-  const r = await A.send({ t: 'settings', patch: { roundMin: 2, pingMin: 0, headStartMin: 0, zone: { kind: 'circle', c: CENTRE, r: 400 }, zoneBehaviour: 'fixed' } });
+  const r = await A.send({ t: 'settings', patch: { roundMin: 20, pingMin: 0, headStartMin: 0, zone: { kind: 'circle', c: CENTRE, r: 400 }, zoneBehaviour: 'fixed' } });
   assert(r.ok, 'settings');
   await A.page.getByRole('button', { name: /Start Classic/ }).click();
   for (const p of [A, B]) {
@@ -206,8 +206,10 @@ await step("a runner in a safe zone can't be tagged; the host drops a safe spot"
   const va = await A.view();
   const [R, T] = va.you.team === 'runner' ? [A, B] : [B, A];
   const sz = va.settings.safe[0];
+  await T.page.locator('.banner', { hasText: 'Safe zones run out in' }).waitFor({ timeout: 20000 });
+  await T.shot('f-09a-safe-countdown.png');
   await R.move(sz.c);
-  await R.page.locator('.banner', { hasText: 'SAFE' }).waitFor({ timeout: 20000 });
+  await R.page.locator('.banner', { hasText: 'nobody can tag you here' }).waitFor({ timeout: 20000 });
   await sleep(500);
   await R.shot('f-09b-safe-banner.png');
   const code = (await R.view()).you.tagCode;

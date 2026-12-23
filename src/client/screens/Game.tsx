@@ -12,6 +12,7 @@ import { TeamCall } from '../device/teamcall';
 import { haversine } from '../../engine/geo';
 import { formatCode } from '../../engine/words';
 import { AppIcon, Btn, Icon } from '../ui/kit';
+import { KnockAlert } from '../ui/Knocks';
 import { Lobby } from './Lobby';
 import { Round } from './Round';
 import { Over, winnerText } from './Over';
@@ -195,6 +196,7 @@ export function Game({ s }: { s: GameSession }) {
 
   if (!v) {
     const failed = st === 'error';
+    const refused = failed && s.refused;
     return (
       <div class="screen center-screen">
         <div class={`finder ${failed ? 'is-failed' : ''}`}>
@@ -202,7 +204,7 @@ export function Game({ s }: { s: GameSession }) {
           {!failed && <span class="finder-ring" />}
         </div>
         <div class="code-big">{formatCode(s.code)}</div>
-        <h2>{failed ? "Can't find that game" : 'Joining…'}</h2>
+        <h2>{refused ? "You can't join this game" : failed ? "Can't find that game" : s.waiting ? 'Waiting for the host' : 'Joining…'}</h2>
         <p class="muted">{s.status.detail ?? 'Connecting…'}</p>
         {!failed && s.status.relays != null && (
           <p class="muted small">
@@ -210,7 +212,7 @@ export function Game({ s }: { s: GameSession }) {
           </p>
         )}
         <div class="row gap">
-          {failed && (
+          {failed && !refused && (
             <Btn
               icon="shuffle"
               onClick={() => {
@@ -254,6 +256,7 @@ export function Game({ s }: { s: GameSession }) {
         />
       )}
       {v.phase === 'over' && <Over s={s} v={v} trail={trail.current} />}
+      <KnockAlert v={v} />
       {showReveal && <RoleReveal v={v} onDone={dismissReveal} />}
     </>
   );

@@ -24,7 +24,7 @@ async function until(what: string, fn: () => unknown, ms = 15000) {
 let relay: any;
 const open: GameSession[] = [];
 beforeAll(async () => {
-  relay = startRelay({ port: 17461, latencyMs: 20 });
+  relay = startRelay({ port: 17471, latencyMs: 20 });
   await relay.ready;
 });
 afterAll(async () => {
@@ -238,6 +238,15 @@ describe.concurrent('backup host', () => {
     expect(JSON.parse(ben.store.getItem(JOIN_SAVE_KEY)!).removed).toBe(true);
     await until('one phone referees', () => refs([amy2, cal]).length === 1 && amy2.view!.ref === cal.view!.ref && !amy2.view!.players.some((p) => p.id === ben.pid));
     expect(amy2.isHost).toBe(true);
+    // The new referee knows about the removal: a new phone waits at the door until Amy lets it in.
+    const zedJoins = join('BCKUP5', 'Zed');
+    await until('Zed waits', () => amy2.view!.knocks?.length === 1);
+    const zedId = amy2.view!.knocks![0].id;
+    expect(open.find((s) => s.pid === zedId)!.waiting).toBe(true);
+    expect((await amy2.send({ t: 'admit', pid: zedId, ok: true })).ok).toBe(true);
+    const zed = await zedJoins;
+    zed.leave();
+    await until('Zed left', () => amy2.view!.players.length === 2);
     const [ref, other] = amy2.kind === 'host' ? [amy2, cal] : [cal, amy2];
     if (ref === cal) {
       await until('Amy has a copy', () => (other.cur as any).copy);
@@ -251,7 +260,7 @@ describe.concurrent('backup host', () => {
   }, 45000);
 
   it("doesn't take over when it's the backup that lost its connection, or when the host ended the game", async () => {
-    const lone = startRelay({ port: 17462 });
+    const lone = startRelay({ port: 17472 });
     await lone.ready;
     const store = new MemoryStore();
     const mk = { relays: [lone.url], takeoverMs: 1500, keepaliveMs: 500 };

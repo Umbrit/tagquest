@@ -47,6 +47,15 @@ export class GameSession extends SessionBase {
     return this.cur instanceof HostSession ? this.cur.room : undefined;
   }
 
+  /** The host has to let this phone in first. */
+  get waiting(): boolean {
+    return this.cur instanceof RelayClientSession && this.cur.waiting;
+  }
+  /** The host won't have this phone in the game. */
+  get refused(): boolean {
+    return this.cur instanceof RelayClientSession && this.cur.refused;
+  }
+
   private use(cur: HostSession | RelayClientSession) {
     this.unsub?.();
     this.cur = cur;

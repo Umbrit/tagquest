@@ -9,6 +9,9 @@ import { outranks, parseWire, type AudKey, type BackupCopy, type BackupTrails, t
 export const JOIN_SAVE_KEY = 'tq.join';
 const HELLO_EVERY = 2500;
 const FIND_TIMEOUT = 25_000;
+/** Waiting to be let in: how often to ask, and how long the host can stay silent before the game counts as lost. */
+const WAIT_HELLO_EVERY = 4000;
+const WAIT_QUIET_MS = 45_000;
 const HOST_QUIET_MS = 45_000;
 const CMD_RESEND = 8000;
 const CMD_FAIL = 22_000;
@@ -98,6 +101,8 @@ export class RelayClientSession extends SessionBase {
   private hostPub?: string;
   private resume?: string;
   private removed?: boolean;
+  /** Last time the host said this phone has to wait to be let in. */
+  private waitAt = 0;
   private keys: { pub: AudKey | null; read: AudKey[] } = { pub: null, read: [] };
   private audKeys = new Map<string, Promise<CryptoKey>>();
   private pending = new Map<number, Pending>();
@@ -131,6 +136,15 @@ export class RelayClientSession extends SessionBase {
   /** Joined only to watch. */
   get watching(): boolean {
     return !!this.opts.watch;
+  }
+
+  /** The host has to let this phone in first (somebody was removed from this game). */
+  get waiting(): boolean {
+    return !this.welcomed && !this.failMsg && !this.hostGone && Date.now() - this.waitAt < WAIT_QUIET_MS;
+  }
+  /** The host won't have this phone in the game. */
+  get refused(): boolean {
+    return !!this.removed;
   }
 
   private constructor(opts: ClientOptions, pid: string) {
@@ -234,6 +248,9 @@ export class RelayClientSession extends SessionBase {
       if (relays === 0) {
         state = 'connecting';
         detail = 'Connecting…';
+      } else if (this.waiting) {
+        state = 'connecting';
+        detail = 'The host has to let you in.';
       } else if (now - this.startedAt > FIND_TIMEOUT) {
         state = 'error';
         detail = "Can't find that game. Check the code, and ask the host to keep Tag Quest open.";
@@ -258,7 +275,7 @@ export class RelayClientSession extends SessionBase {
     this.lastLoopAt = now;
     if (this.shouldTakeOver(now)) return this.takeOver();
     if (!this.welcomed && !this.failMsg && !this.hostGone) {
-      const every = now - this.startedAt > FIND_TIMEOUT ? 10_000 : HELLO_EVERY;
+      const every = this.waiting ? WAIT_HELLO_EVERY : now - this.startedAt > FIND_TIMEOUT ? 10_000 : HELLO_EVERY;
       if (now - this.lastHelloAt >= every) void this.sendHello();
     }
     if (this.welcomed && now - this.lastFrameAt > 30_000 && now - this.lastHelloAt > 15_000) {
@@ -354,6 +371,11 @@ export class RelayClientSession extends SessionBase {
         }
         const body = await tryOpen<WelcomeBody>(this.pk, w.d);
         if (!body) return;
+        if (!body.ok && body.error === 'wait') {
+          this.waitAt = Date.now();
+          this.updateState();
+          return;
+        }
         if (!body.ok) {
           this.failMsg = body.msg || "Couldn't join this game.";
           if (body.error === 'removed' && !this.removed) {
@@ -382,6 +404,14 @@ export class RelayClientSession extends SessionBase {
         const from: Term = { term: payload.term ?? 0, ref: payload.ref ?? '' };
         if (outranks(this.term, from)) return; // the old referee, before it notices it was replaced
         this.term = from;
+        if (payload.bye === 'denied') {
+          // Never got in: the host answered no at the door.
+          this.failMsg = "The host didn't let you in.";
+          this.removed = true;
+          this.save();
+          this.updateState();
+          return;
+        }
         this.lastFrameAt = Date.now();
         this.welcomed = true;
         this.rank = payload.bk;
