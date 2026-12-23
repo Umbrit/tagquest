@@ -8,6 +8,7 @@ import { signedDistance, isInside } from '../../engine/zone';
 import { bearing, formatDistance, haversine, plusCode } from '../../engine/geo';
 import { QUICK_CHIPS } from '../../engine/words';
 import { app } from '../state';
+import { Knocks } from '../ui/Knocks';
 import { act } from '../ui/actions';
 import { Avatar, Btn, HoldButton, Icon, Sheet, fmtClock, useTicker } from '../ui/kit';
 import { MapView, type MapApi } from '../map/MapView';
@@ -67,6 +68,8 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
   const alive = y.status === 'free' && !!y.team;
   const myColour = teamColour(role.key === 'runner' || role.key === 'crew' || role.key === 'agent' ? 'runner' : role.key === 'tagger' ? 'tagger' : null, theme);
 
+  const placedSafeLive = set.safe.length > 0 && (v.safeEndG == null || g < v.safeEndG);
+
   // ---------- map ----------
   useEffect(() => {
     const m = api.current;
@@ -77,8 +80,8 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
     m.setData('tq-drops', dropsFC(v.drops.filter((d) => d.for === 'any' || d.for === y.team)));
     m.setData('tq-quests', questsFC(v.quests));
     m.setData('tq-nogo', nogoFC(v.settings.nogo));
-    m.setData('tq-safe', safeFC(v.settings.safe, v.safeDrops));
-  }, [ready, v.rev, theme]);
+    m.setData('tq-safe', safeFC(placedSafeLive ? v.settings.safe : [], v.safeDrops));
+  }, [ready, v.rev, theme, placedSafeLive]);
 
   // No-go areas: buzz once on the way in, and keep a banner up until you're out.
   // A few metres of slack on the way out, so GPS wobble at the edge doesn't buzz again and again.
@@ -263,6 +266,7 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
 
       {/* ---------- banners ---------- */}
       <div class="banners">
+        <Knocks s={s} v={v} max={1} />
         {(s.status.state === 'waiting-host' || s.status.state === 'offline' || s.status.state === 'connecting') && (
           <div class="banner b-warn">
             <Icon name="radio" size={18} /> {s.status.detail ?? 'Reconnecting…'}
@@ -306,6 +310,11 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
         {v.safeDrops.length > 0 && !y.safe && !placingSafe && (
           <div class="banner b-info">
             <Icon name="safe" size={18} /> Safe spot on the map <b>{fmtClock(v.safeDrops[0].endsG - g)} left</b>
+          </div>
+        )}
+        {v.phase === 'hunt' && placedSafeLive && v.safeEndG != null && v.safeDrops.length === 0 && !y.safe && !placingSafe && (
+          <div class="banner b-info">
+            <Icon name="safe" size={18} /> Safe zones run out in <b>{fmtClock(v.safeEndG - g)}</b>
           </div>
         )}
         {inNogo && (
@@ -864,7 +873,7 @@ function PlayersSheet({ s, v, onClose }: { s: SessionBase; v: PlayerView; onClos
             )}
             <HoldButton
               onHold={() => {
-                void act(s, { t: 'kick', pid: selected.id }, `${selected.name} was removed`);
+                void act(s, { t: 'kick', pid: selected.id }, `${selected.name} was removed. New players now need your OK.`);
                 setSel(null);
               }}
             >

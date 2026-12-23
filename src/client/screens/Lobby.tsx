@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { PlayerView, PublicPlayer, Settings, Team, ZoneShape } from '../../engine/types';
 import type { SessionBase } from '../../net/session';
 import { MODES, modeName, tuneForPlayers } from '../../engine/settings';
+import { minutes, safeLastsMin } from '../../engine/room';
 import { formatCode } from '../../engine/words';
 import { formatDistance } from '../../engine/geo';
 import { signedDistance, zoneLabel } from '../../engine/zone';
@@ -10,6 +11,7 @@ import { app } from '../state';
 import { act } from '../ui/actions';
 import { Avatar, Btn, HoldButton, Icon, Segmented, Sheet, Stepper } from '../ui/kit';
 import { RunningScore } from '../ui/RunningScore';
+import { Knocks } from '../ui/Knocks';
 import { QrCode } from '../ui/qr';
 import { MapView, type MapApi } from '../map/MapView';
 import { boundsOf, maskFC, zoneFC } from '../map/geojson';
@@ -162,6 +164,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
       </header>
 
       <div class="lobby-scroll">
+        <Knocks s={s} v={v} />
         <div class="invite-row">
           <Btn icon="share" onClick={share}>
             Invite
@@ -310,7 +313,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
           <div class="safe-meta">
             <span>
               <Icon name="safe" size={18} />
-              {safe.length ? `${safe.length} safe zone${safe.length === 1 ? '' : 's'}` : 'No safe zones'}
+              {safe.length ? `${safe.length} safe zone${safe.length === 1 ? '' : 's'} · first ${minutes(safeLastsMin(set.roundMin))}` : 'No safe zones'}
             </span>
             {isHost && (
               <Btn kind="ghost" icon={safe.length ? 'edit' : 'plus'} onClick={() => setOpen('safe')}>
@@ -399,6 +402,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
       {open === 'safe' && isHost && (
         <NoGoEditor
           kind="safe"
+          roundMin={set.roundMin}
           initial={safe}
           other={nogo}
           zone={set.zone}
@@ -493,7 +497,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
               <HoldButton
                 icon="close"
                 onHold={() => {
-                  void act(s, { t: 'kick', pid: selected.id }, `${selected.name} was removed`);
+                  void act(s, { t: 'kick', pid: selected.id }, `${selected.name} was removed. New players now need your OK.`);
                   setOpen(null);
                 }}
               >

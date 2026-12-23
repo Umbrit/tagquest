@@ -240,7 +240,7 @@ export function guideSections(): Section[] {
         { p: 'The host can rule a runner tagged or undo a tag if there is a dispute. In Undercover, agents tag from close range in secret instead (see Game modes).' },
         { h3: 'Safe zones' },
         {
-          p: `Runners inside a safe zone can't be tagged (the tag doesn't count, in every mode). The host can place up to ${MAX_SAFE} safe zones in the lobby, for example at the start spot, and can drop ${RULES.safeDropsPerRound} short-lived safe spots during the chase (${metres(RULES.safeDropRadiusM)} radius, lasting ${mins(RULES.safeDropLastsMin)}, one at a time, inside the zone). To stop camping, a runner is safe for ${secs(RULES.safeStaySec)} per visit. After that, taggers see them live and can tag them until they leave, and safe zones only protect them again ${mins(RULES.safeCooldownSec / 60)} after they leave. The host's own ruling still counts inside a safe zone.`,
+          p: `Runners inside a safe zone can't be tagged (the tag doesn't count, in every mode). The host can place up to ${MAX_SAFE} safe zones in the lobby, for example at the start spot, and can drop ${RULES.safeDropsPerRound} short-lived safe spots during the chase (${metres(RULES.safeDropRadiusM)} radius, lasting ${mins(RULES.safeDropLastsMin)}, one at a time, inside the zone). To stop camping, safe zones placed in the lobby run out ${mins(RULES.safeLastsMin)} into the chase (after a quarter of the round if it is shorter than ${mins(RULES.safeLastsMin / RULES.safeLastsShare)}) and turn back into normal ground, and a runner is safe for ${secs(RULES.safeStaySec)} per visit. After that, taggers see them live and can tag them until they leave, and safe zones only protect them again ${mins(RULES.safeCooldownSec / 60)} after they leave. The host's own ruling still counts inside a safe zone.`,
         },
       ],
     },
@@ -382,12 +382,12 @@ export function guideSections(): Section[] {
             ['Undercover', `Agents: auto or a set number. Quests: ${u.quests} by default.`],
             ['Units', 'Metric or imperial.'],
             ['No-go areas', `Up to ${MAX_NOGO} spots the host taps on the map (a busy road, a car park, a building site). A phone that walks into one buzzes and shows a warning. Default: none.`],
-            ['Safe zones', `Up to ${MAX_SAFE} spots the host taps on the map (for example the start spot) where runners can't be tagged for ${secs(RULES.safeStaySec)} per visit. Default: none.`],
+            ['Safe zones', `Up to ${MAX_SAFE} spots the host taps on the map (for example the start spot) where runners can't be tagged for ${secs(RULES.safeStaySec)} per visit. They run out ${mins(RULES.safeLastsMin)} into the chase, sooner in short rounds. Default: none.`],
           ],
         },
         { p: '**Your presets:** the host can save the current mode, rules, zone, no-go areas and safe zones under a name (on their phone) and use them again in one tap.' },
         {
-          p: 'Other host tools: invite by code, QR code, link, or straight to friends from your friends list; share a **watch link** for people who want to follow the game live without playing; see when a player\'s battery is low (15% and 5%); pick the taggers; remove a player; rule a runner tagged or undo a tag; drop a short-lived safe spot; pause, resume or end a round; end the game. **Plan a game** (on the home screen) makes a calendar invite with the time, place and link to send to friends.',
+          p: 'Other host tools: invite by code, QR code, link, or straight to friends from your friends list; share a **watch link** for people who want to follow the game live without playing; see when a player\'s battery is low (15% and 5%); pick the taggers; remove a player (after that, anyone new waits for the host to let them in, so a removed player cannot slip back); rule a runner tagged or undo a tag; drop a short-lived safe spot; pause, resume or end a round; end the game. **Plan a game** (on the home screen) makes a calendar invite with the time, place and link to send to friends.',
         },
       ],
     },

@@ -303,6 +303,8 @@ export interface PlayerState extends Profile {
   /** Safe zones: 'in' = protected since safeSinceG, 'over' = stayed too long (exposed, taggable), 'cool' = came back too soon. */
   safeState?: 'in' | 'over' | 'cool';
   safeSinceG?: number;
+  /** Game ms when the safe area they're standing in runs out. */
+  safeEndsG?: number;
   /** Game ms until safe zones protect this runner again. */
   safeCoolG?: number;
 }
@@ -314,6 +316,18 @@ export interface PausedState {
 }
 
 
+/** A new phone asking to join after somebody was removed. */
+export interface Knock {
+  id: string;
+  name: string;
+  emoji: string;
+  color: string;
+  /** Joining only to watch. */
+  watch?: boolean;
+  /** Wall time it last asked: one that stops asking drops off the list. */
+  seen: number;
+}
+
 export interface RoomState {
   v: 1;
   code: string;
@@ -324,6 +338,14 @@ export interface RoomState {
   players: Record<string, PlayerState>;
   order: string[];
   banned: string[];
+  /** Friend keys of removed players: a phone that brings one back under a new id is refused too. */
+  bannedFpubs?: string[];
+  /** Phones the host turned away at the door (they are in `banned` too). */
+  denied?: string[];
+  /** New phones waiting for the host's OK. Once somebody has been removed, nobody new gets in without it. */
+  knocks?: Knock[];
+  /** New phones the host let in after a removal. */
+  admitted?: string[];
   /** Wall-clock when the round started (head start begins). */
   startedAt?: number;
   /** Total paused wall ms so far. */
@@ -345,6 +367,8 @@ export interface RoomState {
   /** Safe spots the host dropped this round (live ones), and how many were dropped. */
   safeDrops?: SafeDrop[];
   safeDropsUsed?: number;
+  /** The lobby-placed safe zones ran out this round (announced). */
+  safeGone?: boolean;
   huddle?: HuddleState;
   feed: FeedItem[];
   feedSeq: number;
@@ -485,10 +509,14 @@ export interface PlayerView {
   feed: FeedItem[];
   drops: Drop[];
   quests: QuestSpot[];
+  /** Game ms when the lobby-placed safe zones (settings.safe) turn back into normal ground. */
+  safeEndG?: number;
   /** Safe spots the host dropped (live ones). The host's own placed ones are in settings.safe. */
   safeDrops: SafeDrop[];
   /** Host only: safe spots left to drop this round. */
   safeDropsLeft?: number;
+  /** Host only: new phones waiting to be let in. */
+  knocks?: Omit<Knock, 'seen'>[];
   huddle?: HuddleView;
   result?: RoundResult;
   /** The running score, best first (lobby and results only). */
@@ -505,6 +533,8 @@ export type Command =
   | { t: 'settings'; patch: Partial<Settings> }
   | { t: 'assign'; pid: string; team: Team | null }
   | { t: 'kick'; pid: string }
+  /** Host: let a waiting phone in, or keep it out. */
+  | { t: 'admit'; pid: string; ok: boolean }
   | { t: 'start' }
   | { t: 'end' }
   | { t: 'pause' }

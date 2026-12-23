@@ -181,7 +181,7 @@ await step('the host marks a no-go area and saves the rules as a preset', async 
 
 await step('in the round, walking into the no-go area warns the player', async () => {
   const z = (await A.view()).settings.nogo[0];
-  const r = await A.send({ t: 'settings', patch: { roundMin: 2, pingMin: 0, headStartMin: 0, zone: { kind: 'circle', c: CENTRE, r: 400 }, zoneBehaviour: 'fixed' } });
+  const r = await A.send({ t: 'settings', patch: { roundMin: 20, pingMin: 0, headStartMin: 0, zone: { kind: 'circle', c: CENTRE, r: 400 }, zoneBehaviour: 'fixed' } });
   assert(r.ok, 'settings');
   await A.page.getByRole('button', { name: /Start Classic/ }).click();
   for (const p of [A, B]) {
@@ -206,8 +206,10 @@ await step("a runner in a safe zone can't be tagged; the host drops a safe spot"
   const va = await A.view();
   const [R, T] = va.you.team === 'runner' ? [A, B] : [B, A];
   const sz = va.settings.safe[0];
+  await T.page.locator('.banner', { hasText: 'Safe zones run out in' }).waitFor({ timeout: 20000 });
+  await T.shot('f-09a-safe-countdown.png');
   await R.move(sz.c);
-  await R.page.locator('.banner', { hasText: 'SAFE' }).waitFor({ timeout: 20000 });
+  await R.page.locator('.banner', { hasText: 'nobody can tag you here' }).waitFor({ timeout: 20000 });
   await sleep(500);
   await R.shot('f-09b-safe-banner.png');
   const code = (await R.view()).you.tagCode;
@@ -310,6 +312,10 @@ async function fakeSupabase(context) {
       const { email, password } = req.postDataJSON();
       const u = sb.pw.get(email) === password ? sb.users.get(email) : null;
       return u ? json(200, session(u)) : json(400, { error: 'invalid_grant', error_description: 'Invalid login credentials', msg: 'Invalid login credentials' });
+    }
+    if (url.pathname === '/auth/v1/recover') {
+      sb.recover = (sb.recover || []).concat(req.postDataJSON().email);
+      return json(200, {});
     }
     if (url.pathname === '/auth/v1/logout') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
     if (url.pathname === '/auth/v1/user') {
@@ -461,6 +467,19 @@ await step('accounts: sign up on one phone, sign in on a new phone and get the s
   await G.page.getByText('That email already has an account').waitFor({ timeout: 15000 });
   await G.shot('f-15-account-exists.png');
   assert((await G.page.locator('.account-card').getByLabel('Email').inputValue()) === 'eve@example.com', 'email kept');
+  // Forgot password: its own pop-up with the email filled in, then a reminder to look in spam.
+  await G.page.getByRole('button', { name: 'Forgot password?' }).click();
+  const forgot = G.page.locator('.forgot-sheet');
+  assert((await forgot.getByLabel('Email').inputValue()) === 'eve@example.com', 'reset pop-up has the email');
+  await sleep(500);
+  await G.shot('f-15b-forgot.png');
+  await forgot.getByRole('button', { name: 'Send reset link' }).click();
+  await forgot.getByText('spam').waitFor({ timeout: 15000 });
+  assert(sb.recover?.includes('eve@example.com'), 'reset email asked for');
+  await sleep(500);
+  await G.shot('f-15c-forgot-sent.png');
+  await forgot.getByRole('button', { name: 'Done' }).click();
+  await forgot.waitFor({ state: 'detached' });
   await G.page.locator('.account-card').getByLabel('Password').fill('runrunrun');
   await G.page.locator('.account-card').getByRole('button', { name: 'Sign in' }).click();
   await G.page.getByText('Play it safe').waitFor({ timeout: 15000 });
