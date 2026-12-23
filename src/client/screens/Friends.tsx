@@ -250,7 +250,7 @@ export function FriendPrompts() {
   const inv = invitePopup;
   if (inv && app.session?.code !== inv.code) {
     const inGame = !!app.session;
-    const hosting = inGame && app.session!.kind === 'host';
+    const hosting = inGame && app.session!.isHost;
     return (
       <Sheet title="Game invite" onClose={closeInvitePopup}>
         <div class="row gap">

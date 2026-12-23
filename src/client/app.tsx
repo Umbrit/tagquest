@@ -3,7 +3,6 @@
 import { useEffect } from 'preact/hooks';
 import { app, useApp } from './state';
 import { loadSavedHost } from '../net/host';
-import { HostSession } from '../net/host';
 import { isValidCode, normaliseCode } from '../engine/words';
 import { locator } from './device/locator';
 import { Onboarding } from './screens/Onboarding';
@@ -67,10 +66,7 @@ export function App() {
         }
       }
     }
-    const save = () => {
-      const s = app.session;
-      if (s instanceof HostSession) s.saveNow();
-    };
+    const save = () => app.session?.saveNow();
     // Hidden: save the host's game. Visible again (or back online): reconnect and catch up now.
     const onVis = () => (document.visibilityState === 'visible' ? app.session?.wake() : save());
     const onOnline = () => app.session?.wake();
@@ -119,7 +115,7 @@ export function App() {
 
   return (
     <>
-      {!ready ? <Onboarding /> : app.session ? <Game key={app.session.code + app.session.kind} s={app.session} /> : <Home />}
+      {!ready ? <Onboarding /> : app.session ? <Game key={app.session.id} s={app.session} /> : <Home />}
       {ready && <FriendPrompts />}
       <Toasts />
     </>

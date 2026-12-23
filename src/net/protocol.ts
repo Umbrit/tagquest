@@ -1,6 +1,6 @@
 // Wire format for serverless (relay) games. Everything private is sealed (AES-GCM) before it
 // leaves the phone; relays only ever see random ids and ciphertext.
-import type { Command, CommandResult, Fix, PlayerView, Profile, Replay } from '../engine/types';
+import type { Command, CommandResult, Fix, PlayerView, Profile, Replay, RoomState } from '../engine/types';
 
 export const PROTOCOL = 1;
 
@@ -15,6 +15,48 @@ export interface HelloBody {
   watch?: boolean;
   /** Friend key, so other players can add this one as a friend. */
   fpub?: string;
+  /** This phone can take over as referee: 1 = in a browser, 2 = in the Android app (runs with the screen off). */
+  can?: number;
+}
+
+/** What the host knows about one phone, as handed to a backup. */
+export interface PeerSeat {
+  pub: string;
+  resume: string;
+  can?: number;
+  /** Its latest commands and their results, so one sent again after a takeover doesn't run twice. */
+  done?: [number, CommandResult][];
+}
+
+/**
+ * The backup's copy of the game: everything another phone needs to carry on as the referee. It holds the game's own
+ * keys, so the other phones notice nothing but a different phone answering. Routes travel separately (they're big).
+ */
+export interface BackupCopy {
+  room: RoomState;
+  key: { pub: string; jwk: JsonWebKey };
+  /** Every phone in the game, the referee's own seat included. */
+  peers: Record<string, PeerSeat>;
+  aud: Record<string, { ep: number; k: string; members: string[] }>;
+}
+
+/** Routes so far, thinned: [referee clock, lat, lng] per player. */
+export interface BackupTrails {
+  round: number;
+  pts: Record<string, [number, number, number][]>;
+}
+
+/**
+ * Which referee a message is from. Each takeover raises the term, so when two phones both think they're refereeing
+ * (the old one just woke up), everyone follows the higher one and the other steps down.
+ */
+export interface Term {
+  term: number;
+  ref: string;
+}
+
+export function outranks(a: Term, b: Term): boolean {
+  return a.term > b.term || (a.term === b.term && a.ref > b.ref);
 }
 
 export interface WelcomeBody {
@@ -43,6 +85,15 @@ export interface FramePayload {
   bye?: string;
   /** The finished round's routes and tags, sent once per round. */
   replay?: Replay;
+  /** Which referee sent this. */
+  term?: number;
+  ref?: string;
+  /** This phone's place in the line of backups (0 = first), while it's in it. */
+  bk?: number;
+  copy?: BackupCopy;
+  trails?: BackupTrails;
+  /** The referee is leaving on purpose: take over now. */
+  take?: boolean;
 }
 
 /** The host's voice broadcast: a short clip every phone in the game plays (sealed with the everyone key 'E'). */

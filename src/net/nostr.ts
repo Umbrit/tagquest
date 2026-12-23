@@ -178,6 +178,7 @@ export class RelayPool {
       c.backoff = 1000;
       c.lastRxAt = Date.now();
       c.probeAt = undefined;
+      this.log(`open ${c.url}`);
       ws.send(JSON.stringify(['REQ', c.subId, ...this.filters()]));
       const now = Date.now();
       this.queue = this.queue.filter((q) => now - q.at < QUEUE_TTL_MS);
@@ -320,6 +321,22 @@ export class RelayPool {
     const now = Date.now();
     const quiet = this.opts.timing?.quietMs ?? 45_000;
     for (const c of this.conns) if (c.state === 'open' && !c.probeAt && now - (c.lastRxAt ?? now) > quiet) this.probe(c, this.opts.timing?.probeMs ?? 8000);
+  }
+
+  /** Hand this pool (sockets and all) to another session, when a phone changes between player and referee. */
+  rebind(h: Pick<PoolOptions, 'onContent' | 'onStatus'>) {
+    this.opts = { ...this.opts, ...h };
+    this.status();
+  }
+
+  /** Ask every open relay for proof of life now (any reply shows up in heardSince). */
+  check(ms = 5000) {
+    for (const c of this.conns) this.probe(c, ms);
+  }
+
+  /** Whether any relay we're connected to has sent us anything since then. */
+  heardSince(t: number): boolean {
+    return this.conns.some((c) => c.state === 'open' && (c.lastRxAt ?? 0) > t);
   }
 
   /** The phone woke up or came back online: check open sockets and retry closed ones now, not after backoff. */

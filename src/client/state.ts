@@ -1,9 +1,10 @@
 // App-wide state: profile, preferences, round history and the current game session.
 import { useEffect, useReducer } from 'preact/hooks';
 import type { LatLng, PlayerView, Settings, Team } from '../engine/types';
-import { HostSession, loadSavedHost, type SavedHost } from '../net/host';
-import { RelayClientSession, JOIN_SAVE_KEY, type SavedJoin } from '../net/client';
-import type { SessionBase } from '../net/session';
+import { loadSavedHost, type SavedHost } from '../net/host';
+import { JOIN_SAVE_KEY, type SavedJoin } from '../net/client';
+import { GameSession } from '../net/game';
+import { inAndroidApp } from './device/native';
 import { makeCode, AVATARS, PLAYER_COLOURS, avatarId } from '../engine/words';
 import { signedDistance } from '../engine/zone';
 import { randomId } from '../net/crypto';
@@ -107,7 +108,7 @@ class AppStore {
   prefs: Prefs = { ...defaultPrefs(), ...LS.get<Partial<Prefs>>('tq.prefs', {}) };
   // Practice rounds (a removed feature) are dropped from older histories.
   history: RoundRecord[] = LS.get<(RoundRecord & { practice?: boolean })[]>('tq.history', []).filter((r) => !r.practice);
-  session: SessionBase | null = null;
+  session: GameSession | null = null;
   toasts: Toast[] = [];
   /** Code from an invite link waiting to be joined. */
   pendingJoin: string | null = null;
@@ -178,7 +179,7 @@ class AppStore {
   }
 
   // ---------- sessions ----------
-  private attach(s: SessionBase) {
+  private attach(s: GameSession) {
     this.unsubSession?.();
     this.session = s;
     try {
@@ -195,7 +196,7 @@ class AppStore {
     return this.profile ?? { name: 'Player', emoji: AVATARS[0], color: PLAYER_COLOURS[0] };
   }
 
-  async host(settings?: Partial<Settings>): Promise<HostSession> {
+  async host(settings?: Partial<Settings>): Promise<GameSession> {
     this.endSession(false);
     const fix = locator.fix;
     // Last game's rules come along, minus anything the host can no longer see or change.
@@ -215,7 +216,7 @@ class AppStore {
       crypto.getRandomValues(a);
       return a[0] / 2 ** 32;
     });
-    const s = await HostSession.create({
+    const s = await GameSession.host({
       code,
       // A fresh id per game, so relays can't link one game to the next.
       pid: 'h' + randomId(9),
@@ -225,27 +226,29 @@ class AppStore {
       relays: relayOverride(),
       seasonPts: this.prefs.ranksOn ? this.seasonPoints() : undefined,
       fpub: this.fpub,
+      native: inAndroidApp(),
     });
     this.attach(s);
     return s;
   }
 
-  async resumeHost(saved: SavedHost): Promise<HostSession> {
+  async resumeHost(saved: SavedHost): Promise<GameSession> {
     this.endSession(false);
-    const s = await HostSession.create({ code: saved.code, pid: saved.pid, profile: this.profileOrDefault(), online: saved.online, saved, relays: relayOverride() });
+    const s = await GameSession.host({ code: saved.code, pid: saved.pid, profile: this.profileOrDefault(), online: saved.online, saved, relays: relayOverride(), fpub: this.fpub, native: inAndroidApp() });
     this.attach(s);
     return s;
   }
 
-  async join(code: string, opts: { watch?: boolean } = {}): Promise<RelayClientSession> {
+  async join(code: string, opts: { watch?: boolean } = {}): Promise<GameSession> {
     this.endSession(false);
-    const s = await RelayClientSession.join({
+    const s = await GameSession.join({
       code,
       profile: this.profileOrDefault(),
       seasonPts: this.prefs.ranksOn ? this.seasonPoints() : undefined,
       relays: relayOverride(),
       watch: opts.watch,
       fpub: this.fpub,
+      native: inAndroidApp(),
     });
     this.attach(s);
     return s;
@@ -282,30 +285,26 @@ class AppStore {
     try {
       sessionStorage.removeItem('tq.active');
     } catch {}
-    if (s instanceof HostSession) {
-      if (tellOthers) {
-        s.close('host left');
-        this.onHostEnded?.(s.code);
-      }
-      else s.suspend();
-    } else if (s instanceof RelayClientSession) {
-      if (tellOthers) void s.leave();
-      else s.close();
+    if (tellOthers) {
+      if (s.isHost) this.onHostEnded?.(s.code);
+      s.leave();
     } else s.close();
     this.emit();
   }
 
   // ---------- history ----------
-  private maybeRecord(s: SessionBase) {
+  private maybeRecord(s: GameSession) {
     const v = s.view;
     if (!v || v.phase !== 'over' || !v.result) return;
     const key = `${v.code}:${v.round}:${v.result.endedAt}`;
-    if (this.recorded.has(key) || this.history.some((h) => h.id === key)) return;
+    // If the host's phone died right at the end, the backup may end the same round again a moment later.
+    const again = (h: RoundRecord) => h.id === key || (h.code === v.code && h.round === v.round && Math.abs(h.endedAt - v.result!.endedAt) < 180_000);
+    if (this.recorded.has(key) || this.history.some(again)) return;
     this.recorded.add(key);
     const me = v.result.standings.find((x) => x.pid === v.me);
     if (!me) return;
     const won = winnerIsMine(v, me.team, me.startTeam, me.undercover);
-    const trailSrc = s instanceof HostSession ? s.room.player(v.me)?.trail ?? [] : [];
+    const trailSrc = s.room?.player(v.me)?.trail ?? [];
     const step = Math.max(1, Math.ceil(trailSrc.length / 200));
     const rec: RoundRecord = {
       id: key,

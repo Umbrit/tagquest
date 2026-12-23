@@ -430,6 +430,61 @@ export class GameRoom {
     this.touch();
   }
 
+  // ---------- backup host ----------
+  /** Another phone starts refereeing from its copy, because `from`'s phone dropped out (or left). */
+  takeOver(by: string, from: string, now: number) {
+    const s = this.s;
+    // Phones may have seen messages this copy never got: jump ahead so new ones still count as new.
+    s.feedSeq += 1000;
+    s.rev += 1000;
+    // Nobody was refereeing for a moment: that time doesn't count against anyone near an edge.
+    const g = s.startedAt != null ? this.gameNow(now) : 0;
+    const gap = s.lastTickAt != null && !s.paused && this.playing ? Math.max(0, now - s.lastTickAt) : 0;
+    const shift = (t: number | undefined) => (t != null ? Math.min(g, t + gap) : undefined);
+    for (const p of this.players()) {
+      p.outSinceG = shift(p.outSinceG);
+      p.safeSinceG = shift(p.safeSinceG);
+    }
+    for (const d of s.drops) d.claimSince = shift(d.claimSince);
+    for (const q of s.quests) q.workSince = shift(q.workSince);
+    const old = s.players[from];
+    this.setConnected(by, true, now);
+    if (old && old.status !== 'left') {
+      this.setConnected(from, false, now);
+      const loud = this.playing ? { alert: true, tone: 'info' as const } : {};
+      this.addFeed({ kind: 'system', to: 'all', text: `${old.name}'s phone dropped out. ${s.players[by]?.name ?? 'Another player'}'s phone is running the game now.`, ...loud }, now);
+    }
+    this.touch();
+  }
+
+  /** Give the host's controls to someone: a stand-in while the host is away, or the host coming back. */
+  setHost(id: string, now: number) {
+    const s = this.s;
+    const next = s.players[id];
+    if (!next || id === s.hostId) return;
+    const prev = s.players[s.hostId];
+    const home = s.homeHost ?? s.hostId;
+    if (id === home) {
+      // The host is back.
+      if (s.homeRef && !next.team) {
+        s.settings = { ...s.settings, hostPlays: false };
+        next.spectator = undefined;
+      }
+      s.homeHost = undefined;
+      s.homeRef = undefined;
+    } else {
+      s.homeHost = s.players[home] ? home : undefined;
+      if (!s.settings.hostPlays) {
+        // "Host only referees" is about the real host: they keep watching, and the stand-in keeps playing.
+        s.settings = { ...s.settings, hostPlays: true };
+        if (prev) prev.spectator = true;
+        s.homeRef = !!s.homeHost;
+      }
+    }
+    s.hostId = id;
+    this.addFeed({ kind: 'system', to: 'all', text: id === home ? `${next.name} is back as the host.` : `${next.name} is the host${s.homeHost ? ` until ${s.players[home].name} is back` : ' now'}.`, alert: true, tone: 'info' }, now);
+  }
+
   // ---------- location ----------
   updateFix(id: string, fix: Fix, now: number) {
     const p = this.s.players[id];

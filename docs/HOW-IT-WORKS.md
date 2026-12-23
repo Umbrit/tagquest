@@ -15,11 +15,11 @@ One phone in every game is the referee: the host's. It runs a `GameRoom` (`src/e
 - takes **commands** from players (set my preference, start, I got tagged, enter tag code, radio message, use power, vote...) and accepts or refuses each one with a human-readable reason;
 - takes **location fixes** from players during the round (fixes with poor accuracy or impossible speeds don't count towards routes, distance or top speed);
 - runs the **clock** about once a second: head start → hunt → time up, ping schedule (with the endgame rush), zone shrink or surge stages with warnings, out-of-zone grace → exposed → caught, quest drops, Undercover quests and huddles;
-- builds a **personal view** for each player (`viewFor`). This is where the information rules live: you see your own team live; taggers see runners only as pings (snapshots with an age) or when a runner is exposed for being out of the zone; Undercover agents are secret; spectators and caught players see everyone. A phone is only ever sent its own view, so a modified app can't reveal more than its player is allowed to see.
+- builds a **personal view** for each player (`viewFor`). This is where the information rules live: you see your own team live; taggers see runners only as pings (snapshots with an age) or when a runner is exposed for being out of the zone; Undercover agents are secret; spectators and caught players see everyone. A phone is only ever sent its own view, so a modified app can't reveal more than its player is allowed to see (except on the refereeing phone and its backups, which hold the whole game).
 
 The room is deterministic (seeded random numbers, time passed in) and serialisable, which is how the host's phone can save the game and pick it up again after a reload.
 
-The game clock is real time minus pauses (SOS or host pause), so a round keeps running in the real world even if the host's screen goes off for a moment; when the host's phone wakes up it catches up (and sends one ping, not a burst of missed ones).
+The game clock is real time minus pauses (SOS or host pause), so a round keeps running in the real world even if the host's screen goes off for a moment; when the host's phone wakes up it catches up (and sends one ping, not a burst of missed ones). If it stays quiet, a backup takes over (see below).
 
 ## Multiplayer without a server
 
@@ -36,6 +36,18 @@ Phones talk through **public [Nostr](https://nostr.com) relays**, which are free
 Each phone signs its relay events with a throwaway key made for that game, and the host's player id is new for every game, so relays can't link one game to the next.
 
 The message format is in `src/net/protocol.ts`; a browser test checks that every event the relays receive contains only the allowed envelope fields, random ids and ciphertext (no names, coordinates or chat text).
+
+## The backup host
+
+The referee's phone keeps two other phones ready to replace it (`electBackups` in `src/net/host.ts`): reachable ones, the Android app first because it runs with the screen off, then by battery. Each gets a **copy** of the game whenever something happens (a tag, a message, a new phase, a command) and at least every 20 seconds, plus the thinned routes every 45 seconds, sealed for that phone. The copy goes out before the players are told, so nothing they've seen is lost.
+
+- **Taking over:** after 15 seconds of silence in a round (25 in the lobby) the first backup starts refereeing from its copy; the second waits twice as long. Before that it asks the host for an answer and the relays for proof that they still work, so a phone that lost its own signal doesn't take over. The copy holds the game's keys and the referee clock, so every other phone just carries on, and commands sent into the silence are answered by the new referee.
+- **Two referees:** each takeover raises the game's **term**, which is inside every frame. Phones ignore frames from a lower term. A phone that slept for a while, or reopens a saved game, first calls out and listens for 3 seconds; if another phone has a higher term it steps down and carries on as a player in its own seat.
+- **The host's controls** belong to a player, not to the refereeing phone. If the host is away for a minute the refereeing player stands in as host; when the host comes back the controls return to them, while the other phone keeps refereeing.
+- **Leaving:** when the refereeing player leaves, or the host removes them, their phone hands the game over straight away. When the host ends the game, it ends for everyone.
+- **Trust:** the referee's phone, and so the backups' phones, hold the whole game, everyone's positions included. The app never shows it, but someone who took their own phone's app apart could read it.
+
+`src/net/game.ts` wraps the two kinds of session so the screens don't notice a phone changing jobs.
 
 ## Friends without a server
 

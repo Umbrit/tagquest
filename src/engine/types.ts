@@ -331,7 +331,12 @@ export interface Knock {
 export interface RoomState {
   v: 1;
   code: string;
+  /** The player with the host's controls. Their phone doesn't have to be the one refereeing (see net/host.ts). */
   hostId: string;
+  /** While someone stands in for a host who dropped out: the real host, who gets the controls back on return. */
+  homeHost?: string;
+  /** The real host was only refereeing (not playing) when someone stood in for them. */
+  homeRef?: boolean;
   createdAt: number;
   phase: Phase;
   settings: Settings;
@@ -523,6 +528,9 @@ export interface PlayerView {
   night?: { rounds: number; scores: NightScore[] };
   counts: { runnersFree: number; runnersTotal: number; taggers: number; players: number; questsDone: number; questsTotal: number };
   rev: number;
+  /** The phone running the game right now, and the one that takes over if it drops out (added by the network layer). */
+  ref?: string;
+  backup?: string;
 }
 
 // ---------- Commands sent by players to the referee ----------
@@ -553,6 +561,8 @@ export type Command =
   | { t: 'vote'; target: string }
   | { t: 'power'; power: PowerId }
   | { t: 'leave' }
+  /** Host only: end the game for everyone (handled by the phone that referees). */
+  | { t: 'close' }
   | { t: 'here' }
   | { t: 'seasonPts'; pts: number }
   | { t: 'watch'; on: boolean }

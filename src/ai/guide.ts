@@ -142,7 +142,7 @@ export function guideSections(): Section[] {
             ['Out players and spectators', 'A runner who is tagged in Classic or Surge is out and watches the rest of the round live, seeing everyone on the map.'],
             [
               'The host',
-              "The host's phone is the referee. The host chooses the mode, zone and rules, can play or just referee (a referee-only host watches everyone live), can move players between teams, remove a player, rule a runner tagged or undo a tag, pause and resume the round, and end the round or the game.",
+              "The host's phone is the referee, with another player's phone as a backup that takes over if it drops out. The host chooses the mode, zone and rules, can play or just referee (a referee-only host watches everyone live), can move players between teams, remove a player, rule a runner tagged or undo a tag, pause and resume the round, and end the round or the game.",
             ],
           ],
         },
@@ -400,7 +400,7 @@ export function guideSections(): Section[] {
             accountsOn
               ? '**Accounts are optional; no ads, no analytics.** Without an account your profile, history, stats, badges and friends stay on your phone. With a free account (email and password) they are also saved to your account so they follow you to any phone; only you can read your account data, and you can delete it any time. Live locations never go to the account.'
               : "**No accounts, no ads, no analytics, no cookies.** Your profile, history, stats, badges and friends list stay on your phone. You → **Hold to delete all my Tag Quest data** wipes them.",
-            "**The host's phone is the referee.** It runs the rules and sends each phone only what that player is allowed to see, so even a modified app can't reveal hidden players.",
+            "**The host's phone is the referee.** It runs the rules and sends each phone only what that player is allowed to see, so even a modified app can't reveal hidden players. Up to two other players' phones keep a hidden copy of the game (positions included) so one can take over if the host's phone drops out; the app never shows it.",
             '**Phones talk through public Nostr relays** with short-lived messages that the relays pass on and do not store. Everything private (names, chat, positions) is end-to-end encrypted; the relays only see random ids and scrambled data.',
             '**Location is shared only during a round**, only with the players the rules allow, and is never stored on a server.',
             "**The host's phone saves the running game** so a reload doesn't end it, and deletes it when the game ends or after 6 hours idle.",
@@ -419,7 +419,7 @@ export function guideSections(): Section[] {
           ul: [
             'A phone each, with GPS, mobile data and a modern browser (Chrome on Android or Safari on iPhone), or the Android app. Play outdoors: GPS is poor indoors.',
             "**In a browser, keep Tag Quest open with the screen on during a round.** Phones pause web apps when the screen locks. Tag Quest asks the phone to stay awake, and **Pocket mode** darkens the screen while alerts still sound. The Android app lifts this limit: rounds keep going with the screen off.",
-            "The host's phone matters most: if it sleeps or loses signal, the game waits for it and catches up when it's back. A host using the Android app keeps refereeing with the screen off.",
+            "If the host's phone sleeps, dies or loses signal, another player's phone takes over by itself after about 15 seconds and the round carries on. A host using the Android app keeps refereeing with the screen off.",
             'iPhones do not vibrate for web apps, so Tag Quest plays sounds instead.',
             'GPS and a bright screen use battery: charge up before a long game, or bring a power bank. On Android, Tag Quest warns you at 20% and 10%, and tells the host when a player drops to 15% and 5% (iPhones don\'t share their battery level with websites).',
             `The map covers the UK only for now. Up to ${MAX_PLAYERS_RELAY} players per game.`,
@@ -479,7 +479,7 @@ export function guideSections(): Section[] {
         ...faq('Where can we play?', 'Anywhere open and public in the UK: parks, playing fields, campuses, quiet town centres, woods with paths. Avoid busy roads, railways, water and private property.'),
         ...faq('Does it work outside the UK?', 'Not yet: the map only covers the United Kingdom for now.'),
         ...faq('Can I lock my phone during a round?', 'In the Android app, yes: the round keeps going with the screen off. In a browser, no: keep Tag Quest open with the screen on, because phones pause web apps when they lock. Use Pocket mode to darken the screen.'),
-        ...faq("What if the host's phone dies or they close the app?", 'The game waits. When the host opens Tag Quest again, the game picks up where it was (the host\'s phone keeps it for up to 6 hours).'),
+        ...faq("What if the host's phone dies or they close the app?", 'Another player\'s phone takes over by itself after about 15 seconds and the round carries on. If the host is away for more than a minute, that player also gets the host\'s controls until the host is back. The host can open Tag Quest again and tap Resume to rejoin the same game.'),
         ...faq('How do you stop arguments about tags?', "The tagged runner scans the tagger's QR code (or types the 3-digit PIN under it, checked against both phones' GPS), so a tag needs both players up close. The host can overrule if needed."),
         ...faq('Can people see where I am?', 'Only during a round, only the players the rules allow (your own team live; taggers see runners only in pings), and nothing is stored on a server.'),
         ...faq('How long is a round?', `From ${roundRange}; ${mins(S.roundMin)} is the default and a good start.`),
