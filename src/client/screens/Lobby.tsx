@@ -228,6 +228,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
                   <span class="pr-side">
                     {p.isHost && !set.hostPlays && <span class="pill">Referee</span>}
                     {p.spectator && <span class="pill">Watching</span>}
+                    {isHost && p.id === v.backup && <span class="pill">Backup</span>}
                     {isHost && p.battery != null && p.battery <= 20 && (
                       <span class={`pill pill-battery ${p.battery <= 10 ? 'low' : ''}`} title="Battery">
                         <Icon name="battery" size={13} /> {p.battery}%

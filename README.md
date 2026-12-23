@@ -23,7 +23,7 @@ The launch map covers the UK, drawn in Tag Quest's own minimal style: streets an
 5. Players pick Runner / Either / Tagger. Host taps **Start**.
 6. Runners run during the head start. When the hunt starts, taggers see pings. A caught runner holds **"Hold if you got tagged"**, or the tagger types the runner's 3-digit tag code.
 
-**Keep Tag Quest open with the screen on during a round** (it asks the phone to stay awake; use *Pocket mode* in the menu to darken it). Phones pause web apps when the screen locks, and the host's phone is the referee.
+**Keep Tag Quest open with the screen on during a round** (it asks the phone to stay awake; use *Pocket mode* in the menu to darken it). Phones pause web apps when the screen locks, and the host's phone is the referee (if it drops out, another player's phone takes over).
 
 ---
 
@@ -53,7 +53,7 @@ More detail: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
 
 ## Known limits of the web version
 
-- The screen must stay on and Tag Quest must stay open (web apps can't run in the background). The host's phone matters most: if it sleeps, the game waits for it. The [Android app](android-app/README.md) lifts this: it plays on with the screen off.
+- The screen must stay on and Tag Quest must stay open (web apps can't run in the background). If the host's phone sleeps or dies, another player's phone takes over after about 15 seconds. The [Android app](android-app/README.md) lifts this: it plays on with the screen off.
 - iPhones don't vibrate for web apps (sounds still play). The torch and compass need permission and aren't on every phone.
 - Public relays are shared infrastructure: each game uses four of them at once for resilience. Up to 60 players per game.
 

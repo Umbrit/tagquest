@@ -2,8 +2,7 @@
 // (connecting, lobby, round, round over) from the referee's view.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { FeedItem, LatLng } from '../../engine/types';
-import type { SessionBase } from '../../net/session';
-import { RelayClientSession } from '../../net/client';
+import type { GameSession } from '../../net/game';
 import { app, useApp } from '../state';
 import { locator } from '../device/locator';
 import { cue, keepAwake, type Cue } from '../device/feedback';
@@ -39,7 +38,7 @@ function cueFor(f: FeedItem, me: string): Cue | null {
   return 'msg';
 }
 
-export function Game({ s }: { s: SessionBase }) {
+export function Game({ s }: { s: GameSession }) {
   useApp();
   useSession(s);
   const v = s.view;
@@ -216,7 +215,7 @@ export function Game({ s }: { s: SessionBase }) {
               icon="shuffle"
               onClick={() => {
                 const code = s.code;
-                void app.join(code, { watch: s instanceof RelayClientSession && s.watching });
+                void app.join(code, { watch: s.watching });
               }}
             >
               Try again

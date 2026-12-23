@@ -827,6 +827,7 @@ function PlayersSheet({ s, v, onClose }: { s: SessionBase; v: PlayerView; onClos
                           <Icon name="battery" size={13} /> {p.battery}%
                         </span>
                       )}
+                      {isHost && p.id === v.backup && <span class="pill">Backup</span>}
                       <span class={`pill st-${p.status}`}>{p.status === 'free' ? (p.help ? 'Needs help' : p.infected ? 'Infected' : 'In') : p.status === 'caught' ? 'Out' : p.status === 'ghost' ? 'Ghost' : 'Left'}</span>
                       <span class={`conn-dot ${p.connected ? 'on' : ''}`} />
                     </span>
