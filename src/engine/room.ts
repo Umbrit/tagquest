@@ -63,11 +63,19 @@ export const RULES = {
   /** Safe zones: a runner inside can't be tagged for this long per visit, then must leave; after leaving, cover returns after the cooldown. */
   safeStaySec: 60,
   safeCooldownSec: 120,
+  /** Safe zones placed in the lobby run out this long into the chase (sooner in short rounds: this share of the round), then they're normal ground. */
+  safeLastsMin: 5,
+  safeLastsShare: 0.25,
   /** Safe spots the host drops mid-round: this big, lasting this long, this many per round, one at a time. */
   safeDropRadiusM: 30,
   safeDropLastsMin: 3,
   safeDropsPerRound: 3,
 } as const;
+
+/** How many minutes of the chase the lobby-placed safe zones last. */
+export function safeLastsMin(roundMin: number): number {
+  return Math.min(RULES.safeLastsMin, roundMin * RULES.safeLastsShare);
+}
 
 /** Points at the end of a round. */
 export const POINTS = {
@@ -626,6 +634,7 @@ export class GameRoom {
     }
     this.s.safeDrops = [];
     this.s.safeDropsUsed = 0;
+    this.s.safeGone = false;
 
     if (s.mode === 'undercover') this.assignUndercover(parts);
     else this.assignTeams(parts);
@@ -1261,22 +1270,32 @@ export class GameRoom {
   }
 
   // ---------- safe zones ----------
-  /** Every safe area right now: the host's placed ones and live dropped ones. */
-  safeAreas(g: number): ZoneShape[] {
-    const out: ZoneShape[] = [...(this.s.settings.safe ?? [])];
-    for (const d of this.s.safeDrops ?? []) if (d.endsG > g) out.push({ kind: 'circle', c: d.at, r: d.r });
-    return out;
+  /** Game ms when the lobby-placed safe zones turn back into normal ground. */
+  private get safeEndG(): number {
+    return this.headMs + safeLastsMin(this.s.settings.roundMin) * MIN;
   }
 
-  private inSafeArea(p: PlayerState, now: number, g: number): boolean {
-    if (!p.fix || now - p.fix.t > FRESH_FIX_MS) return false;
+  /** Every safe area right now, with when it runs out: the host's placed ones and live dropped ones. */
+  safeAreas(g: number): { shape: ZoneShape; endsG: number }[] {
+    const placed = (this.s.settings.safe ?? []).map((shape) => ({ shape, endsG: this.safeEndG }));
+    const dropped = (this.s.safeDrops ?? []).map((d) => ({ shape: { kind: 'circle', c: d.at, r: d.r } as ZoneShape, endsG: d.endsG }));
+    return [...placed, ...dropped].filter((a) => a.endsG > g);
+  }
+
+  /** When the safe area this player stands in runs out (the latest, if several overlap), or undefined when they're not in one. */
+  private safeAreaEndG(p: PlayerState, now: number, g: number): number | undefined {
+    if (!p.fix || now - p.fix.t > FRESH_FIX_MS) return undefined;
     const fix = p.fix;
-    return this.safeAreas(g).some((z) => isInside(z, fix, Math.min(10, fix.acc)));
+    const ends = this.safeAreas(g)
+      .filter((a) => isInside(a.shape, fix, Math.min(10, fix.acc)))
+      .map((a) => a.endsG);
+    return ends.length ? Math.max(...ends) : undefined;
   }
 
   private clearSafe(p: PlayerState) {
     p.safeState = undefined;
     p.safeSinceG = undefined;
+    p.safeEndsG = undefined;
   }
 
   /** Update one runner's safe-zone state from their latest position. */
@@ -1289,10 +1308,11 @@ export class GameRoom {
       }
       return;
     }
-    const inside = this.inSafeArea(r, now, g);
-    if (!inside) {
+    const endsG = this.safeAreaEndG(r, now, g);
+    if (endsG == null) {
       if (r.safeState === 'in' || r.safeState === 'over') {
-        if (r.safeState === 'over' && !this.undercover) this.addFeed({ kind: 'zone', to: 'team:tagger', text: `${r.name} left the safe zone.` }, now);
+        const ranOut = r.safeEndsG != null && r.safeEndsG <= g;
+        if (r.safeState === 'over' && !ranOut && !this.undercover) this.addFeed({ kind: 'zone', to: 'team:tagger', text: `${r.name} left the safe zone.` }, now);
         r.safeCoolG = g + RULES.safeCooldownSec * 1000;
       }
       if (r.safeState) {
@@ -1301,6 +1321,10 @@ export class GameRoom {
       }
       return;
     }
+    if (r.safeEndsG !== endsG) {
+      r.safeEndsG = endsG;
+      this.touch();
+    }
     if (!r.safeState) {
       if (r.safeCoolG != null && g < r.safeCoolG) {
         r.safeState = 'cool';
@@ -1308,7 +1332,7 @@ export class GameRoom {
       } else {
         r.safeState = 'in';
         r.safeSinceG = g;
-        this.addFeed({ kind: 'zone', to: r.id, text: `Safe zone: nobody can tag you here for ${minutes(RULES.safeStaySec / 60)}.`, alert: true, tone: 'good' }, now);
+        this.addFeed({ kind: 'zone', to: r.id, text: `Safe zone: nobody can tag you here for ${minutes(Math.min(stayMs, endsG - g) / MIN)}.`, alert: true, tone: 'good' }, now);
       }
       this.touch();
       return;
@@ -1336,7 +1360,12 @@ export class GameRoom {
     const live = drops.filter((d) => d.endsG > g);
     if (live.length !== drops.length) {
       this.s.safeDrops = live;
-      this.addFeed({ kind: 'zone', to: 'all', text: 'The safe spot is gone.', tone: 'info' }, now);
+      this.addFeed({ kind: 'zone', to: 'all', text: 'The safe spot is gone. Runners can be tagged there now.', alert: true, tone: 'info' }, now);
+      this.touch();
+    }
+    if (this.s.settings.safe?.length && !this.s.safeGone && g >= this.safeEndG) {
+      this.s.safeGone = true;
+      this.addFeed({ kind: 'zone', to: 'all', text: 'Safe zones have run out. Runners can be tagged there now.', alert: true, tone: 'info' }, now);
       this.touch();
     }
     for (const r of this.players()) if (r.safeState || (r.team === 'runner' && r.status === 'free')) this.updateSafe(r, now, g);
@@ -1797,7 +1826,7 @@ export class GameRoom {
         codeLockG: codeMisses.length >= RULES.codeTries ? codeMisses[0] + CODE_LOCK_MS : undefined,
         safe:
           me?.safeState === 'in' && me.safeSinceG != null
-            ? { untilG: me.safeSinceG + RULES.safeStaySec * 1000 }
+            ? { untilG: Math.min(me.safeSinceG + RULES.safeStaySec * 1000, me.safeEndsG ?? Infinity) }
             : me?.safeState === 'over'
               ? { over: true }
               : me?.safeState === 'cool' && me.safeCoolG != null
@@ -1817,6 +1846,7 @@ export class GameRoom {
       feed,
       drops: this.playing ? this.s.drops.map((d) => ({ ...d })) : [],
       quests: this.undercover && (this.playing || over) ? this.s.quests.map((q) => ({ ...q })) : [],
+      safeEndG: this.s.startedAt != null && s.safe.length ? this.safeEndG : undefined,
       safeDrops: this.playing ? (this.s.safeDrops ?? []).filter((d) => d.endsG > g).map((d) => ({ ...d, at: { ...d.at } })) : [],
       safeDropsLeft: id === this.s.hostId && this.playing ? Math.max(0, RULES.safeDropsPerRound - (this.s.safeDropsUsed ?? 0)) : undefined,
       huddle,
