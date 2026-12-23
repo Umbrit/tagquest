@@ -3647,3 +3647,13 @@ body.ping-flash .round::after {
   padding: 8px 10px;
   white-space: nowrap;
 }
+/* Over the map there's less width: the name gets its own row */
+.banners .knock {
+  flex-wrap: wrap;
+}
+.banners .knock-name {
+  flex: 1 1 calc(100% - 60px);
+}
+.banners .knock .btn {
+  flex: 1;
+}
