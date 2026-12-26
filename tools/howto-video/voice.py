@@ -2,8 +2,8 @@
 
     python3 voice.py --models DIR --out DIR [--voice bf_emma:0.7+af_heart:0.3] [--speed 1.0]
 
-DIR holds what README.md lists: kokoro.onnx (with the durations as a second output), vocab.json, voices/*.bin and
-misaki/. The word times come from the voice model itself, so captions and pictures land exactly on the words.
+The models folder is the one voice-model.py makes. The word times come from the voice model itself, so captions and
+pictures land exactly on the words.
 """
 import argparse, json, os, re, subprocess, wave
 import numpy as np
@@ -24,7 +24,7 @@ a = ap.parse_args()
 os.makedirs(a.out, exist_ok=True)
 
 chapters = json.loads(subprocess.run(['node', '--input-type=module', '-e', f"import {{ CHAPTERS }} from {json.dumps('file://' + HERE + '/script.mjs')}; console.log(JSON.stringify(CHAPTERS))"], capture_output=True, text=True, check=True).stdout)
-vocab = json.load(open(f'{a.models}/vocab.json'))
+vocab = json.load(open(f'{HERE}/voice-symbols.json'))
 opts = ort.SessionOptions()
 opts.intra_op_num_threads = os.cpu_count() or 4
 model = ort.InferenceSession(f'{a.models}/kokoro.onnx', opts, providers=['CPUExecutionProvider'])
