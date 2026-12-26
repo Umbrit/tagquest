@@ -75,6 +75,34 @@ try {
     });
   let code = '';
 
+  await step('the how-to-play video plays from its link, and jumps to a chapter', async () => {
+    const N = await phone(browser, { name: 'New', pos: CENTRE, base: srv.url, query: `${QUERY}#/how-to-play`, errors, realTiles: !QUERY });
+    const video = N.page.locator('.vp video');
+    await video.waitFor({ timeout: 30000 });
+    // Opened from a link, the browser may want a tap before it plays sound.
+    const playsFrom = (from) =>
+      waitFor(
+        async () => {
+          const play = N.page.getByRole('button', { name: 'Play', exact: true });
+          if (await play.count()) await play.click();
+          return video.evaluate((el, t) => el.currentTime > t + 1 && !el.paused && { seconds: Math.round(el.duration), width: el.videoWidth }, from);
+        },
+        { timeout: 45000, every: 250, msg: `the video to play from ${from} s` },
+      );
+    const t0 = Date.now();
+    const v = await playsFrom(0);
+    const t1 = Date.now();
+    await video.click(); // brings the buttons back if they've slipped away
+    await N.page.getByRole('button', { name: 'Chapters' }).click();
+    const chapter = N.page.locator('.vp-list button', { hasText: 'Safe zones' });
+    const [min, sec] = (await chapter.locator('small').innerText()).split(':').map(Number);
+    await chapter.click();
+    await playsFrom(min * 60 + sec + 1);
+    note(`video: ${v.seconds} s long, ${v.width} px wide, playing after ${((t1 - t0) / 1000).toFixed(1)} s, chapter after ${((Date.now() - t1) / 1000).toFixed(1)} s`);
+    await shot(N, 'live-0-video.jpg');
+    await N.context.close();
+  });
+
   await step('both phones onboard; Amy hosts a game over the public relays', async () => {
     await onboard(A, { name: 'Amy', avatar: 0 });
     await onboard(B, { name: 'Ben', avatar: 3 });
