@@ -1,0 +1,43 @@
+name: Deploy to GitHub Pages
+
+# Every push to main rebuilds the app and publishes it to the gh-pages branch,
+# which GitHub Pages serves at https://<owner>.github.io/<repo>/
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Publish dist/ to gh-pages
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd dist
+          touch .nojekyll
+          cp index.html 404.html
+          find . -name '*.map' -delete
+          git init -q
+          git checkout -q -b gh-pages
+          git add -A
+          # keeps the map tiles (tiles/) already on the live site
+          node ../tools/deploy.mjs --commit-keeping-tiles "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "Deploy ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages

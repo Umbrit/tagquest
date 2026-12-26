@@ -1,0 +1,88 @@
+/* The Android app: download card (Android browsers), update banner and the app's status card (inside the app). */
+.android-card {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  background: linear-gradient(135deg, rgba(47, 107, 255, 0.32), rgba(15, 38, 96, 0.9));
+  border: 1.5px solid rgba(92, 200, 255, 0.45);
+}
+.android-card .android-crest {
+  flex: none;
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  box-shadow: 0 6px 16px rgba(2, 8, 30, 0.45);
+}
+.android-card .android-body {
+  flex: 1;
+  min-width: 0;
+}
+.android-card h3 {
+  margin: 2px 0 4px;
+  font-family: var(--display);
+  font-size: 1rem;
+  letter-spacing: 0.01em;
+}
+.android-card p {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+.android-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.android-actions .btn {
+  min-height: 40px;
+  padding: 8px 14px;
+  text-decoration: none;
+  color: inherit;
+}
+.android-help {
+  margin: 10px 0 0;
+  color: var(--faint);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+.android-status {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.android-status li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.android-status li:first-child {
+  border-top: 0;
+}
+.android-status .st-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.android-status small {
+  color: var(--muted);
+  line-height: 1.35;
+}
+.android-status .st-ok {
+  color: var(--good);
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+.android-status .btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+}
+.android-link {
+  color: var(--sky);
+  font-weight: 600;
+}

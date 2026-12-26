@@ -1,0 +1,16 @@
+{
+  "name": "tagquest-android",
+  "version": "1.3.0",
+  "private": true,
+  "description": "Tag Quest for Android: a native shell that runs the live Tag Quest website, plus background GPS, screen-off play and vibration.",
+  "license": "UNLICENSED",
+  "scripts": {
+    "sync": "cap sync android",
+    "icons": "node ../tools/android-icons.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.0",
+    "@capacitor/cli": "9.2.0",
+    "@capacitor/core": "9.2.0"
+  }
+}

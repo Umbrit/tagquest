@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Typecheck, unit tests, build, browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Install Playwright Chromium
+        run: |
+          # The runner's Microsoft apt source sometimes answers 403, which fails the whole apt update. Chromium doesn't need it.
+          sudo grep -ls packages.microsoft.com /etc/apt/sources.list.d/* | xargs -r sudo rm -f
+          npm install -g playwright@1.63.0
+          for i in 1 2 3; do npx -y playwright@1.63.0 install --with-deps chromium && break; [ "$i" = 3 ] && exit 1; sleep 15; done
+      - name: Browser tests (multi-phone games)
+        run: NODE_PATH="$(npm root -g)" npm run e2e
+      - name: Browser test of friends, replay, rematch, no-go areas and more
+        run: NODE_PATH="$(npm root -g)" node e2e/features.mjs
+      - name: Browser test (17 Dec audit fixes)
+        run: NODE_PATH="$(npm root -g)" node e2e/audit-dec17.mjs
+      - name: Browser test of the backup host (the host's phone dies mid-round)
+        run: NODE_PATH="$(npm root -g)" node e2e/backup.mjs
+      - name: Browser test of our own UK map tiles (cache and backup)
+        run: NODE_PATH="$(npm root -g)" node e2e/tiles.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: e2e/out/
+          retention-days: 14
+
+  live-relays:
+    name: Live check (public relays, real UK map)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Relays and map tiles
+        run: npm run test:live
+      - run: npm run build
+      - name: Install Playwright Chromium
+        run: |
+          # The runner's Microsoft apt source sometimes answers 403, which fails the whole apt update. Chromium doesn't need it.
+          sudo grep -ls packages.microsoft.com /etc/apt/sources.list.d/* | xargs -r sudo rm -f
+          npm install -g playwright@1.63.0
+          for i in 1 2 3; do npx -y playwright@1.63.0 install --with-deps chromium && break; [ "$i" = 3 ] && exit 1; sleep 15; done
+      - name: Two phones play over the public relays on the real map
+        run: NODE_PATH="$(npm root -g)" PRINT_SHOTS=1 node e2e/live.mjs
+      - name: The same on the deployed site (GitHub Pages)
+        run: NODE_PATH="$(npm root -g)" LIVE_URL=https://umbrit.github.io/tagquest node e2e/live.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-screenshots
+          path: e2e/out/live-*
+          retention-days: 14

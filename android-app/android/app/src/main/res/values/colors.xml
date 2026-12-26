@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tq_bg">#071233</color>
+    <color name="tq_navy">#0B1F5C</color>
+    <color name="tq_blue">#2F6BFF</color>
+    <color name="colorPrimary">#0B1F5C</color>
+    <color name="colorPrimaryDark">#071233</color>
+    <color name="colorAccent">#2F6BFF</color>
+</resources>
