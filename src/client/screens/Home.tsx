@@ -21,6 +21,7 @@ import { useFriends } from '../friends';
 import { FriendsTab } from './Friends';
 import { AccountCard } from './Account';
 import { InstallRow } from '../ui/Install';
+import { VideoRow } from '../ui/HowToVideo';
 import { ModeInfoSheet } from './ModeInfo';
 
 type Tab = 'play' | 'friends' | 'ranks' | 'you';
@@ -167,13 +168,14 @@ function PlayTab() {
         </form>
       </div>
 
+      <VideoRow />
       <GetAndroidApp />
 
       <div class="home-grid">
         <button class="tile" onClick={() => setSheet('howto')}>
           <Icon name="info" />
           <b>How to play</b>
-          <small>Rules in 60 seconds</small>
+          <small>Video and rules</small>
         </button>
         <button class="tile" onClick={() => setSheet('plan')}>
           <Icon name="calendar" />

@@ -11,6 +11,7 @@ import { SMALL_GROUP, HEAD_STEPS, MAX_NOGO, MAX_SAFE, MAX_POLY_POINTS, MAX_POLY_
 import { POINTS, POWER_INFO, RULES, RUNNER_POWERS, TAGGER_POWERS } from '../engine/room';
 import { AVATARS, AVATAR_NAMES, PLAYER_COLOURS, QUICK_CHIPS } from '../engine/words';
 import { BADGES } from '../client/badges';
+import { HOWTO_VIDEO } from '../client/howtoVideo';
 import { SUPABASE_KEY, SUPABASE_URL } from '../client/account-config';
 
 const accountsOn = !!(SUPABASE_URL && SUPABASE_KEY);
@@ -22,6 +23,9 @@ export const SITE_NAME = 'Tag Quest';
 export const ANDROID_APK_URL = 'https://github.com/Umbrit/tagquest/releases/latest/download/TagQuest.apk';
 export const ANDROID_RELEASES_URL = 'https://github.com/Umbrit/tagquest/releases/latest';
 export const ANDROID_MIN = 'Android 8.0';
+/** The how-to-play video, playing in the game. */
+export const VIDEO_URL = `${SITE_URL}#/how-to-play`;
+const videoMins = Math.round(HOWTO_VIDEO.seconds / 60);
 export const TAGLINE = 'Real-world tag, refereed by your phone.';
 export const SUMMARY =
   'Tag Quest is a free real-world tag and hide-and-seek game for phones, played in the web browser with no download, no account and no ads. ' +
@@ -129,6 +133,7 @@ export function guideSections(): Section[] {
             'The round ends when time runs out or every runner is caught. Everyone sees who won, the standings and their own stats, and can share a round card. The host can start another round with the same group.',
           ],
         },
+        { p: `There is also a ${videoMins}-minute video that follows six players through a whole example game: [watch how to play](${VIDEO_URL}). In the game it is at the top of **How to play**.` },
       ],
     },
     {
@@ -556,6 +561,7 @@ export function llmsTxt(builtAt = new Date()): string {
     [
       '## Play',
       `- [Tag Quest](${SITE_URL}): the game itself; open it on a phone (Chrome on Android, Safari on iPhone)`,
+      `- [How to play, the video](${VIDEO_URL}): a whole example game in ${videoMins} minutes, from hosting to the scores`,
       `- [Tag Quest for Android](${ANDROID_APK_URL}): the free Android app (APK, ${ANDROID_MIN} or newer); the same game, and rounds keep going with the screen off`,
     ].join('\n'),
   ].join('\n\n') + '\n';
@@ -657,6 +663,20 @@ export function jsonLd(): object {
         inLanguage: 'en-GB',
         isAccessibleForFree: true,
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'GBP' },
+      },
+      {
+        '@type': 'VideoObject',
+        '@id': `${SITE_URL}#video`,
+        name: 'How to play Tag Quest',
+        description: 'A whole example game with six players, step by step: starting a game, runners and taggers, pings, tagging, safe zones, quest drops, the shrinking zone, the four modes and staying safe.',
+        thumbnailUrl: `${SITE_URL}${HOWTO_VIDEO.poster}`,
+        contentUrl: `${SITE_URL}${HOWTO_VIDEO.file}`,
+        url: VIDEO_URL,
+        uploadDate: HOWTO_VIDEO.day,
+        duration: `PT${Math.floor(HOWTO_VIDEO.seconds / 60)}M${Math.floor(HOWTO_VIDEO.seconds % 60)}S`,
+        inLanguage: 'en-GB',
+        isAccessibleForFree: true,
+        about: { '@id': `${SITE_URL}#game` },
       },
     ],
   };

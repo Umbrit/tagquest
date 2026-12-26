@@ -14,6 +14,7 @@ const TYPES = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.mp4': 'video/mp4',
   '.woff2': 'font/woff2',
   '.map': 'application/json',
   '.ics': 'text/calendar',
@@ -100,7 +101,16 @@ export async function startServer({ root, port = 4173, centre, ukTiles = null })
         file = join(root, 'index.html');
       }
       const body = await readFile(file);
-      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' });
+      const head = { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store', 'accept-ranges': 'bytes' };
+      // Videos are fetched in pieces, as GitHub Pages serves them.
+      const r = String(req.headers.range ?? '').match(/^bytes=(\d+)-(\d*)$/);
+      if (r && Number(r[1]) < body.length) {
+        const a = Number(r[1]),
+          b = Math.min(r[2] ? Number(r[2]) : body.length - 1, body.length - 1);
+        res.writeHead(206, { ...head, 'content-range': `bytes ${a}-${b}/${body.length}`, 'content-length': b - a + 1 });
+        return res.end(body.subarray(a, b + 1));
+      }
+      res.writeHead(200, { ...head, 'content-length': body.length });
       res.end(body);
     } catch (e) {
       res.writeHead(500);

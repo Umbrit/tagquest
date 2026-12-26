@@ -286,6 +286,57 @@ await step('the install button shows when the browser offers it', async () => {
   await D.shot('f-13-friends-empty.png');
 });
 
+await step('the how-to-play video plays from Home, the rules sheet and its own link', async () => {
+  const V = await phone(browser, { name: 'Vic', pos: CENTRE, base: srv.url, query: q, errors, scale: SCALE });
+  const { page } = V;
+  const video = () => page.evaluate(() => (({ currentTime, duration, paused, videoWidth, videoHeight, error }) => ({ currentTime, duration, paused, videoWidth, videoHeight, error: error?.message }))(document.querySelector('.vp video')));
+  const plays = () => waitFor(async () => (await video()).currentTime > 0.5, { msg: 'the video to play' });
+  await onboard(V, { name: 'Vic', avatar: 3 });
+  // Somebody who has never played: one tap from Home.
+  await page.getByTestId('video-row').waitFor();
+  await V.shot('f-13b-video-row.png');
+  await page.getByRole('button', { name: 'Watch how to play' }).click();
+  await plays();
+  const v = await video();
+  assert(v.duration > 240 && v.duration < 600, `the video is a few minutes long (${v.duration})`);
+  assert(v.videoHeight > v.videoWidth, 'it is upright, like a phone');
+  // Jump to a chapter.
+  await page.getByRole('button', { name: 'Chapters' }).click();
+  await V.shot('f-13c-video-chapters.png');
+  const [, at] = (await page.locator('.vp-list button', { hasText: 'Tagging' }).innerText()).match(/(\d+:\d+)/);
+  const secs = at.split(':').reduce((m, s) => m * 60 + Number(s), 0);
+  await page.locator('.vp-list button', { hasText: 'Tagging' }).click();
+  await waitFor(async () => { const n = await video(); return !n.paused && n.currentTime > secs && n.currentTime < secs + 20; }, { msg: 'the Tagging chapter' });
+  await V.shot('f-13d-video-playing.png');
+  // The buttons slip away, and a tap brings them back.
+  await waitFor(() => page.evaluate(() => !document.querySelector('.vp').classList.contains('bars')), { msg: 'the buttons to hide' });
+  await page.locator('.vp video').click();
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await waitFor(async () => (await video()).paused, { msg: 'the video to pause' });
+  // The phone's back button closes the video and stays in the app.
+  await page.goBack();
+  await page.locator('.vp').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Host a game' }).waitFor();
+  // The rules sheet has it at the top, and picks up where it was left.
+  await page.getByRole('button', { name: /^How to play/ }).click();
+  await page.locator('.vid-card').click();
+  await waitFor(async () => (await video()).currentTime > secs, { msg: 'the video to pick up where it was' });
+  await page.getByRole('button', { name: 'Close the video' }).click();
+  await page.locator('.vp').waitFor({ state: 'detached' });
+  await V.shot('f-13e-how-to-play.png');
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Hide the video' }).click();
+  assert((await page.getByTestId('video-row').count()) === 0, 'the row can be closed');
+  await V.context.close();
+  // The link works on a phone that has never opened the app.
+  const N = await phone(browser, { name: 'New', pos: CENTRE, base: srv.url, query: `${q}#/how-to-play`, errors, scale: SCALE });
+  await N.page.locator('.vp video').waitFor();
+  assert(!(await N.page.evaluate(() => location.hash)), 'the link is used once');
+  await N.page.getByRole('button', { name: 'Close the video' }).click();
+  await N.page.getByRole('button', { name: /^(Let's play|Play without an account)$/ }).waitFor();
+  await N.context.close();
+});
+
 // A pretend Supabase (the real one isn't reachable from tests): sign-up, sign-in and the players table.
 const sb = { rows: new Map(), users: new Map(), pw: new Map(), lbPlayers: new Map(), lbRounds: new Map() };
 // Two other players already on the boards.

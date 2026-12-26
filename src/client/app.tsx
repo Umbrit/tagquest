@@ -1,5 +1,5 @@
 // Top level: first-run onboarding, the home screen, or the current game. Handles invite links
-// (#/join/CODE) and picks a game back up after a reload.
+// (#/join/CODE), the link to the how-to-play video (#/how-to-play), and picks a game back up after a reload.
 import { useEffect } from 'preact/hooks';
 import { app, useApp } from './state';
 import { loadSavedHost } from '../net/host';
@@ -15,6 +15,8 @@ import { FriendPrompts } from './screens/Friends';
 import { startAccount } from './account';
 import { startBattery } from './device/battery';
 import { startGpsReady } from './device/gpsReady';
+import { VideoPlayer } from './ui/HowToVideo';
+import { isVideoLink } from './video';
 
 function readInvite(): { code: string; watch: boolean } | null {
   const w = location.hash.match(/#\/watch\/([A-Za-z0-9 -]{6,9})/);
@@ -41,6 +43,10 @@ export function App() {
   useEffect(() => {
     const onHash = () => {
       if (readFriendHash()) return;
+      if (isVideoLink(location.hash)) {
+        clearInvite();
+        return app.openVideo();
+      }
       const inv = readInvite();
       if (!inv) return;
       clearInvite();
@@ -113,10 +119,18 @@ export function App() {
     if (ready && locator.permission !== 'denied') locator.start();
   }, [ready]);
 
+  // A round is starting: the game comes first.
+  const phase = app.session?.view?.phase;
+  const inRound = !!phase && phase !== 'lobby' && phase !== 'over';
+  useEffect(() => {
+    if (inRound && app.videoOpen) app.closeVideo();
+  }, [inRound]);
+
   return (
     <>
       {!ready ? <Onboarding /> : app.session ? <Game key={app.session.id} s={app.session} /> : <Home />}
       {ready && <FriendPrompts />}
+      {app.videoOpen && !inRound && <VideoPlayer onClose={() => app.closeVideo()} />}
       <Toasts />
     </>
   );

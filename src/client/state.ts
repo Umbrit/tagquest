@@ -114,6 +114,8 @@ class AppStore {
   pendingJoin: string | null = null;
   /** The waiting invite is a watch link. */
   pendingWatch = false;
+  /** The how-to-play video is open, on top of whatever screen is showing. */
+  videoOpen = false;
   /** This phone's friend key, once the friends list has started. */
   fpub: string | undefined;
   /** Called when something worth backing up to the account changes (profile, settings, history). */
@@ -127,6 +129,15 @@ class AppStore {
 
   constructor() {
     setFeedbackPrefs(this.prefs.sound, this.prefs.vibrate);
+  }
+
+  openVideo() {
+    this.videoOpen = true;
+    this.emit();
+  }
+  closeVideo() {
+    this.videoOpen = false;
+    this.emit();
   }
 
   subscribe(fn: () => void) {
