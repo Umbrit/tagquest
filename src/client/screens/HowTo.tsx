@@ -1,8 +1,9 @@
-// How to play: short, skimmable rows all the way down.
+// How to play: the video, then short, skimmable rows all the way down.
 import type { ComponentChildren } from 'preact';
 import { MODES } from '../../engine/settings';
 import { Icon, Sheet } from '../ui/kit';
 import { POWER_INFO, RULES, RUNNER_POWERS, TAGGER_POWERS } from '../../engine/room';
+import { VideoCard } from '../ui/HowToVideo';
 
 function Row({ icon, title, badge, children }: { icon: string; title: string; badge?: ComponentChildren; children: ComponentChildren }) {
   return (
@@ -30,6 +31,7 @@ const MODE_SHORT: Record<string, string> = {
 export function HowToSheet({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title="How to play" onClose={onClose} tall>
+      <VideoCard />
       <ol class="howto">
         <Row icon="people" title="Get a group">One host shares a 6-letter code. 2+ players.</Row>
         <Row icon="zone" title="Pick a zone">The host draws the play area. Leave it and you show up.</Row>

@@ -12,6 +12,7 @@ import { act } from '../ui/actions';
 import { Avatar, Btn, HoldButton, Icon, Segmented, Sheet, Stepper } from '../ui/kit';
 import { RunningScore } from '../ui/RunningScore';
 import { Knocks } from '../ui/Knocks';
+import { VideoRow } from '../ui/HowToVideo';
 import { QrCode } from '../ui/qr';
 import { MapView, type MapApi } from '../map/MapView';
 import { boundsOf, maskFC, zoneFC } from '../map/geojson';
@@ -165,6 +166,7 @@ export function Lobby({ s, v }: { s: SessionBase; v: PlayerView }) {
 
       <div class="lobby-scroll">
         <Knocks s={s} v={v} />
+        {!isHost && <VideoRow />}
         <div class="invite-row">
           <Btn icon="share" onClick={share}>
             Invite

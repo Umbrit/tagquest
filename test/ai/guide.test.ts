@@ -2,11 +2,13 @@
 // quote the game's real numbers, and come out as valid llms.txt, Markdown, HTML, JSON-LD and sitemap.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { ANDROID_APK_URL, ANDROID_MIN, ANDROID_RELEASES_URL, aiFiles, guideHtml, guideMarkdown, guideSections, inline, jsonLd, llmsTxt, robotsTxt, sectionsMarkdown, sitemapXml, SITE_URL, SUMMARY } from '../../src/ai/guide';
+import { ANDROID_APK_URL, ANDROID_MIN, ANDROID_RELEASES_URL, aiFiles, guideHtml, guideMarkdown, guideSections, inline, jsonLd, llmsTxt, robotsTxt, sectionsMarkdown, sitemapXml, SITE_URL, SUMMARY, VIDEO_URL } from '../../src/ai/guide';
 import { MAX_PLAYERS_RELAY, MIN_PLAYERS, MODES, PRESETS, defaultSettings } from '../../src/engine/settings';
 import { POINTS, POWER_INFO, RULES, RUNNER_POWERS, TAGGER_POWERS } from '../../src/engine/room';
 import { AVATARS, AVATAR_NAMES, QUICK_CHIPS } from '../../src/engine/words';
 import { BADGES } from '../../src/client/badges';
+import { HOWTO_VIDEO } from '../../src/client/howtoVideo';
+import { isVideoLink } from '../../src/client/video';
 
 const BUILT = new Date('2026-12-12T12:00:00Z');
 const md = guideMarkdown(BUILT);
@@ -190,6 +192,18 @@ describe('AI guide: formats', () => {
     expect(android.downloadUrl).toBe(ANDROID_APK_URL);
     expect(android.operatingSystem).toBe(`${ANDROID_MIN} or newer`);
     expect(JSON.stringify(ld)).not.toMatch(/aggregateRating|review/i);
+  });
+
+  it('points to the how-to-play video, with its real length', () => {
+    expect(isVideoLink(new URL(VIDEO_URL).hash)).toBe(true);
+    expect(section('how-to-play')).toContain(`[watch how to play](${VIDEO_URL})`);
+    expect(llmsTxt(BUILT)).toContain(`](${VIDEO_URL}): `);
+    const video = (jsonLd() as { '@graph': Record<string, string>[] })['@graph'].find((x) => x['@type'] === 'VideoObject')!;
+    expect(video.contentUrl).toBe(SITE_URL + HOWTO_VIDEO.file);
+    expect(video.thumbnailUrl).toBe(SITE_URL + HOWTO_VIDEO.poster);
+    expect(video.uploadDate).toMatch(/^20\d\d-\d\d-\d\d$/);
+    const [, m, s] = video.duration.match(/^PT(\d+)M(\d+)S$/)!;
+    expect(Math.abs(Number(m) * 60 + Number(s) - HOWTO_VIDEO.seconds)).toBeLessThan(1);
   });
 
   it('robots.txt and the sitemap point at the real site', () => {
