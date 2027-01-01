@@ -2965,7 +2965,7 @@ body.ping-flash .round::after {
   animation: fade 0.25s ease;
 }
 .reveal-card {
-  width: min(92vw, 400px);
+  width: min(100%, 400px);
   padding: 28px 24px 22px;
   border-radius: 28px;
   text-align: center;
