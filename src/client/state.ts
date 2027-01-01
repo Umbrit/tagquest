@@ -64,7 +64,7 @@ export interface Toast {
   tone?: 'good' | 'bad' | 'info' | 'urgent';
 }
 
-const LS = {
+export const LS = {
   get<T>(k: string, fallback: T): T {
     try {
       const raw = localStorage.getItem(k);
@@ -114,6 +114,8 @@ class AppStore {
   pendingJoin: string | null = null;
   /** The waiting invite is a watch link. */
   pendingWatch = false;
+  /** The waiting invite first offers the Android app (AppOffer in ui/AndroidApp.tsx). */
+  offerApp = false;
   /** The how-to-play video is open, on top of whatever screen is showing. */
   videoOpen = false;
   /** This phone's friend key, once the friends list has started. */

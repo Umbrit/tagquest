@@ -39,8 +39,8 @@ export function startFriends(relays?: string[]): Promise<FriendsHub> {
       cue('good');
     };
     h.onInvite = (inv) => {
-      // Already in that game: nothing to show.
-      if (app.session?.code === inv.code) return;
+      // Already in that game, or on the way in from its link: nothing to show.
+      if ((app.session?.code ?? app.pendingJoin) === inv.code) return;
       // Mid-round, a pop-up would cover the map: a toast points to the Friends tab instead.
       const phase = app.session?.view?.phase;
       if (phase === 'headstart' || phase === 'hunt' || phase === 'huddle') {

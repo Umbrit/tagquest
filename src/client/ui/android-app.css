@@ -1,4 +1,4 @@
-/* The Android app: download card (Android browsers), update banner and the app's status card (inside the app). */
+/* The Android app: download card and invite pop-up (Android browsers), update banner and the app's status card (inside the app). */
 .android-card {
   display: flex;
   gap: 14px;
@@ -46,6 +46,27 @@
   color: var(--faint);
   font-size: 0.78rem;
   line-height: 1.4;
+}
+/* The pop-up for players coming straight from an invite link. */
+.app-offer-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.app-offer-top .android-crest {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  box-shadow: 0 6px 16px rgba(2, 8, 30, 0.45);
+}
+.app-offer-top p {
+  margin: 0;
+  font-weight: 600;
+  text-wrap: balance;
+}
+.app-offer .link-btn {
+  margin-top: 0;
 }
 .android-status {
   list-style: none;

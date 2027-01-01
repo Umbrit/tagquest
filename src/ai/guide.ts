@@ -463,7 +463,7 @@ export function guideSections(): Section[] {
           ],
         },
         {
-          p: `**How to install:** on the Android phone, download [TagQuest.apk](${ANDROID_APK_URL}) (all versions: [releases](${ANDROID_RELEASES_URL})), open the downloaded file and tap Install. If Android asks, allow installs from your browser. It is not in the Google Play store. On an Android phone's browser, the Play tab also offers the download.`,
+          p: `**How to install:** on the Android phone, download [TagQuest.apk](${ANDROID_APK_URL}) (all versions: [releases](${ANDROID_RELEASES_URL})), open the downloaded file and tap Install. If Android asks, allow installs from your browser. It is not in the Google Play store. In an Android phone's browser, the Play tab and invite links also offer the download.`,
         },
         {
           p: 'The app uses location only while you are in a game: it asks for location "while using the app", never "all the time", and its notification shows whenever location is in use. There is no iPhone app yet: on iPhone, play in Safari and add Tag Quest to the home screen.',
