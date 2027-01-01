@@ -30,16 +30,63 @@ body {
 #map,
 #over,
 #backdrop,
+#livefill,
 #phones,
+#live,
+#tags,
 #labels,
 #confetti,
 #scrim,
+#scrim2,
 #card,
 #logo {
   position: absolute;
   inset: 0;
   width: 1080px;
   height: 1920px;
+}
+/* From the back to the front. Phones in a hand are behind the footage, which has a hole where the screen is; phones by
+   themselves are in front of it. That only works while #phones isn't a layer of its own, so it has no z-index. */
+#world {
+  z-index: 0;
+}
+#backdrop {
+  z-index: 1;
+}
+#livefill {
+  z-index: 2;
+  background: #071233;
+}
+.phone.held {
+  z-index: 3;
+}
+#live {
+  z-index: 4;
+}
+.phone {
+  z-index: 5;
+}
+#tags,
+#labels {
+  z-index: 6;
+}
+#confetti {
+  z-index: 7;
+}
+#scrim,
+#scrim2 {
+  z-index: 8;
+}
+#caption,
+#chapters,
+#credit {
+  z-index: 9;
+}
+#card {
+  z-index: 10;
+}
+#logo {
+  z-index: 11;
 }
 #backdrop {
   background:
@@ -49,6 +96,9 @@ body {
 }
 #scrim {
   background: linear-gradient(180deg, rgba(7, 18, 51, 0.97) 0, rgba(7, 18, 51, 0.93) 96px, rgba(7, 18, 51, 0.55) 150px, rgba(7, 18, 51, 0) 236px, rgba(7, 18, 51, 0) 1400px, rgba(7, 18, 51, 0.72) 1540px, rgba(7, 18, 51, 0.94) 1640px, rgba(7, 18, 51, 0.98) 1920px);
+}
+#scrim2 {
+  background: linear-gradient(180deg, rgba(4, 10, 30, 0.72) 0, rgba(4, 10, 30, 0.5) 100px, rgba(4, 10, 30, 0) 260px, rgba(4, 10, 30, 0) 1380px, rgba(4, 10, 30, 0.42) 1580px, rgba(4, 10, 30, 0.66) 1720px, rgba(4, 10, 30, 0.74) 1920px);
 }
 
 .deep #backdrop {
@@ -62,29 +112,29 @@ body {
   left: 0;
   top: 0;
   width: 414px;
-  height: 824px;
-  transform-origin: 207px 412px;
+  height: calc(var(--h, 800px) + 24px);
   border-radius: 64px;
-  background: #05070f;
+  /* --case: how solid the phone's own case is (0 in a hand, where the one in the footage does the job). */
+  background: rgb(5 7 15 / var(--case, 1));
   box-shadow:
-    0 0 0 2px #3b4664,
-    0 0 0 4px #10152a,
-    0 30px 70px rgba(0, 6, 30, 0.6);
+    0 0 0 2px rgb(59 70 100 / var(--case, 1)),
+    0 0 0 4px rgb(16 21 42 / var(--case, 1)),
+    0 30px 70px rgb(0 6 30 / calc(var(--case, 1) * 0.6));
 }
 .phone .glass {
   position: absolute;
   left: 12px;
   top: 12px;
   width: 390px;
-  height: 800px;
-  border-radius: 52px;
+  height: var(--h, 800px);
+  border-radius: var(--round, 52px);
   overflow: hidden;
   background: #071233;
 }
 .phone iframe {
   border: 0;
   width: 390px;
-  height: 800px;
+  height: var(--h, 800px);
   display: block;
   /* Drawn as one picture, or a second map behind the first can poke out of the phone's rounded corners. */
   opacity: 0.999;
@@ -123,6 +173,50 @@ body {
   margin-left: -46px;
   border-radius: 14px;
   background: #05070f;
+}
+/* The phones in the footage have a camera of their own. */
+.phone.held .cam,
+.phone.held .tag {
+  display: none;
+}
+.phone .keys {
+  position: absolute;
+  display: none;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 9px 4px 26px;
+  background: #1b2338;
+  font: 500 21px/42px var(--body);
+  text-align: center;
+  color: #fff;
+}
+.phone .keys div {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+.phone .keys i {
+  flex: 0 0 32.4px;
+  height: 42px;
+  margin: 0 2.9px;
+  border-radius: 7px;
+  background: #4a5673;
+  box-shadow: 0 1px 0 #0b1122;
+  font-style: normal;
+}
+.phone .keys i.fn {
+  flex-basis: 46px;
+  background: #323d59;
+}
+.phone .keys i.space {
+  flex-basis: 206px;
+  font-size: 15px;
+  color: #c9d4f2;
+}
+.phone .keys i.on {
+  background: #fff;
+  color: #071233;
 }
 .phone .home {
   position: absolute;
@@ -187,6 +281,223 @@ body {
   margin: -30px 0 0 -30px;
   border-radius: 50%;
   border: 5px solid #fff;
+}
+
+/* ---------- name tags over the players in the footage ---------- */
+.who {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: none;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 26px 6px 7px;
+  border-radius: 50px;
+  background: rgba(7, 18, 51, 0.9);
+  box-shadow:
+    0 0 0 5px var(--ring, #fff),
+    0 10px 26px rgba(0, 6, 30, 0.45);
+  font: 800 42px/1 var(--body);
+  white-space: nowrap;
+}
+.who.runner {
+  --ring: var(--runner);
+}
+.who.tagger {
+  --ring: var(--tagger);
+}
+.who.out {
+  --ring: #8792b3;
+}
+.who.out img {
+  filter: grayscale(1);
+}
+.who.small {
+  padding: 5px;
+}
+.who.small b {
+  display: none;
+}
+/* Just an avatar: the whole ring has to say which side it's on. */
+.who.small.tagger {
+  box-shadow:
+    0 0 0 9px var(--tagger),
+    0 0 44px 10px rgba(255, 79, 123, 0.75);
+}
+.who img {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: var(--pc);
+}
+/* The zone on a real park, and what the powers do, drawn on the footage. */
+.fromabove {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1000px;
+  height: 1000px;
+  transform-origin: 0 0;
+}
+.fromabove svg {
+  position: absolute;
+  width: 1000px;
+  height: 1000px;
+  overflow: visible;
+}
+.fromabove path {
+  fill: rgba(7, 18, 51, 0.58);
+  fill-rule: evenodd;
+}
+.fromabove circle {
+  fill: rgba(77, 134, 255, 0.1);
+  stroke: #fff;
+  stroke-width: 13px;
+}
+.fromabove circle.halo {
+  fill: none;
+  stroke: rgba(47, 107, 255, 0.72);
+  stroke-width: 44px;
+}
+.rings,
+.radar {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.rings i {
+  position: absolute;
+  border: 9px solid;
+  border-radius: 50%;
+  box-shadow:
+    0 0 40px rgba(255, 79, 123, 0.55),
+    inset 0 0 40px rgba(255, 79, 123, 0.4);
+}
+.radar {
+  background:
+    repeating-radial-gradient(circle at 540px 780px, rgba(143, 227, 255, 0) 0 226px, rgba(143, 227, 255, 0.4) 229px 232px, rgba(143, 227, 255, 0) 235px),
+    radial-gradient(circle at 540px 780px, rgba(7, 40, 90, 0.05) 0, rgba(7, 18, 51, 0.62) 1150px);
+}
+.radar::before {
+  content: '';
+  position: absolute;
+  left: -860px;
+  top: -620px;
+  width: 2800px;
+  height: 2800px;
+  border-radius: 50%;
+  background: conic-gradient(from var(--turn), rgba(25, 211, 255, 0) 285deg, rgba(25, 211, 255, 0.42) 358deg, rgba(200, 246, 255, 0.9) 360deg);
+}
+/* A close-up's name: who you're looking at, next to the character they play as. */
+.namecard {
+  display: flex;
+  align-items: center;
+  font: 900 104px/1 var(--display);
+  letter-spacing: -0.035em;
+}
+.namecard img {
+  position: relative;
+  z-index: 1;
+  width: 196px;
+  height: 196px;
+  margin-right: -42px;
+  border-radius: 50%;
+  background: var(--pc);
+  box-shadow:
+    0 0 0 9px #fff,
+    0 14px 34px rgba(0, 6, 30, 0.45);
+}
+.namecard div {
+  padding: 24px 56px 30px 84px;
+  border-radius: 22px 34px 34px 22px;
+  background: var(--pc);
+  box-shadow: 0 14px 34px rgba(0, 6, 30, 0.4);
+  text-shadow: 0 4px 0 rgba(7, 18, 51, 0.28);
+}
+.namecard small {
+  display: block;
+  margin-top: 8px;
+  font: 800 38px/1 var(--body);
+  letter-spacing: 0;
+  text-shadow: none;
+}
+.flash {
+  position: absolute;
+  inset: 0;
+  display: none;
+  background: #fff;
+}
+.hit {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 70px 60px;
+}
+.hit svg {
+  position: absolute;
+  left: -14%;
+  top: -22%;
+  width: 128%;
+  height: 144%;
+  overflow: visible;
+  filter: drop-shadow(0 12px 22px rgba(0, 6, 30, 0.4));
+}
+.hit svg polygon {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 9px;
+}
+.hit b {
+  position: relative;
+  color: #071233;
+  text-shadow: none;
+  font-weight: 900;
+}
+/* The corners a camera draws round a code. */
+.finder {
+  position: relative;
+  width: 560px;
+  height: 560px;
+}
+.finder i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 92px;
+  height: 92px;
+  border: 0 solid #ffd23a;
+  border-width: 12px 0 0 12px;
+  border-radius: 26px 0 0 0;
+}
+.finder i:nth-child(2) {
+  left: auto;
+  right: 0;
+  transform: rotate(90deg);
+}
+.finder i:nth-child(3) {
+  inset: auto 0 0 auto;
+  transform: rotate(180deg);
+}
+.finder i:nth-child(4) {
+  inset: auto auto 0 0;
+  transform: rotate(-90deg);
+}
+.finder b {
+  position: absolute;
+  left: 50%;
+  bottom: -92px;
+  transform: translateX(-50%);
+  padding: 13px 28px;
+  border-radius: 40px;
+  background: #ffd23a;
+  color: #1a1a1a;
+  font: 700 36px/1.1 var(--body);
+  white-space: nowrap;
+}
+/* Trouble: the edges of the picture glow red. */
+.danger {
+  width: 1080px;
+  height: 1920px;
+  box-shadow: inset 0 0 260px 60px rgba(255, 48, 72, 0.85);
 }
 
 /* ---------- words ---------- */
@@ -410,7 +721,7 @@ body {
 
 /* ---------- the poster ---------- */
 .bare #labels {
-  z-index: 1;
+  z-index: 9;
 }
 .bare #caption,
 .bare #chapters,

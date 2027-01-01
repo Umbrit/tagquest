@@ -4,20 +4,23 @@
 //   node film.mjs --only pings,tag         just these
 //   node film.mjs --stills pings:3,5.5     single frames as JPEGs, to check a chapter quickly
 //   node film.mjs --stills poster:1        the picture the app shows before the video plays
+//   … --draft                              plain green pictures where live.py hasn't made the footage yet
 //
-// Folders come from the environment (see README.md): BUILD_DIR (the built stage), VOICE_DIR, TILES_DIR (the site's
-// tiles/ folder), OUT_DIR.
-import { spawn } from 'node:child_process';
-import { createReadStream, mkdirSync, statSync, writeFileSync } from 'node:fs';
+// Folders come from the environment (see README.md): BUILD_DIR (the built stage), VOICE_DIR, LIVE_DIR (the real-life
+// shots), TILES_DIR (map tiles: the ones that aren't there yet are taken from the site's branch, origin/gh-pages), OUT_DIR.
+import { execFileSync, spawn } from 'node:child_process';
+import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { availableParallelism } from 'node:os';
-import { extname, join, normalize } from 'node:path';
+import { dirname, extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const need = (k, d) => process.env[k] ?? d;
 const BUILD = need('BUILD_DIR', '/tmp/tq-howto/stage');
 const VOICE = need('VOICE_DIR', '/tmp/tq-howto/voice');
 const TILES = need('TILES_DIR', '/tmp/tq-howto/tiles');
+const LIVE = need('LIVE_DIR', '/tmp/tq-howto/live');
 const OUT = need('OUT_DIR', '/tmp/tq-howto/film');
 const { chromium } = createRequire(need('PLAYWRIGHT_FROM', import.meta.url))('playwright');
 const arg = (name) => {
@@ -28,10 +31,22 @@ const FPS = 30;
 mkdirSync(OUT, { recursive: true });
 
 // ---------- the stage's own web server (the map asks for byte ranges) ----------
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.wav': 'audio/wav' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.wav': 'audio/wav' };
+const REPO = fileURLToPath(new URL('../..', import.meta.url));
+function tile(path) {
+  const f = join(TILES, path);
+  if (!existsSync(f)) {
+    mkdirSync(dirname(f), { recursive: true });
+    try {
+      writeFileSync(f, execFileSync('git', ['-C', REPO, 'show', `origin/gh-pages:tiles/${path}`], { maxBuffer: 1e8, stdio: ['ignore', 'pipe', 'ignore'] }));
+      console.log(`  fetched tiles/${path}`);
+    } catch {}
+  }
+  return f;
+}
 const server = createServer((q, s) => {
   const p = normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname));
-  const f = p.startsWith('/tiles/') ? join(TILES, p.slice(7)) : p.startsWith('/voice/') ? join(VOICE, p.slice(7)) : join(BUILD, p);
+  const f = p.startsWith('/tiles/') ? tile(p.slice(7)) : p.startsWith('/voice/') ? join(VOICE, p.slice(7)) : p.startsWith('/live/') ? join(LIVE, p.slice(6)) : p.startsWith('/video/') ? join(REPO, 'public', p) : join(BUILD, p);
   let size;
   try {
     const st = statSync(f);
@@ -60,6 +75,7 @@ async function studio() {
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: 1 });
   page.on('console', (m) => ['warning', 'error'].includes(m.type()) && !/GPU stall|GL Driver|404/.test(m.text()) && console.log(`  [page] ${m.text().slice(0, 300)}`));
   page.on('pageerror', (e) => console.log(`  [page error] ${e.message.slice(0, 400)}`));
+  if (process.argv.includes('--draft')) await page.addInitScript(() => (window.__draft = true));
   await page.goto(URL_);
   await page.waitForFunction(() => window.stageReady);
   await page.evaluate(() => window.stageReady);
@@ -79,7 +95,7 @@ async function film(st, id) {
   }
   enc.stdin.end();
   await done;
-  writeFileSync(join(OUT, `${id}.json`), JSON.stringify({ frames, sounds: await st.page.evaluate(() => window.__stage.sounds) }, null, 1));
+  writeFileSync(join(OUT, `${id}.json`), JSON.stringify({ frames, sounds: await st.page.evaluate(() => window.__stage.sounds), live: await st.page.evaluate(() => window.__stage.lives()) }, null, 1));
   console.log(`${id}: ${frames} frames in ${((Date.now() - t0) / 1000).toFixed(0)} s (${((Date.now() - t0) / frames).toFixed(0)} ms each)`);
 }
 

@@ -1,9 +1,11 @@
 // Drawn things that aren't the app or the park: confetti, power cards, the ping timeline, the camera picture.
 import { render, type ComponentChildren } from 'preact';
+import { AVATAR_URL } from '../../src/client/brand/avatars';
 import { Icon, LOGO_URL } from '../../src/client/ui/kit';
 import { POWER_INFO } from '../../src/engine/room';
 import type { PowerId } from '../../src/engine/types';
 import { clamp, hash } from './lib';
+import { CAST, type Pid } from './sim';
 
 const COLOURS = ['#FFB020', '#19D3FF', '#FF4F7B', '#2ED47A', '#FFFFFF', '#4D86FF'];
 
@@ -80,6 +82,55 @@ export const hostButton = () =>
     </div>,
   );
 
+/** Who you're looking at in a close-up. */
+export function nameCard(pid: Pid, sub = '') {
+  const c = CAST.find((x) => x.id === pid)!;
+  return html(
+    <div class="namecard" style={{ '--pc': c.color }}>
+      <img src={(AVATAR_URL as any)[c.emoji]} alt="" />
+      <div>
+        {c.name}
+        {sub && <small>{sub}</small>}
+      </div>
+    </div>,
+  );
+}
+
+/** The corners a camera draws round a QR code, and the link it finds. */
+export const finder = (link = '') =>
+  html(
+    <div class="finder">
+      <i />
+      <i />
+      <i />
+      <i />
+      {link && <b>{link}</b>}
+    </div>,
+  );
+
+/** Where somebody was when the ping went, marked on the real ground. `t`: seconds since it landed. */
+export function wasHere(pid: Pid, t: number): string {
+  const c = CAST.find((x) => x.id === pid)!;
+  return html(
+    <svg width="900" height="620" viewBox="-450 -430 900 620" style={{ display: 'block', overflow: 'visible' }}>
+      {[0, 1, 2].map((i) => {
+        const k = (t * 0.55 + i / 3) % 1;
+        return <ellipse rx={60 + 300 * k} ry={22 + 108 * k} fill="none" stroke="#19D3FF" stroke-width={14 * (1 - k) + 3} opacity={(1 - k) * clamp(t * 3)} />;
+      })}
+      <ellipse rx="74" ry="27" fill="#19D3FF" opacity="0.55" />
+      <path d="M0 0 L-34 -62 L34 -62 Z" fill="#071233" stroke="#19D3FF" stroke-width="7" stroke-linejoin="round" />
+      <foreignObject x="-330" y="-232" width="660" height="180">
+        <div style={{ display: 'flex', justifyContent: 'center' }}>
+          <div class="who" style={{ '--pc': c.color, '--ring': '#19D3FF', position: 'static', display: 'flex', zoom: 1.45 }}>
+            <img src={(AVATAR_URL as any)[c.emoji]} alt="" />
+            <b>{c.name} was here</b>
+          </div>
+        </div>
+      </foreignObject>
+    </svg>,
+  );
+}
+
 export const logo = (w: number) => `<img src="${LOGO_URL.banner}" width="${w}" alt="" />`;
 
 /** When the pings come in a 30 minute hunt: every four minutes, then every minute for the last five. */
@@ -113,12 +164,18 @@ export function pingLine(k: number, rush: number): string {
   );
 }
 
-/** What Sam's camera sees: Kai holding up the tag QR. */
-export function cameraPicture(doc: Document, qr: string, pin: string): HTMLElement {
-  const d = doc.createElement('div');
-  d.style.cssText = 'position:absolute;inset:0;overflow:hidden;background:radial-gradient(120% 90% at 30% 10%,#bfe3a8 0,#7fb873 45%,#4e8a56 100%)';
-  d.innerHTML = `<div style="position:absolute;left:-10%;top:-6%;width:120%;height:40%;background:linear-gradient(180deg,#cfe8ff,#a9d6b4);filter:blur(9px)"></div>
-<div data-hand style="position:absolute;left:50%;top:50%;width:52%;transform:translate(-50%,-50%) rotate(-3deg)">
-<div style="position:relative;background:#05070f;border-radius:20px;padding:6px;box-shadow:0 14px 30px rgba(0,20,10,.45)"><div style="background:#0f2660;border-radius:15px;padding:14px 12px 10px;text-align:center"><div style="background:#fff;border-radius:9px;padding:7px;line-height:0">${qr.replace('<svg ', '<svg style="width:100%;height:auto;display:block" ')}</div><div style="font:800 13px/1.2 Inter Variable;color:#eaf1ff;margin-top:8px">PIN ${pin}</div></div></div></div>`;
-  return d;
+/** Standing on a quest drop: five seconds on the clock. `k`: 0 when they start, 1 when it's theirs. */
+export function standing(k: number): string {
+  const v = clamp(k);
+  const R = 104;
+  return html(
+    <svg width="280" height="280" viewBox="-140 -140 280 280" style={{ display: 'block' }}>
+      <circle r="130" fill="rgba(7,18,51,.9)" />
+      <circle r={R} fill="none" stroke="rgba(143,227,255,.25)" stroke-width="22" />
+      <circle r={R} fill="none" stroke="#FFB020" stroke-width="22" stroke-linecap="round" transform="rotate(-90)" stroke-dasharray={`${v * 2 * Math.PI * R} 999`} />
+      <text y="38" text-anchor="middle" font-family="Unbounded Variable" font-weight="900" font-size="104" fill="#fff">
+        {Math.max(1, Math.ceil(5 - v * 5))}
+      </text>
+    </svg>,
+  );
 }
