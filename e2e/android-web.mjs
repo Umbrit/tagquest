@@ -149,7 +149,8 @@ try {
 
   await step('"Join in the browser" carries on into the game, and the offer stays away for a week', async () => {
     await offer(N).getByRole('button', { name: 'Join in the browser' }).click();
-    await onboard(N, { name: 'Nia', avatar: 2 }).catch(() => {}); // straight on to the lobby, past Home
+    // Setting up ends in the lobby, so onboard()'s wait for Home may see it only for a moment, or never.
+    await Promise.race([onboard(N, { name: 'Nia', avatar: 2 }).catch(() => {}), N.page.locator('.lobby-code b').waitFor()]);
     await N.page.locator('.lobby-code b').waitFor();
     await waitFor(async () => (await players()) === 'Hal, Nia', { msg: 'the host sees Nia' });
     assert(!/join/.test(await N.page.evaluate(() => location.hash)), 'the link has done its job');
