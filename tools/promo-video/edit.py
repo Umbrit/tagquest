@@ -4,6 +4,7 @@
     python3 edit.py hiding --work DIR --stills 1.5,8,20 --out check.jpg      single pictures, to check a cut quickly
     python3 edit.py hiding --work DIR --sheet 2 --out check.jpg              one picture every 2 seconds
     python3 edit.py hiding --work DIR --out hiding.mp4 --only 3,7            redo two shots, keep the rest from last time
+    python3 edit.py hiding --work DIR --plain 1.1 --out hiding-plain.png     one full-size picture without its captions
 
 DIR holds footage/<clip>.mp4 (see clips.json), phone/<look>/<shot>.mp4 (film-phone.mjs) and voice/<video>/ (the lines
 and timing.json). The cuts themselves are in cuts.py.
@@ -254,6 +255,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--stills")
     ap.add_argument("--sheet", type=float)
+    ap.add_argument("--plain", type=float)
     ap.add_argument("--only", help="the numbers of the shots to redo; the others are kept from the last time")
     ap.add_argument("--jobs", type=int, default=4)
     a = ap.parse_args()
@@ -262,6 +264,11 @@ def main():
     caps = os.path.join(tmp, "captions")
     draw_captions(cut["captions"], caps)
     base = dict(work=a.work, cut={k: cut[k] for k in cut if k != "sounds"}, caps=caps, tmp=tmp)
+    if a.plain is not None:
+        i = min(int(round(a.plain * FPS)), cut["frames"] - 1)
+        s = next(s for s in cut["shots"] if s["f0"] <= i < s["f1"])
+        cv2.imwrite(a.out, still({**base, "cut": {**base["cut"], "captions": []}, "shot": s, "first": i, "last": i + 1}))
+        return
     if a.stills or a.sheet:
         times = [float(x) for x in a.stills.split(",")] if a.stills else list(np.arange(a.sheet / 2, cut["frames"] / FPS, a.sheet))
         jobs = []

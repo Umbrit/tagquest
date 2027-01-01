@@ -12,7 +12,7 @@ import { act } from '../ui/actions';
 import { Avatar, Btn, HoldButton, Icon, Segmented, Sheet, Stepper } from '../ui/kit';
 import { RunningScore } from '../ui/RunningScore';
 import { Knocks } from '../ui/Knocks';
-import { VideoRow } from '../ui/HowToVideo';
+import { VideoRow } from '../ui/Videos';
 import { QrCode } from '../ui/qr';
 import { MapView, type MapApi } from '../map/MapView';
 import { boundsOf, maskFC, zoneFC } from '../map/geojson';

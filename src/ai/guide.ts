@@ -12,6 +12,7 @@ import { POINTS, POWER_INFO, RULES, RUNNER_POWERS, TAGGER_POWERS } from '../engi
 import { AVATARS, AVATAR_NAMES, PLAYER_COLOURS, QUICK_CHIPS } from '../engine/words';
 import { BADGES } from '../client/badges';
 import { HOWTO_VIDEO } from '../client/howtoVideo';
+import { PROMO_VIDEOS, type PromoVideo } from '../client/promoVideos';
 import { SUPABASE_KEY, SUPABASE_URL } from '../client/account-config';
 
 const accountsOn = !!(SUPABASE_URL && SUPABASE_KEY);
@@ -26,6 +27,9 @@ export const ANDROID_MIN = 'Android 8.0';
 /** The how-to-play video, playing in the game. */
 export const VIDEO_URL = `${SITE_URL}#/how-to-play`;
 const videoMins = Math.round(HOWTO_VIDEO.seconds / 60);
+/** The 30-second promo videos, each on a page of its own (src/promo/page.ts). */
+export const promoUrl = (v: PromoVideo) => `${SITE_URL}${v.id}`;
+export const PROMO_ABOUT = 'Real-world tag, refereed by your phone. Free, no download.';
 export const TAGLINE = 'Real-world tag, refereed by your phone.';
 export const SUMMARY =
   'Tag Quest is a free real-world tag and hide-and-seek game for phones, played in the web browser with no download, no account and no ads. ' +
@@ -134,6 +138,7 @@ export function guideSections(): Section[] {
           ],
         },
         { p: `There is also a ${videoMins}-minute video that follows six players through a whole example game: [watch how to play](${VIDEO_URL}). In the game it is at the top of **How to play**.` },
+        { p: `Three 30-second videos give the idea of the game: ${and(PROMO_VIDEOS.map((v) => `[${v.hook}](${promoUrl(v)})`))}.` },
       ],
     },
     {
@@ -562,6 +567,7 @@ export function llmsTxt(builtAt = new Date()): string {
       '## Play',
       `- [Tag Quest](${SITE_URL}): the game itself; open it on a phone (Chrome on Android, Safari on iPhone)`,
       `- [How to play, the video](${VIDEO_URL}): a whole example game in ${videoMins} minutes, from hosting to the scores`,
+      ...PROMO_VIDEOS.map((v) => `- [${v.hook}](${promoUrl(v)}): the idea of the game in ${Math.round(v.seconds)} seconds, a video to send to friends`),
       `- [Tag Quest for Android](${ANDROID_APK_URL}): the free Android app (APK, ${ANDROID_MIN} or newer); the same game, and rounds keep going with the screen off`,
     ].join('\n'),
   ].join('\n\n') + '\n';
@@ -602,6 +608,22 @@ export function guideHtml(builtAt = new Date()): string {
 }
 
 // ---------------------------------------------------------------- JSON-LD, robots.txt, sitemap.xml
+
+export function promoJsonLd(v: PromoVideo): object {
+  return {
+    '@type': 'VideoObject',
+    '@id': `${promoUrl(v)}#video`,
+    name: `${v.hook} | ${SITE_NAME}`,
+    description: PROMO_ABOUT,
+    thumbnailUrl: [`${SITE_URL}${v.link}?v=${v.v}`, `${SITE_URL}${v.cover}?v=${v.v}`],
+    contentUrl: `${SITE_URL}${v.file}`,
+    url: promoUrl(v),
+    uploadDate: v.day,
+    duration: `PT${Math.round(v.seconds)}S`,
+    inLanguage: 'en-GB',
+    isAccessibleForFree: true,
+  };
+}
 
 export function jsonLd(): object {
   return {
@@ -696,7 +718,7 @@ export function robotsTxt(): string {
 
 export function sitemapXml(builtAt = new Date()): string {
   const day = builtAt.toISOString().slice(0, 10);
-  const urls = ['', 'llms.txt', 'llms-full.txt', 'index.md'];
+  const urls = ['', ...PROMO_VIDEOS.map((v) => v.id), 'llms.txt', 'llms-full.txt', 'index.md'];
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',

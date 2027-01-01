@@ -4,27 +4,14 @@ import type { Replay } from '../../engine/types';
 import { app } from '../state';
 import { Btn, Segmented, Sheet } from '../ui/kit';
 import { makeRecapVideo, recapFileName, type RecapInput, type RecapVideo } from '../ui/recapVideo';
+import { download, toBase64 } from '../device/files';
 import { appFiles, inAndroidApp, ANDROID_APK_URL } from '../device/native';
 
 type Look = 'map' | 'plain';
 
-function toBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const fr = new FileReader();
-    fr.onload = () => resolve(String(fr.result).replace(/^data:[^,]*,/, ''));
-    fr.onerror = () => reject(fr.error);
-    fr.readAsDataURL(blob);
-  });
-}
-
-function download(blob: Blob, name: string) {
+function downloadBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  download(url, name);
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
@@ -94,7 +81,7 @@ export function RecapSheet({ input, onClose }: { input: Omit<RecapInput, 'map'>;
             if (e?.name !== 'AbortError') throw e;
           }
         } else {
-          download(video.blob, name(video));
+          downloadBlob(video.blob, name(video));
           app.toast('Video saved. Post it from your downloads.', 'good', 3000);
         }
       }
@@ -114,7 +101,7 @@ export function RecapSheet({ input, onClose }: { input: Omit<RecapInput, 'map'>;
         if (res.saved) app.toast('Saved to your gallery (Movies › Tag Quest)', 'good', 3000);
         else await files.share({ name: name(video), mime: video.mime, data: await toBase64(video.blob), title: 'Save your recap', text });
       } else {
-        download(video.blob, name(video));
+        downloadBlob(video.blob, name(video));
         app.toast('Video saved', 'good', 2000);
       }
     } catch {

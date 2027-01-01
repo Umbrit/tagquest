@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { HOWTO_VIDEO as V } from '../../src/client/howtoVideo';
-import { chapterAt, isVideoLink } from '../../src/client/video';
+import { chapterAt, clip, videoInLink } from '../../src/client/video';
+import { PROMO_VIDEOS } from '../../src/client/promoVideos';
 
 const pub = (f: string) => readFileSync(new URL(`../../public/${f}`, import.meta.url));
 
@@ -49,8 +50,18 @@ describe('the how-to-play video', () => {
   });
 
   it('opens from its own link only', () => {
-    expect(isVideoLink('#/how-to-play')).toBe(true);
-    expect(isVideoLink('#/how-to-play/')).toBe(true);
-    for (const h of ['', '#/join/K7Q2MX', '#/watch/K7Q2MX', '#/how-to-play-more']) expect(isVideoLink(h)).toBe(false);
+    expect(videoInLink('#/how-to-play')).toBe('how-to-play');
+    expect(videoInLink('#/how-to-play/')).toBe('how-to-play');
+    for (const h of ['', '#/join/K7Q2MX', '#/watch/K7Q2MX', '#/how-to-play-more', '#/video/', '#/video/nope']) expect(videoInLink(h), h).toBe(null);
+  });
+
+  it('shares its player with the promos, which have links of their own', () => {
+    expect(clip('how-to-play')).toMatchObject({ title: 'How to play', chapters: V.chapters });
+    expect(clip('nope')).toBe(null);
+    for (const v of PROMO_VIDEOS) {
+      expect(videoInLink(`#/video/${v.id}`)).toBe(v.id);
+      expect(clip(v.id)).toMatchObject({ title: v.title, seconds: v.seconds, saveAs: `tag-quest-${v.id}.mp4` });
+      expect(clip(v.id)!.chapters).toBeUndefined();
+    }
   });
 });

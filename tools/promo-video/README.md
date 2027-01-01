@@ -21,6 +21,7 @@ like a review.
 | `cuts.py` | The cuts: what is seen, read and heard, and when |
 | `footage.py`, `captions.mjs`, `edit.py` | Make the picture: framing, colour, the app on a green phone screen, captions |
 | `beats.py`, `sound.py` | Make the soundtrack: voices, recorded footsteps and breath, the app's own sounds, music |
+| `publish.mjs` | Gets a finished video ready for the site |
 
 ## Making them again
 
@@ -47,7 +48,11 @@ python3 say.py use hiding --out takes --work $WORK    # cuts the picked takes in
 python3 edit.py hiding --work $WORK --sheet 1 --out check.jpg     # a picture a second, to check the cut
 python3 edit.py hiding --work $WORK --out hiding-silent.mp4       # about 3 minutes on 4 cores; --only 3,7 redoes two shots
 python3 sound.py hiding --work $WORK --sounds …/game-sound-effects --out hiding.wav
-ffmpeg -i hiding-silent.mp4 -i hiding.wav -c:v copy -c:a aac -b:a 192k -movflags +faststart hiding.mp4
+ffmpeg -i hiding-silent.mp4 -i hiding.wav -c:v copy -c:a aac -b:a 192k -movflags +faststart $WORK/hiding.mp4
+
+# 4. Put it on the site. The picture without captions is for its card in the app (`card` in publish.mjs says which second)
+python3 edit.py hiding --work $WORK --plain 1.1 --out $WORK/hiding-plain.png
+node publish.mjs $WORK hiding
 ```
 
 A new take of a voice moves the whole cut with it: every cut, caption and sound hangs on the word it belongs to.
@@ -59,6 +64,15 @@ design" model was tried first: every voice came out American.
 
 `film-phone.mjs` fetches the map tiles it needs from the `gh-pages` branch. Never commit the stock clips: their licence
 allows using them in a video, not passing them on.
+
+## On the site
+
+They show as three cards on the first screen and on Home, and play in the same player as how to play
+(`src/client/ui/Videos.tsx`). Each also has a page of its own to send to people, such as `/night-chase`, which plays it
+without loading the game (`src/promo/page.ts`).
+
+`publish.mjs` makes the copies in `public/video/` (about 10 MB each, as the whole site has to stay under 1 GB and the map
+takes most of that) and writes `src/client/promoVideos.ts`. Keep a video's `id` once its link has been sent to anyone.
 
 ## With your own clips
 

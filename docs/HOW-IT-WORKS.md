@@ -98,8 +98,15 @@ To move to fully self-hosted maps later, a UK-only extract can be built with [Pl
 A six-minute video at the top of **How to play**, in a slim row on Home until a player has watched it or played a round, in the lobby for the same new players, and at `#/how-to-play` to send to a friend. It shows a whole example game, filmed from the app's own screens with the real referee deciding everything, so it can be filmed again when the rules or screens change: [tools/howto-video](../tools/howto-video/README.md).
 
 - The site serves `public/video/how-to-play.mp4` (under 30 MB, H.264). It streams, so phones fetch what they watch, and the service worker doesn't keep a copy.
-- The player is `src/client/ui/HowToVideo.tsx`: the page's own buttons over a plain `<video>`, with chapters from `src/client/howtoVideo.ts`. It closes itself when a round starts, so nobody misses their role.
+- The player is in `src/client/ui/Videos.tsx`: the page's own buttons over a plain `<video>`, with chapters from `src/client/howtoVideo.ts`. It closes itself when a round starts, so nobody misses their role.
 - The voice is a free voice model and the music is written by code, so there's nothing to license.
+
+## The 30-second videos
+
+Three upright videos for someone who has never heard of Tag Quest, as cards on the first screen and at the bottom of Home. They play in the same player, which can also save them (the gallery in the Android app, the share sheet on an iPhone, otherwise a download).
+
+- Each has a page of its own to send to people: `/your-phones-the-ref`, `/why-are-you-hiding` and `/night-chase`. It plays the video without loading the game, and gives chat apps a picture and a title. `src/promo/page.ts` writes them at build time.
+- How they're made, and what the footage and voices may be used for: [tools/promo-video](../tools/promo-video/README.md).
 
 ## Testing
 
@@ -107,7 +114,7 @@ A six-minute video at the top of **How to play**, in a slim row on Home until a 
 |---|---|
 | `npm test` | 84 unit and multiplayer tests: every rule in the engine (pings, zones, shrink/surge, out-of-zone, tags and codes, infection, undercover, huddles, powers, scoring, saved games), full encrypted games between phones over a local relay, and the guide for AI assistants (covers every mode, power, character and badge, quotes the game's real numbers, and makes valid llms.txt, Markdown, HTML, JSON-LD and sitemap). |
 | `npm run e2e` | Real Chromium "phones" with fake GPS play complete games on a synthetic map: onboarding, joining by code and invite link, rules, zone drawing, a Classic round to a sweep, Infection, SOS pause, radio isolation between teams, Undercover with a secret tag and a huddle vote, checks that the map has no credit button and there's no practice mode, the encrypted-envelope privacy check, and the AI guide (the built llms.txt, llms-full.txt, index.md, robots.txt and sitemap, the page without JavaScript, and the head links and JSON-LD). Screenshots go to `e2e/out/`. |
-| `node e2e/features.mjs` | Browser phones try the Dec 14 features: adding a friend from a link, inviting a friend into a game with no code, a watch link, a low-battery alert on the host, a no-go area and its warning, saved presets, the replay and rematch, the install button, and the how-to-play video (plays, chapters, back button, its link). |
+| `node e2e/features.mjs` | Browser phones try the Dec 14 features: adding a friend from a link, inviting a friend into a game with no code, a watch link, a low-battery alert on the host, a no-go area and its warning, saved presets, the replay and rematch, the install button, the how-to-play video (plays, chapters, back button, its link), and the 30-second videos (play, save, share, their own pages). |
 | `npm run test:live` | From the internet: each public relay accepts and forwards events, a full game runs over the real relays, and the map tiles, layers and fonts load. |
 
 CI (`.github/workflows/ci.yml`) runs all of these on every push. Pushing to `main` also deploys the site to GitHub Pages (`.github/workflows/deploy.yml`).

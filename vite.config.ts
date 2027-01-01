@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from 'vite';
 import preact from '@preact/preset-vite';
 import { SITE_URL, aiFiles, guideHtml, jsonLd } from './src/ai/guide';
+import { promoPages } from './src/promo/page';
 
 /**
  * The guide to Tag Quest for AI assistants and search engines (src/ai/guide.ts), built from the game's own rules:
@@ -37,10 +38,29 @@ function aiGuide(): Plugin {
   };
 }
 
+/** A page of its own for each promo video, to send to people (src/promo/page.ts). */
+function promoVideoPages(): Plugin {
+  return {
+    name: 'tq-promo-pages',
+    generateBundle(_, bundle) {
+      const font = Object.keys(bundle).find((f) => /inter-latin-wght-normal-.*\.woff2$/.test(f));
+      for (const [fileName, source] of Object.entries(promoPages(font))) this.emitFile({ type: 'asset', fileName, source });
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const page = promoPages()[`${(req.url ?? '').split('?')[0].replace(/^\//, '').replace(/\.html$/, '')}.html`];
+        if (page === undefined) return next();
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.end(page);
+      });
+    },
+  };
+}
+
 // Relative base so the same build works on GitHub Pages (/tagquest/), any sub-path, or a custom domain.
 export default defineConfig({
   base: './',
-  plugins: [preact(), aiGuide()],
+  plugins: [preact(), aiGuide(), promoVideoPages()],
   build: {
     target: 'es2020',
     sourcemap: true,

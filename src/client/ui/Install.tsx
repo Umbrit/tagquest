@@ -3,7 +3,7 @@
 // taps that do it. A slim full-width row under the Home tiles, so the tile grid stays even whether it shows or not.
 // Hidden once installed, inside the Android app, while the "Get the Android app" card shows, and after "Not now".
 import { useEffect, useReducer, useState } from 'preact/hooks';
-import { inAndroidApp } from '../device/native';
+import { inAndroidApp, isIos } from '../device/native';
 import { Icon, Sheet } from './kit';
 import { app } from '../state';
 import { useAndroidCardShown } from './AndroidApp';
@@ -35,11 +35,6 @@ export function isStandalone(): boolean {
   } catch {
     return false;
   }
-}
-
-function isIos(): boolean {
-  const ua = navigator.userAgent;
-  return /iPhone|iPad|iPod/.test(ua) || (ua.includes('Macintosh') && navigator.maxTouchPoints > 1);
 }
 
 export function InstallRow() {

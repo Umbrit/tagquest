@@ -9,6 +9,7 @@ import { locator } from '../device/locator';
 import { unlockAudio } from '../device/feedback';
 import { BannerLogo, Btn, CrestLogo, Icon, Toggle } from '../ui/kit';
 import { ProfileEditor, profileValid } from '../ui/ProfileEditor';
+import { PromoCards } from '../ui/Videos';
 import { inAndroidApp } from '../device/native';
 
 export function Onboarding() {
@@ -52,17 +53,7 @@ export function Onboarding() {
             <BannerLogo width={440} full class="ob-banner" />
           </h1>
           <p class="ob-lead">Real-world tag, refereed by your phone. Runners hide, taggers hunt, and the map gives everyone away a little at a time.</p>
-          <ul class="ob-points">
-            <li>
-              <Icon name="radar" /> Pings show taggers where runners were
-            </li>
-            <li>
-              <Icon name="zone" /> A shrinking zone forces the endgame
-            </li>
-            <li>
-              <Icon name="star" /> Quest drops and four game modes
-            </li>
-          </ul>
+          <PromoCards />
           {accountsOn && (
             <Btn
               big

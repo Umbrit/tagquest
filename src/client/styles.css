@@ -935,6 +935,9 @@ body.in-round:has(.sheet-wrap, .huddle, .reveal) .toasts {
 .modes-head {
   margin: 4px 2px 8px;
 }
+.modes-strip + .modes-head {
+  margin-top: 18px;
+}
 .mode-mini {
   padding: 12px 12px 12px 14px;
   border-radius: 16px;
@@ -1540,7 +1543,9 @@ body.in-round:has(.sheet-wrap, .huddle, .reveal) .toasts {
 }
 .ob-crest {
   position: relative;
-  width: min(300px, 78vw);
+  /* Smaller on a short phone, so the buttons under the videos show without scrolling. */
+  width: clamp(150px, 100vh - 464px, min(300px, 78vw));
+  width: clamp(150px, 100svh - 464px, min(300px, 78vw));
   animation: ob-pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) both;
 }
 .ob-banner {
@@ -1576,29 +1581,6 @@ body.in-round:has(.sheet-wrap, .huddle, .reveal) .toasts {
   color: var(--muted);
   font-size: 1.05rem;
   max-width: 400px;
-}
-.ob-points {
-  list-style: none;
-  padding: 0;
-  margin: 4px 0 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  text-align: left;
-  width: 100%;
-}
-.ob-points li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  font-weight: 600;
-}
-.ob-points .icon {
-  color: var(--sky);
 }
 .ob-icon {
   display: grid;
@@ -1998,6 +1980,72 @@ body.in-round:has(.sheet-wrap, .huddle, .reveal) .toasts {
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
 }
+/* The 30-second promos: three upright cards, as wide as the screen's own column. */
+.promos {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  width: 100%;
+}
+.ob-page .promos {
+  margin: 4px 0 14px;
+}
+.promo {
+  position: relative;
+  display: block;
+  aspect-ratio: 9 / 16;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--line2);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--surface);
+  text-align: left;
+}
+.promo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.promo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(7, 18, 51, 0) 50%, rgba(7, 18, 51, 0.85) 100%);
+}
+.promo b {
+  position: absolute;
+  z-index: 1;
+  left: 10px;
+  right: 8px;
+  bottom: 9px;
+  font-size: 0.84rem;
+  line-height: 1.2;
+  text-shadow: 0 1px 4px rgba(2, 8, 30, 0.7);
+}
+/* In the corner, so it never covers a face. */
+.promo-play {
+  position: absolute;
+  z-index: 1;
+  right: 8px;
+  top: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.95);
+  color: var(--primary-lo);
+  box-shadow: 0 4px 14px rgba(2, 8, 30, 0.45);
+}
+@media (max-width: 384px) {
+  .promo b {
+    left: 8px;
+    font-size: 0.77rem;
+  }
+}
 .vp {
   position: fixed;
   inset: 0;
@@ -2075,6 +2123,24 @@ body.in-round:has(.sheet-wrap, .huddle, .reveal) .toasts {
 .vp.bars .vp-play {
   opacity: 1;
   pointer-events: auto;
+}
+.vp-again {
+  position: absolute;
+  left: 50%;
+  top: calc(64px + var(--st));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--bg2);
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 6px 22px rgba(2, 8, 30, 0.5);
 }
 .vp-spin {
   width: 38px;
