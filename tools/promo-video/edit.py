@@ -49,7 +49,7 @@ def texts(cut):
         for a, b, s in chunks(line, line["at"]):
             # Each shot can move the words out of the way of what it shows.
             shot = next((k for k in cut["shots"] if k["to"] > a + 0.1), cut["shots"][-1])
-            out.append(dict(t=a - 0.04, to=b - 0.04, text=s, style="say", y=line.get("y", shot.get("say_y", cut["say_y"])), pop=True))
+            out.append(dict(t=a - 0.04, to=b - 0.04, text=s, style="say", y=shot.get("say_y", cut["say_y"]), pop=True))
     out.sort(key=lambda c: c["t"])
     says = [c for c in out if c["style"] == "say"]
     for a, b in zip(says, says[1:]):

@@ -76,7 +76,7 @@ def hiding(work):
     v = Voice("hiding", work, [
         ("why", {**out, "gap": 0.0}), ("shh", {**near, "gap": 0.02}), ("what", {**out, "gap": 0.04}), ("tag", {**near, "gap": 0.06}), ("two", {**near, "gap": 0.12}),
         ("until", {**out, "gap": 0.02}), ("that", {**near, "place": "outside", "gap": 0.62}), ("running", {**out, "gap": 0.3}), ("zone", {**near, "place": "outside", "gap": 0.02}),
-        ("catch", {**out, "gap": 0.06}), ("out", {**near, "place": "outside", "gap": 0.04}), ("need", {**out, "gap": 0.1}), ("phone", {**near, "place": "outside", "gap": 0.05, "y": 262}),
+        ("catch", {**out, "gap": 0.06}), ("out", {**near, "place": "outside", "gap": 0.04}), ("need", {**out, "gap": 0.1}), ("phone", {**near, "place": "outside", "gap": 0.05}),
     ])
     buzz = v.at("that") - 0.42
     run = v.word("that", -1)
@@ -94,8 +94,8 @@ def hiding(work):
         dict(to=v.out("catch", 0.1), clip="park-chase", src=1.0, speed=1.2, sway=0.6),
         dict(to=v.word("out", 2), clip="park-chase", src=4.0, speed=1.2),
         dict(to=v.at("need"), clip="duo-run", src=24.0, sway=0.6, blur=14, dim=0.2, say_y=300, phone=dict(app="win", src=2.9, slide=True, at=[(0, 540, 1070, 590, 2), (3, 540, 1050, 610, 0)])),
-        dict(to=v.at("phone", 0.5), clip="duo-tired", src=2.0, sway=1),
-        dict(to=end, clip="forest-walk", src=3.0, sway=0.6, blur=26, dim=0.45),
+        dict(to=v.word("phone", 3, -0.06), clip="duo-tired", src=2.0, sway=1),
+        dict(to=end, clip="forest-walk", src=3.0, sway=0.6, blur=26, dim=0.45, say_y=262),
     ]
     sounds = [
         dict(do="air", name="opengameart/forest-3", t=0, to=end, gain=-15),
@@ -117,12 +117,12 @@ def hiding(work):
         dict(track="hush", t=0.0, to=run, level=[(0, -12), (v.at("two"), -5), (run, 0)]),
         dict(track="chase", t=run, to=end, how=dict(stop=v.at("phone") - run), level=[(run, -3), (v.at("need"), -6)]),
     ]
-    return dict(voice="hiding", lines=v.lines, look="day", grade="day", shots=shots, sounds=sounds, music=music, duck=8, say_y=1330, texts=[end_card(v.at("phone", 0.5), end)])
+    return dict(voice="hiding", lines=v.lines, look="day", grade="day", shots=shots, sounds=sounds, music=music, duck=8, say_y=1330, texts=[end_card(v.word("phone", 3, -0.06), end)])
 
 
 # ------------------------------------------------------------------ one mate explaining it
 def explainer(work):
-    v = Voice("explainer", work, [("hook", 0), ("ref", 0.1), ("join", 0.14), ("roles", 0.1), ("hide", 0.12), ("until", 0.12), ("ping", 0.14), ("zone", 0.1), ("win", 0.12), ("name", 0.16), ("ask", dict(gap=0.1, y=262))], start=0.12)
+    v = Voice("explainer", work, [("hook", 0), ("ref", 0.1), ("join", 0.14), ("roles", 0.1), ("hide", 0.12), ("until", 0.12), ("ping", 0.14), ("zone", 0.1), ("win", 0.12), ("name", 0.16), ("ask", 0.1)], start=0.12)
     end = v.end + 1.3
     shots = [
         dict(to=v.at("ref"), clip="underpass-a", src=2.0, speed=1.2, sway=0.6),
@@ -142,7 +142,7 @@ def explainer(work):
         dict(to=v.word("win", 4), clip="park-chase", src=3.0, speed=1.2, sway=0.5),
         dict(to=v.at("name"), clip="duo-tired", src=6.0, sway=0.6, blur=14, dim=0.2, say_y=300, phone=dict(app="win", src=2.5, slide=True, at=[(0, 540, 1070, 590, 2), (3, 540, 1050, 610, 0)])),
         dict(to=v.at("ask", -0.1), clip="forest-walk", src=4.0, sway=0.6),
-        dict(to=end, clip="underpass-group", src=4.0, sway=0.6, blur=26, dim=0.45),
+        dict(to=end, clip="underpass-group", src=4.0, sway=0.6, blur=26, dim=0.45, say_y=262),
     ]
     sounds = [
         dict(do="air", name="freesound/traffic-2", t=0, to=end, gain=-20),
