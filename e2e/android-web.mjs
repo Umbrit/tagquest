@@ -5,9 +5,11 @@
 //  • Inside the app (a stand-in for the app's native plugin, window.Capacitor.Plugins.TagQuest) the site takes its
 //    GPS from the app, keeps the "game on" service running from lobby to the end, keeps the screen on through the
 //    app and vibrates through it, shows the app's status card and, for an out-of-date app, an update banner.
+//  • The 30-second videos go to the phone's gallery and share sheet through the app.
 //  • An app player hosts and a browser player joins the same game; the app's GPS reaches the browser in pings.
 // The real app on a real Android system is tested by e2e/android-emulator.mjs (CI).
 //   npm run build && node e2e/android-web.mjs
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startServer } from './server.mjs';
 import { startRelay } from '../tools/nostr-relay.mjs';
@@ -35,6 +37,8 @@ function fakeApp({ versionCode, lat, lng }) {
       startLocation: () => ({ started: true, locationEnabled: true }),
       startGame: () => ({ started: true }),
       requestNotifications: () => ({ granted: true }),
+      saveVideo: () => ({ saved: true }),
+      shareFile: () => ({ shared: true }),
     };
     const TagQuest = new Proxy({}, {
       get(_, name) {
@@ -207,7 +211,7 @@ try {
   });
 
   await step("the You tab shows the app's status card", async () => {
-    await A.page.getByRole('button', { name: 'You' }).click();
+    await A.page.getByRole('button', { name: 'You', exact: true }).click();
     const card = A.page.getByTestId('android-settings');
     await card.waitFor();
     await card.scrollIntoViewIfNeeded();
@@ -299,6 +303,26 @@ try {
     await waitFor(async () => (await calls(A, 'stopGame')).length >= 1, { msg: 'stopGame' });
     assert((await calls(A, 'keepAwake')).at(-1).on === false, 'screen allowed to sleep again');
     await waitFor(async () => /host ended/i.test(await B.text()), { timeout: 20000, msg: 'the browser player is told' });
+  });
+
+  await step('a video saves to the gallery and goes to the share sheet through the app; its link opens in the app too', async () => {
+    const v = await phone(browser, { name: 'Viv', pos: CENTRE, base: srv.url, query: `night-chase${q}`, errors, userAgent: APP_UA, noGeo: true, initScript: fakeApp({ versionCode: 10300, lat: CENTRE.lat, lng: CENTRE.lng }) });
+    await v.page.locator('.vp video[src*="night-chase.mp4"]').waitFor();
+    const mp4 = readFileSync(join(ROOT, 'public', 'video', 'night-chase.mp4'));
+    const whole = (f) => f.name === 'tag-quest-night-chase.mp4' && f.mime === 'video/mp4' && Buffer.from(f.data, 'base64').equals(mp4);
+    await v.page.getByRole('button', { name: 'Save the video' }).click();
+    await v.page.getByText('Saved to your gallery').waitFor();
+    const [saved] = await calls(v, 'saveVideo');
+    assert(whole(saved), 'the whole video reaches the gallery');
+    await v.page.getByRole('button', { name: 'Share the video' }).click();
+    const [sent] = await waitFor(async () => { const c = await calls(v, 'shareFile'); return c.length && c; }, { msg: 'the share sheet' });
+    assert(whole(sent) && sent.text.endsWith('/night-chase'), `the share sheet gets the video and its link (${sent.text})`);
+    await v.context.close();
+    // Apps before 1.2 have neither.
+    const old = await phone(browser, { name: 'Ona', pos: CENTRE, base: srv.url, query: `${q}#/video/night-chase`, errors, userAgent: APP_UA, noGeo: true, initScript: fakeApp({ versionCode: 10100, lat: CENTRE.lat, lng: CENTRE.lng }) });
+    await old.page.getByRole('button', { name: 'Save the video' }).click();
+    await old.page.getByText('Update the Tag Quest app to save videos.').waitFor();
+    await old.context.close();
   });
 
   await step('an app older than the site needs shows an update banner', async () => {

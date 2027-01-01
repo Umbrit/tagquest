@@ -337,6 +337,62 @@ await step('the how-to-play video plays from Home, the rules sheet and its own l
   await N.context.close();
 });
 
+await step('the 30-second videos play from the first screen and Home, can be saved and sent, and have pages of their own', async () => {
+  const M = await phone(browser, { name: 'Mia', pos: CENTRE, base: srv.url, query: q, errors, scale: SCALE, initScript: 'window.__shared = []; navigator.share = async (d) => void window.__shared.push(d);' });
+  const { page } = M;
+  const video = (sel = '.vp video') => page.evaluate((s) => (({ currentTime, duration, paused, muted, videoWidth, videoHeight, src }) => ({ currentTime, duration, paused, muted, videoWidth, videoHeight, src }))(document.querySelector(s)), sel);
+  const plays = (sel) => waitFor(async () => (await video(sel)).currentTime > 0.4, { msg: 'the video to play' });
+  const cards = page.getByTestId('promos').locator('button');
+  // The first screen, before anyone has set anything up.
+  await cards.first().waitFor();
+  assert((await cards.count()) === 3, 'three videos');
+  await waitFor(() => page.evaluate(() => [...document.querySelectorAll('.promo img')].every((i) => i.complete && i.naturalWidth > 0)), { msg: 'their pictures' });
+  await M.shot('f-13f-welcome-videos.png');
+  await page.getByRole('button', { name: 'Watch Why are you hiding?, 31 seconds' }).click();
+  await plays();
+  const v = await video();
+  assert(v.duration > 28 && v.duration < 32 && v.videoHeight === 1920 && v.videoWidth === 1080, `half a minute, upright, full HD (${JSON.stringify(v)})`);
+  assert(!v.muted, 'with sound, as it was started by a tap');
+  await page.getByRole('button', { name: 'Share the video' }).click();
+  const sent = await page.evaluate(() => window.__shared[0]);
+  assert(sent.url === `${srv.url}/why-are-you-hiding`, `shares the video's own link (${sent.url})`);
+  const [saved] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save the video' }).click()]);
+  assert(saved.suggestedFilename() === 'tag-quest-why-are-you-hiding.mp4', `saves it (${saved.suggestedFilename()})`);
+  await M.shot('f-13g-promo.png');
+  // At the end it offers to go again, clear of the address on the end card.
+  await page.evaluate(() => { const el = document.querySelector('.vp video'); el.currentTime = el.duration - 0.5; });
+  await page.getByRole('button', { name: 'Watch again' }).waitFor();
+  await M.shot('f-13h-promo-end.png');
+  await page.getByRole('button', { name: 'Watch again' }).click();
+  await waitFor(async () => { const n = await video(); return !n.paused && n.currentTime < 20; }, { msg: 'it to start again' });
+  // On to how to play, in the same player: one step back closes it.
+  await page.locator('.vp video').click();
+  await page.locator('.vp').getByRole('button', { name: 'How to play' }).click();
+  await waitFor(async () => { const n = await video(); return n.duration > 240 && n.currentTime > 0.4; }, { msg: 'how to play' });
+  await page.getByRole('button', { name: 'Chapters' }).waitFor();
+  await page.goBack();
+  await page.locator('.vp').waitFor({ state: 'detached' });
+  await onboard(M, { name: 'Mia', avatar: 5 });
+  await cards.nth(2).scrollIntoViewIfNeeded();
+  await M.shot('f-13i-home-videos.png');
+  await cards.nth(2).click();
+  await plays();
+  assert((await video()).src.includes('/night-chase.mp4'), 'the third is the night chase');
+  await page.getByRole('button', { name: 'Close the video' }).click();
+  await page.locator('.vp').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Host a game' }).waitFor();
+  // The page a friend's link opens: the video straight away, then the game.
+  for (const id of ['your-phones-the-ref', 'why-are-you-hiding', 'night-chase']) {
+    await page.goto(`${srv.url}/${id}${q}`);
+    await plays('#v');
+    assert((await video('#v')).src.includes(`/${id}.mp4`), `${id} has its own page`);
+  }
+  await M.shot('f-13j-promo-page.png');
+  await page.getByText('Play Tag Quest').click();
+  await page.getByRole('button', { name: 'Host a game' }).waitFor();
+  await M.context.close();
+});
+
 // A pretend Supabase (the real one isn't reachable from tests): sign-up, sign-in and the players table.
 const sb = { rows: new Map(), users: new Map(), pw: new Map(), lbPlayers: new Map(), lbRounds: new Map() };
 // Two other players already on the boards.
@@ -450,7 +506,7 @@ await step('accounts: sign up on one phone, sign in on a new phone and get the s
   await E.page.getByText("Who's playing?").waitFor({ timeout: 15000 });
   await onboard(E, { name: 'Eve', avatar: 2, account: true });
   // The account card lives in the You tab.
-  await E.page.getByRole('button', { name: 'You' }).click();
+  await E.page.getByRole('button', { name: 'You', exact: true }).click();
   await E.page.getByText('Signed in as').waitFor({ timeout: 15000 });
   await E.page.locator('.account-card').scrollIntoViewIfNeeded();
   await waitFor(() => [...sb.rows.values()].some((r) => r.data?.profile?.name === 'Eve' && r.data?.fkey?.pub), { msg: 'account row saved' });
@@ -489,7 +545,7 @@ await step('accounts: sign up on one phone, sign in on a new phone and get the s
   await sleep(300);
   await E.shot('f-17-leaderboard-friends.png');
   // Hiding yourself: others stop seeing you.
-  await E.page.getByRole('button', { name: 'You' }).click();
+  await E.page.getByRole('button', { name: 'You', exact: true }).click();
   await E.page.getByText('Show me on leaderboards').click();
   await waitFor(() => [...sb.lbPlayers.values()].find((p) => p.name === 'Eve')?.shown === false, { msg: 'hidden from the boards' });
 

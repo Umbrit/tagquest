@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { MODES } from '../../engine/settings';
 import { Icon, Sheet } from '../ui/kit';
 import { POWER_INFO, RULES, RUNNER_POWERS, TAGGER_POWERS } from '../../engine/room';
-import { VideoCard } from '../ui/HowToVideo';
+import { VideoCard } from '../ui/Videos';
 
 function Row({ icon, title, badge, children }: { icon: string; title: string; badge?: ComponentChildren; children: ComponentChildren }) {
   return (

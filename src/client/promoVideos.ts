@@ -7,6 +7,8 @@ export interface PromoVideo {
   hook: string;
   file: string;
   cover: string;
+  /** Its small upright picture in the app, without captions. */
+  card: string;
   /** The wide picture a shared link shows. */
   link: string;
   /** Changes with the video, so a phone never plays an old copy. */
@@ -23,8 +25,9 @@ export const PROMO_VIDEOS: PromoVideo[] = [
     hook: 'It’s tag, but it’s the whole park',
     file: 'video/your-phones-the-ref.mp4',
     cover: 'video/your-phones-the-ref.jpg',
+    card: 'video/your-phones-the-ref-card.jpg',
     link: 'video/your-phones-the-ref-link.jpg',
-    v: 'bdc8ac91',
+    v: 'cda1480b',
     day: '2027-01-01',
     seconds: 29.27,
   },
@@ -34,8 +37,9 @@ export const PROMO_VIDEOS: PromoVideo[] = [
     hook: 'Why are you hiding behind a wall?',
     file: 'video/why-are-you-hiding.mp4',
     cover: 'video/why-are-you-hiding.jpg',
+    card: 'video/why-are-you-hiding-card.jpg',
     link: 'video/why-are-you-hiding-link.jpg',
-    v: '32a7679b',
+    v: 'da18658b',
     day: '2027-01-01',
     seconds: 30.63,
   },
@@ -45,8 +49,9 @@ export const PROMO_VIDEOS: PromoVideo[] = [
     hook: 'POV: your mates are hunting you',
     file: 'video/night-chase.mp4',
     cover: 'video/night-chase.jpg',
+    card: 'video/night-chase-card.jpg',
     link: 'video/night-chase-link.jpg',
-    v: '08a99c65',
+    v: 'fbd52e72',
     day: '2027-01-01',
     seconds: 30.34,
   },

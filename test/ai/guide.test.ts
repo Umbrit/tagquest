@@ -8,7 +8,7 @@ import { POINTS, POWER_INFO, RULES, RUNNER_POWERS, TAGGER_POWERS } from '../../s
 import { AVATARS, AVATAR_NAMES, QUICK_CHIPS } from '../../src/engine/words';
 import { BADGES } from '../../src/client/badges';
 import { HOWTO_VIDEO } from '../../src/client/howtoVideo';
-import { isVideoLink } from '../../src/client/video';
+import { videoInLink } from '../../src/client/video';
 
 const BUILT = new Date('2026-12-12T12:00:00Z');
 const md = guideMarkdown(BUILT);
@@ -195,7 +195,7 @@ describe('AI guide: formats', () => {
   });
 
   it('points to the how-to-play video, with its real length', () => {
-    expect(isVideoLink(new URL(VIDEO_URL).hash)).toBe(true);
+    expect(videoInLink(new URL(VIDEO_URL).hash)).toBe('how-to-play');
     expect(section('how-to-play')).toContain(`[watch how to play](${VIDEO_URL})`);
     expect(llmsTxt(BUILT)).toContain(`](${VIDEO_URL}): `);
     const video = (jsonLd() as { '@graph': Record<string, string>[] })['@graph'].find((x) => x['@type'] === 'VideoObject')!;

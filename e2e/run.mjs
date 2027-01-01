@@ -426,7 +426,7 @@ async function classicGame() {
     await B.page.getByRole('button', { name: 'Ranks' }).click();
     await sleep(300);
     await B.shot('19-ranks.png');
-    await B.page.getByRole('button', { name: 'You' }).click();
+    await B.page.getByRole('button', { name: 'You', exact: true }).click();
     await sleep(300);
     await B.shot('20-you.png');
   });

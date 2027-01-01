@@ -1,5 +1,5 @@
 // Top level: first-run onboarding, the home screen, or the current game. Handles invite links
-// (#/join/CODE), the link to the how-to-play video (#/how-to-play), and picks a game back up after a reload.
+// (#/join/CODE), the links to the videos (#/how-to-play), and picks a game back up after a reload.
 import { useEffect } from 'preact/hooks';
 import { app, useApp } from './state';
 import { loadSavedHost } from '../net/host';
@@ -16,8 +16,8 @@ import { startAccount } from './account';
 import { startBattery } from './device/battery';
 import { startGpsReady } from './device/gpsReady';
 import { AppOffer, offersAppFor } from './ui/AndroidApp';
-import { VideoPlayer } from './ui/HowToVideo';
-import { isVideoLink } from './video';
+import { VideoPlayer } from './ui/Videos';
+import { videoInLink } from './video';
 
 function readInvite(): { code: string; watch: boolean } | null {
   const w = location.hash.match(/#\/watch\/([A-Za-z0-9 -]{6,9})/);
@@ -44,9 +44,10 @@ export function App() {
   useEffect(() => {
     const onHash = () => {
       if (readFriendHash()) return;
-      if (isVideoLink(location.hash)) {
+      const video = videoInLink(location.hash);
+      if (video) {
         clearInvite();
-        return app.openVideo();
+        return app.openVideo(video);
       }
       const inv = readInvite();
       if (!inv) return;
@@ -145,7 +146,7 @@ export function App() {
           }}
         />
       )}
-      {app.videoOpen && !inRound && <VideoPlayer onClose={() => app.closeVideo()} />}
+      {app.videoOpen && !inRound && <VideoPlayer id={app.videoOpen} onClose={() => app.closeVideo()} />}
       <Toasts />
     </>
   );

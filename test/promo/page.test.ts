@@ -32,7 +32,7 @@ describe('the promo videos', () => {
       expect(v.seconds).toBeGreaterThan(28);
       expect(v.seconds).toBeLessThan(32);
       // WhatsApp leaves out link pictures over 300 KB.
-      for (const pic of [v.cover, v.link]) expect(pub(pic).length, pic).toBeLessThan(300e3);
+      for (const pic of [v.cover, v.card, v.link]) expect(pub(pic).length, pic).toBeLessThan(300e3);
     }
   });
 
@@ -45,7 +45,7 @@ describe('the promo videos', () => {
   it('get a new address whenever they change', () => {
     for (const v of PROMO_VIDEOS) {
       const sha = createHash('sha256');
-      for (const f of [v.file, v.cover, v.link]) sha.update(pub(f));
+      for (const f of [v.file, v.cover, v.card, v.link]) sha.update(pub(f));
       expect(sha.digest('hex').slice(0, 8), v.id).toBe(v.v);
     }
   });

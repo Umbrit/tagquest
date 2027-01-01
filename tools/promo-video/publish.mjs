@@ -1,7 +1,9 @@
-// Gets the finished promos ready for the site: a smaller copy that starts quickly on a phone, its cover, and the
-// picture a shared link shows. Also writes src/client/promoVideos.ts, which the app and the videos' own pages read.
-//   node tools/promo-video/publish.mjs <folder with hiding.mp4, explainer.mp4 and chase.mp4> [--pictures] [hiding ...]
-// Name some to redo only those; --pictures leaves the videos as they are. Needs ffmpeg and Playwright.
+// Gets the finished promos ready for the site: a smaller copy that starts quickly on a phone, its cover, its card in the
+// app, and the picture a shared link shows. Also writes src/client/promoVideos.ts, which the app and the videos' own
+// pages read.
+//   node tools/promo-video/publish.mjs <folder> [--pictures] [hiding ...]
+// The folder has hiding.mp4 and so on, and hiding-plain.png, a picture without captions (edit.py --plain). Name some to
+// redo only those; --pictures leaves the videos as they are. Needs ffmpeg and Playwright.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,11 +19,13 @@ const DATA = join(ROOT, 'src', 'client', 'promoVideos.ts');
 /**
  * id: its address on the site. title: its name in the app. hook: what a shared link says. cover: the second of the
  * video used as its cover. link: the second used for a shared link's wide picture, and how far down (0 to 1) it's cut.
+ * card: the second the plain picture is from, and where the app's card is cut from it (left, top and width, of
+ * 1080 x 1920).
  */
 const VIDEOS = [
-  { cut: 'explainer', id: 'your-phones-the-ref', title: 'Your phone’s the ref', hook: 'It’s tag, but it’s the whole park', cover: 0.7, link: [0.7, 0.25] },
-  { cut: 'hiding', id: 'why-are-you-hiding', title: 'Why are you hiding?', hook: 'Why are you hiding behind a wall?', cover: 1.1, link: [20.4, 0.375] },
-  { cut: 'chase', id: 'night-chase', title: 'Night chase', hook: 'POV: your mates are hunting you', cover: 1.1, link: [0.9, 0.323] },
+  { cut: 'explainer', id: 'your-phones-the-ref', title: 'Your phone’s the ref', hook: 'It’s tag, but it’s the whole park', cover: 0.7, link: [0.7, 0.25], card: [0.7, 400, 390, 500] },
+  { cut: 'hiding', id: 'why-are-you-hiding', title: 'Why are you hiding?', hook: 'Why are you hiding behind a wall?', cover: 1.1, link: [20.4, 0.375], card: [1.1, 230, 440, 640] },
+  { cut: 'chase', id: 'night-chase', title: 'Night chase', hook: 'POV: your mates are hunting you', cover: 1.1, link: [0.9, 0.323], card: [0.9, 106, 540, 500] },
 ];
 
 const picturesOnly = process.argv.includes('--pictures');
@@ -43,6 +47,8 @@ for (const v of VIDEOS) {
     if (!picturesOnly)
       ffmpeg('-i', src, '-map', '0:v', '-map', '0:a', '-map_metadata', '-1', '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'slow', '-crf', '27', '-maxrate', '4M', '-bufsize', '8M', '-pix_fmt', 'yuv420p', '-g', '60', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', file('.mp4'));
     ffmpeg('-ss', String(v.cover), '-i', src, '-frames:v', '1', '-vf', 'scale=720:-2', '-q:v', '4', file('.jpg'));
+    const [, x, y, w] = v.card;
+    ffmpeg('-i', join(from, `${v.cut}-plain.png`), '-vf', `crop=${w}:${Math.round((w * 16) / 9)}:${x}:${y},scale=360:640:flags=lanczos`, '-q:v', '5', file('-card.jpg'));
     const still = join(tmp, `${v.id}.png`);
     ffmpeg('-ss', String(v.link[0]), '-i', src, '-frames:v', '1', still);
     await page.setContent(`<style>
@@ -60,7 +66,7 @@ for (const v of VIDEOS) {
   }
   const seconds = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file('.mp4')]).toString());
   const sha = createHash('sha256');
-  for (const ext of ['.mp4', '.jpg', '-link.jpg']) sha.update(readFileSync(file(ext)));
+  for (const ext of ['.mp4', '.jpg', '-card.jpg', '-link.jpg']) sha.update(readFileSync(file(ext)));
   made.push({ ...v, seconds: Math.round(seconds * 100) / 100, v: sha.digest('hex').slice(0, 8), day: new Date().toISOString().slice(0, 10) });
 }
 await browser.close();
@@ -80,6 +86,8 @@ export interface PromoVideo {
   hook: string;
   file: string;
   cover: string;
+  /** Its small upright picture in the app, without captions. */
+  card: string;
   /** The wide picture a shared link shows. */
   link: string;
   /** Changes with the video, so a phone never plays an old copy. */
@@ -98,6 +106,7 @@ ${made
     hook: '${m.hook}',
     file: 'video/${m.id}.mp4',
     cover: 'video/${m.id}.jpg',
+    card: 'video/${m.id}-card.jpg',
     link: 'video/${m.id}-link.jpg',
     v: '${m.v}',
     day: '${day(m)}',

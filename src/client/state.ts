@@ -13,6 +13,7 @@ import { locator } from './device/locator';
 import { setFeedbackPrefs } from './device/feedback';
 import { wonRound } from '../engine/room';
 import { defaultSettings, simplifySettings } from '../engine/settings';
+import { HOWTO_ID } from './video';
 
 export interface Profile {
   name: string;
@@ -116,8 +117,8 @@ class AppStore {
   pendingWatch = false;
   /** The waiting invite first offers the Android app (AppOffer in ui/AndroidApp.tsx). */
   offerApp = false;
-  /** The how-to-play video is open, on top of whatever screen is showing. */
-  videoOpen = false;
+  /** The video that's open (how-to-play or a promo, see video.ts), on top of whatever screen is showing. */
+  videoOpen: string | null = null;
   /** This phone's friend key, once the friends list has started. */
   fpub: string | undefined;
   /** Called when something worth backing up to the account changes (profile, settings, history). */
@@ -133,12 +134,12 @@ class AppStore {
     setFeedbackPrefs(this.prefs.sound, this.prefs.vibrate);
   }
 
-  openVideo() {
-    this.videoOpen = true;
+  openVideo(id = HOWTO_ID) {
+    this.videoOpen = id;
     this.emit();
   }
   closeVideo() {
-    this.videoOpen = false;
+    this.videoOpen = null;
     this.emit();
   }
 

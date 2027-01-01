@@ -21,7 +21,7 @@ import { useFriends } from '../friends';
 import { FriendsTab } from './Friends';
 import { AccountCard } from './Account';
 import { InstallRow } from '../ui/Install';
-import { VideoRow } from '../ui/HowToVideo';
+import { PromoCards, VideoRow } from '../ui/Videos';
 import { ModeInfoSheet } from './ModeInfo';
 
 type Tab = 'play' | 'friends' | 'ranks' | 'you';
@@ -198,6 +198,9 @@ function PlayTab() {
           </button>
         ))}
       </div>
+
+      <h4 class="modes-head">Videos</h4>
+      <PromoCards />
 
       <p class="muted small center safety-foot">
         <Icon name="warn" size={14} /> Play in public places. Never chase into roads.

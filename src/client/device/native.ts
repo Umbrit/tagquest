@@ -127,6 +127,12 @@ export function androidBrowser(): boolean {
   return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent) && !inAndroidApp();
 }
 
+/** An iPhone or iPad (an iPad's browser says it's a Mac). */
+export function isIos(): boolean {
+  const ua = navigator.userAgent;
+  return /iPhone|iPad|iPod/.test(ua) || (ua.includes('Macintosh') && navigator.maxTouchPoints > 1);
+}
+
 let infoCache: Promise<NativeInfo | null> | null = null;
 
 /** The app's version and permissions (null in a browser). Pass fresh to skip the cached answer. */

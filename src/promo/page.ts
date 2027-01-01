@@ -56,6 +56,8 @@ const JS = `
   var $ = function (id) { return document.getElementById(id); };
   var v = $('v'), stage = $('stage'), mid = $('mid'), sound = $('sound'), again = $('again'), bar = $('bar'), save = $('save'), toast = $('toast');
   var url = document.querySelector('link[rel=canonical]').href;
+  // Opened inside the Android app: its own player can save to the gallery.
+  if (/\\bTagQuestApp\\b/.test(navigator.userAgent)) return location.replace('./#/video/' + url.split('/').pop());
   v.controls = false;
   function state(s) {
     stage.className = 'stage ' + s;

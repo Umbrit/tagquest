@@ -74,7 +74,7 @@ npm run deploy       # publish dist/ to GitHub Pages (CI does this on every push
 
 URL switches for testing: `?relays=wss://a,wss://b` (custom relays), `?tiles=<TileJSON URL>` (custom map tiles).
 
-Code map: `src/engine` (pure game rules, shared by everything and fully tested), `src/net` (encryption, relays, host and player sessions), `src/client` (Preact UI, map, device features), `src/ai` (the guide for AI assistants and search engines), `e2e` (browser tests with a synthetic map), `tools` (local relay, logo builder and icon renderer, deploy, and [the how-to-play video](tools/howto-video/README.md)).
+Code map: `src/engine` (pure game rules, shared by everything and fully tested), `src/net` (encryption, relays, host and player sessions), `src/client` (Preact UI, map, device features), `src/ai` (the guide for AI assistants and search engines), `e2e` (browser tests with a synthetic map), `tools` (local relay, logo builder and icon renderer, deploy, [the how-to-play video](tools/howto-video/README.md) and [the 30-second videos](tools/promo-video/README.md)).
 
 ## Logos
 
@@ -103,7 +103,7 @@ Many AI assistants and crawlers read pages without running JavaScript, and an ap
 | [`llms-full.txt`](https://umbrit.github.io/tagquest/llms-full.txt) | The whole guide in one Markdown file: what it is, how to play, roles, modes, pings, the zone, tagging, power-ups, radio, safety, characters, points, ranks and badges, hosting options, privacy, limits, the Android app and an FAQ |
 | [`index.md`](https://umbrit.github.io/tagquest/index.md) | The same guide as the Markdown version of the home page |
 | `index.html` | The same guide as HTML inside `<noscript>`, plus a meta description, JSON-LD (`WebApplication` + `VideoGame`, `MobileApplication` for the Android app and `VideoObject` for the how-to-play video) and `<link>`s to the files above |
-| `robots.txt`, `sitemap.xml` | Crawlers welcome; the sitemap lists the page and the guide |
+| `robots.txt`, `sitemap.xml` | Crawlers welcome; the sitemap lists the page, the 30-second videos' own pages and the guide |
 
 People and machines get the same content: anyone with JavaScript off sees the guide, and nothing is shown only to bots. `SITE_URL` in `src/ai/guide.ts` is the site's address for all of it (and for the link-preview tags); change it there if the site moves. Crawlers only read `robots.txt` at the root of a domain, so it takes effect once Tag Quest has its own domain; until then the sitemap can be submitted in Google Search Console or Bing Webmaster Tools.
 
