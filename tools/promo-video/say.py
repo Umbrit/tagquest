@@ -61,6 +61,9 @@ def report(path, want):
 
 
 out = []
+# About 2.2 words a second and 12.5 tokens a second, with plenty of room. A take that hits this has run away.
+room = lambda text: int(60 + 12.5 * 1.8 * len(text.split()) / 2.2)
+keep = lambda: json.dump(out, open(os.path.join(a.out, f"{a.video}-{a.who}-s{a.seed}.json"), "w"), indent=1)
 t0 = time.time()
 design = load("VoiceDesign")
 print(f"loaded in {time.time() - t0:.0f} s", flush=True)
@@ -70,11 +73,12 @@ for k in range(a.takes):
     torch.manual_seed(a.seed * 100 + k)
     text = " ".join(l["say"] for l in lines)
     t0 = time.time()
-    wavs, sr = design.generate_voice_design(text=text, language="English", instruct=look, max_new_tokens=1200)
+    wavs, sr = design.generate_voice_design(text=text, language="English", instruct=look, max_new_tokens=room(text))
     p = os.path.join(a.out, f"{a.video}-{a.who}-s{a.seed}-{k}.wav")
     sf.write(p, wavs[0], sr)
     r = {**report(p, text), "look": look, "took": round(time.time() - t0)}
     out.append(r)
+    keep()
     refs.append((p, text))
     print(json.dumps({k2: v for k2, v in r.items() if k2 != "words"}), flush=True)
 if a.how == "lines":
@@ -84,8 +88,8 @@ if a.how == "lines":
         prompt = base.create_voice_clone_prompt(ref_audio=p, ref_text=text)
         for l in lines:
             torch.manual_seed(a.seed * 1000 + k)
-            wavs, sr = base.generate_voice_clone(text=l["say"], language="English", voice_clone_prompt=prompt, max_new_tokens=300)
+            wavs, sr = base.generate_voice_clone(text=l["say"], language="English", voice_clone_prompt=prompt, max_new_tokens=room(l["say"]))
             q = os.path.join(a.out, f"{a.video}-{a.who}-s{a.seed}-{k}-{l['id']}.wav")
             sf.write(q, wavs[0], sr)
             out.append({**report(q, l["say"]), "line": l["id"]})
-json.dump(out, open(os.path.join(a.out, f"{a.video}-{a.who}-s{a.seed}.json"), "w"), indent=1)
+            keep()

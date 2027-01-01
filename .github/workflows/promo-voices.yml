@@ -1,0 +1,47 @@
+name: Promo video voices (temporary)
+
+# Speaks the promo scripts with a free voice model and keeps the takes in a draft release, which only this repo's owners
+# can see, for the edit. Both are removed once the videos are cut.
+on:
+  push:
+    branches: ['claude/project-thread-fftn1i']
+    paths: ['.github/workflows/promo-voices.yml', 'tools/promo-video/say.py', 'tools/promo-video/script.json']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: promo-voices
+  cancel-in-progress: true
+
+jobs:
+  voices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { video: explainer, who: jay, seed: 1, takes: 3, how: whole }
+          - { video: explainer, who: jay, seed: 2, takes: 3, how: whole }
+          - { video: explainer, who: jay, seed: 3, takes: 3, how: whole }
+          - { video: explainer, who: jay, seed: 4, takes: 3, how: whole }
+          - { video: hiding, who: tash, seed: 1, takes: 3, how: whole }
+          - { video: hiding, who: tash, seed: 2, takes: 3, how: whole }
+          - { video: hiding, who: jay, seed: 1, takes: 3, how: whole }
+          - { video: hiding, who: jay, seed: 2, takes: 3, how: whole }
+          - { video: hiding, who: tash, seed: 7, takes: 2, how: lines }
+          - { video: hiding, who: jay, seed: 7, takes: 2, how: lines }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Room for the model
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL; command -v sox ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq sox ffmpeg >/dev/null)
+      - run: pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu && pip install -q qwen-tts faster-whisper soundfile librosa
+      - run: python tools/promo-video/say.py --video ${{ matrix.video }} --who ${{ matrix.who }} --seed ${{ matrix.seed }} --takes ${{ matrix.takes }} --how ${{ matrix.how }} --out takes
+      - name: Keep them in the draft release
+        if: always()
+        env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+        run: f=voice-${{ matrix.video }}-${{ matrix.who }}-${{ matrix.seed }}.tar; tar -cf $f -C takes . && gh release upload promo-media $f --clobber

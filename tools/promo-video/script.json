@@ -167,6 +167,34 @@
         "who": "jay",
         "say": "Just your phone. It's free.",
         "show": "Just your phone./It's free."
+      },
+      {
+        "id": "why-what",
+        "who": "tash",
+        "spare": true,
+        "say": "What are you doing?",
+        "show": "*What are you doing?*"
+      },
+      {
+        "id": "why-tree",
+        "who": "tash",
+        "spare": true,
+        "say": "Why are you hiding behind a tree?",
+        "show": "*Why are you*/*hiding behind a tree?*"
+      },
+      {
+        "id": "why-bush",
+        "who": "tash",
+        "spare": true,
+        "say": "Why are you in a bush?",
+        "show": "*Why are you*/*in a bush?*"
+      },
+      {
+        "id": "two-out",
+        "who": "jay",
+        "spare": true,
+        "say": "There's two taggers after me. They can't see me until it pings.",
+        "show": "There's two ~taggers~/after me./They can't see me/until it pings."
       }
     ]
   }

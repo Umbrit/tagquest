@@ -1,6 +1,6 @@
 """Downloads the clips in clips.json, and makes a small copy and a contact sheet of each to choose from.
 
-    python3 fetch.py --out DIR [--only underpass-a,road-b]
+    python3 fetch.py --out DIR [--only underpass-a,road-b] [--part 1/4]
 """
 import argparse
 import json
@@ -36,9 +36,12 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--only")
+    ap.add_argument("--part", default="1/1", help="2/4: the second quarter of the list, to share it between machines")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     clips = [c for c in json.load(open(os.path.join(HERE, "clips.json")))["clips"] if not a.only or c["id"] in a.only.split(",")]
+    part, parts = map(int, a.part.split("/"))
+    clips = clips[part - 1 :: parts]
     with ThreadPoolExecutor(4) as ex:
         lines = list(ex.map(lambda c: get(c, a.out), clips))
     print("\n".join(lines))
