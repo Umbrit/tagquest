@@ -131,7 +131,8 @@ export function wasHere(pid: Pid, t: number): string {
   );
 }
 
-export const logo = (w: number) => `<img src="${LOGO_URL.banner}" width="${w}" alt="" />`;
+/** line: with its thin line of words on top, which gets lost in leaves and sky. */
+export const logo = (w: number, line = false) => `<img src="${line ? LOGO_URL.banner : LOGO_URL.bannerCompact}" width="${w}" alt="" />`;
 
 /** When the pings come in a 30 minute hunt: every four minutes, then every minute for the last five. */
 export const PING_MINUTES = [0, 4, 8, 12, 16, 20, 24, 25, 26, 27, 28, 29];

@@ -143,7 +143,7 @@ export const SCENES: SceneDef[] = [
       const ref = 5.15;
       s.live(0, 2.75, 'in-run', { dim: 0.32, punch: 0 });
       s.live(2.75, ref, 'in-sprint', { dim: 0.32 });
-      s.label(0.25, ref - 0.02, logo(900), { y: 410, kind: 'big', html: true });
+      s.label(0.25, ref - 0.02, logo(900), { y: 453, kind: 'big', html: true });
       s.label(0.9, ref - 0.02, 'How to play', { y: 625, kind: 'big', size: 76 });
       // "With your phone as the referee"
       const hunt = moment(g('4:03'));
@@ -1019,7 +1019,7 @@ export const SCENES: SceneDef[] = [
       s.ends = false;
       s.backdrop.to(-3, { a: 1 }, 0);
       s.live(0, s.dur + 0.05, 'b-walk', { punch: 0, dim: 0.16 });
-      s.label(1.0, s.dur + 9, logo(880), { y: 440, kind: 'big', html: true });
+      s.label(1.0, s.dur + 9, logo(880), { y: 481, kind: 'big', html: true });
       const h = s.cue('host');
       s.label(h - 0.35, s.dur + 9, hostButton(), { y: 710, kind: 'sub', html: true });
       s.at(h + 0.35, () => s.stage.sound('tap', h + 0.35));
@@ -1041,7 +1041,7 @@ export const SCENES: SceneDef[] = [
       const hunt = moment(g('4:05'));
       const kai = await s.phone('kai', { sim: hunt, tall: true, name: false, dpr: 2.4 });
       s.live(0, 9, 'w-hand', { phone: kai, punch: 0, owner: false, bounce: true });
-      s.label(-3, 9, logo(820), { y: 190, kind: 'big', html: true });
+      s.label(-3, 9, logo(820, true), { y: 190, kind: 'big', html: true });
       s.label(-3, 9, 'How to play', { y: 1700, kind: 'big', size: 124 });
     },
   },

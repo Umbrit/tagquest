@@ -80,5 +80,5 @@ ${list.map((x) => `    [${+x.at.toFixed(2)}, ${quoted(x.title)}],`).join('\n')}
 };
 `,
 );
-if (master) ffmpeg(...inputs, '-c:v', 'libx264', '-preset', 'medium', '-crf', '22', '-profile:v', 'high', ...keys, ...colour, '-c:a', 'aac', '-b:a', '192k', '-t', String(seconds), resolve(master));
+if (master) ffmpeg(...inputs, '-c:v', 'libx264', '-preset', 'medium', '-crf', '24', '-profile:v', 'high', ...keys, ...colour, '-c:a', 'aac', '-b:a', '192k', '-t', String(seconds), resolve(master));
 for (const f of [web, master].filter(Boolean)) console.log(`${f}: ${(statSync(f).size / 1e6).toFixed(1)} MB, ${probe(f, 'format=duration').toFixed(2)} s`);

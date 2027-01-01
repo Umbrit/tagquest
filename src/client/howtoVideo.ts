@@ -3,7 +3,7 @@ export const HOWTO_VIDEO = {
   file: 'video/how-to-play.mp4',
   poster: 'video/how-to-play.jpg',
   /** Changes with the video, so a phone never plays an old copy. */
-  v: '9b231ef2',
+  v: 'd4d6f7c0',
   /** The day it was made. */
   day: '2027-01-01',
   seconds: 354.83,
