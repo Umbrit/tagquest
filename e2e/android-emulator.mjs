@@ -119,7 +119,21 @@ try {
     if (APK) adb('install', '-r', '-g', APK); // -g grants location and notification permissions
     sh(`pm grant ${PKG} android.permission.ACCESS_FINE_LOCATION`);
     gps(home);
-    sh(`am start -W -n ${PKG}/com.umbrit.tagquest.MainActivity`);
+    const open = () => sh(`am start -W -n ${PKG}/com.umbrit.tagquest.MainActivity`);
+    // Just after boot Android is still sorting out its display settings, and restarts whatever is open once or twice.
+    // That would close the page under the test, so let it pass with the app open, then open it afresh.
+    open();
+    const restarts = () => Number(sh(`logcat -d | grep -c '${PKG}/.* is relaunching' || true`));
+    for (let seen = restarts(), quiet = 0, t = 0; quiet < 10 && t < 60; t++) {
+      await sleep(1000);
+      const n = restarts();
+      quiet = n === seen ? quiet + 1 : 0;
+      seen = n;
+    }
+    note(`Android restarted the app ${restarts()} times after boot`);
+    sh(`am force-stop ${PKG}`);
+    await sleep(2000);
+    open();
     const wv = await device.webView({ pkg: PKG }, { timeout: 60_000 });
     const page = await wv.page();
     // If the first load fails (the emulator's network still waking up), the app's offline page retries by itself.
