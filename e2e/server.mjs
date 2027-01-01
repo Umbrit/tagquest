@@ -98,7 +98,9 @@ export async function startServer({ root, port = 4173, centre, ukTiles = null })
         const st = await stat(file);
         if (st.isDirectory()) file = join(file, 'index.html');
       } catch {
-        file = join(root, 'index.html');
+        // /night-chase is night-chase.html, as on GitHub Pages.
+        const page = `${file}.html`;
+        file = (await stat(page).catch(() => null)) ? page : join(root, 'index.html');
       }
       const body = await readFile(file);
       const head = { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store', 'accept-ranges': 'bytes' };
