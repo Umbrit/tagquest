@@ -40,7 +40,10 @@ Location is only used while you're in a game: the app asks for "while using the 
   - `LocationTracker.java`: platform location providers.
   - `MainActivity.java`: registers the plugin, invite links, Back puts a running game behind instead of quitting.
 - The website side: `src/client/device/native.ts` (bridge), used by `locator.ts`, `feedback.ts`, `Game.tsx`; the
-  download card / update banner / status card are in `src/client/ui/AndroidApp.tsx`.
+  download card / invite pop-up / update banner / status card are in `src/client/ui/AndroidApp.tsx`.
+
+An invite link (`#/join/CODE`) opened in an Android browser shows a pop-up before joining: download the APK, open the
+game in the app (`tagquest://join/CODE`) or join in the browser. Choosing the browser keeps it away for a week.
 
 If the site ever needs something only a newer app has, raise `MIN_APP_VERSION` in `src/client/device/native.ts`:
 older apps then show an "Update the app" banner (games keep working).

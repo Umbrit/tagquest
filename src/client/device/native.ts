@@ -79,7 +79,8 @@ let released: Promise<boolean> | null = null;
 
 /**
  * Whether a release with the APK is out, so the site never links to a missing download. Asked once per visit
- * (GitHub's public API); remembered for the session.
+ * (GitHub's public API); remembered for the session. Only a clear "no" counts: GitHub answers 60 questions an hour
+ * per internet address, which phones on a mobile network share, so no answer means yes.
  */
 export function apkReleased(): Promise<boolean> {
   if (released) return released;
@@ -89,16 +90,21 @@ export function apkReleased(): Promise<boolean> {
     if (known) return (released = Promise.resolve(known === '1'));
   } catch {}
   released = fetch('https://api.github.com/repos/Umbrit/tagquest/releases/latest', { headers: { accept: 'application/vnd.github+json' } })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((rel) => !!rel?.assets?.some((a: { name: string }) => a.name === 'TagQuest.apk'))
-    .catch(() => false)
-    .then((ok) => {
+    .then(async (r) => {
+      if (!r.ok && r.status !== 404) return true;
+      const ok = r.ok && !!(await r.json())?.assets?.some((a: { name: string }) => a.name === 'TagQuest.apk');
       try {
         sessionStorage.setItem(KEY, ok ? '1' : '0');
       } catch {}
       return ok;
-    });
+    })
+    .catch(() => true);
   return released;
+}
+
+/** Opens a game in the app, on a phone that has it (the app's own link, see MainActivity.java). */
+export function appJoinLink(code: string): string {
+  return `tagquest://join/${code}`;
 }
 
 let plugin: TagQuestPlugin | null | undefined;

@@ -11,6 +11,7 @@
 //     open. Both rounds check the lock-screen alerts (pings on their own channel, public on the lock screen) and the
 //     round countdown on the "game on" notification.
 //  5. Leaving the game stops the service.
+//  6. With the app closed, the invite link opens it straight into the game (the website's "Open in the app").
 //
 //   APK=…/app-debug.apk node e2e/android-emulator.mjs     (PRINT_SHOTS=1 prints screenshots to the log)
 import { execFileSync } from 'node:child_process';
@@ -287,6 +288,19 @@ try {
   await step('the app leaves: the service stops', async () => {
     await app.page.evaluate(() => window.__tq.app.endSession(true));
     await waitFor(() => !serviceState().running, { timeout: 20_000, msg: 'GameService stopped' });
+  });
+
+  await step('the app, closed, opens straight into a game from its invite link, as a browser would open it', async () => {
+    await web.page.evaluate(() => window.__tq.app.endSession(true));
+    await web.page.getByRole('button', { name: 'Host a game' }).click();
+    await web.page.locator('.lobby-code b').waitFor({ timeout: 30_000 });
+    code = (await web.page.locator('.lobby-code b').innerText()).replace(/\s/g, '');
+    sh(`am force-stop ${PKG}`);
+    sh(`am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d tagquest://join/${code}`);
+    await waitFor(async () => (await web.view())?.players.some((p) => p.name === 'Ada' && p.connected), { timeout: 120_000, msg: 'Ada in the lobby' });
+    await sleep(1500);
+    await deviceShot('emu-3-from-link.png');
+    note(`game ${code}: the closed app opened and joined from the invite link`);
   });
 } catch (e) {
   failed = true;

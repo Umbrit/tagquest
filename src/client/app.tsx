@@ -15,6 +15,7 @@ import { FriendPrompts } from './screens/Friends';
 import { startAccount } from './account';
 import { startBattery } from './device/battery';
 import { startGpsReady } from './device/gpsReady';
+import { AppOffer, offersAppFor } from './ui/AndroidApp';
 import { VideoPlayer } from './ui/HowToVideo';
 import { isVideoLink } from './video';
 
@@ -49,10 +50,12 @@ export function App() {
       }
       const inv = readInvite();
       if (!inv) return;
-      clearInvite();
+      // Until they're in a game, the link stays in the address, so a reload before the join below keeps the invite.
+      if (app.session) clearInvite();
       if (app.session?.code === inv.code) return;
       app.pendingJoin = inv.code;
       app.pendingWatch = inv.watch;
+      app.offerApp = !inv.watch && offersAppFor(inv.code);
       app.emit();
     };
     onHash();
@@ -87,20 +90,23 @@ export function App() {
     };
   }, []);
 
-  // Join an invite once the player has a profile.
+  // Join an invite once the player has a profile (and, on Android, has picked the browser over the app).
   useEffect(() => {
     const code = app.pendingJoin;
     if (!ready || !code) return;
     if (app.session && app.session.code === code) {
+      clearInvite();
       app.pendingJoin = null;
       return;
     }
     if (app.session) return; // already in another game: Home shows the code ready to join after leaving
+    if (app.offerApp) return;
+    clearInvite();
     app.pendingJoin = null;
     const watch = app.pendingWatch;
     app.pendingWatch = false;
     void app.join(code, { watch });
-  }, [ready, app.pendingJoin, app.session]);
+  }, [ready, app.pendingJoin, app.session, app.offerApp]);
 
   // Accounts (when switched on): picks up a signed-in player, and a sign-in link from an email.
   useEffect(() => {
@@ -130,6 +136,15 @@ export function App() {
     <>
       {!ready ? <Onboarding /> : app.session ? <Game key={app.session.id} s={app.session} /> : <Home />}
       {ready && <FriendPrompts />}
+      {app.offerApp && app.pendingJoin && !app.session && (
+        <AppOffer
+          code={app.pendingJoin}
+          onDone={() => {
+            app.offerApp = false;
+            app.emit();
+          }}
+        />
+      )}
       {app.videoOpen && !inRound && <VideoPlayer onClose={() => app.closeVideo()} />}
       <Toasts />
     </>

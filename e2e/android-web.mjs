@@ -1,5 +1,7 @@
 // The website's side of the Android app, in headless Chromium (no emulator needed):
 //  • Android browsers get the "Get the Android app" card; other browsers don't.
+//  • Players who come straight from an invite link in an Android browser get a pop-up first: download the APK, open the
+//    game in the app or join in the browser. Nobody joins until they choose, and it then stays away for a week.
 //  • Inside the app (a stand-in for the app's native plugin, window.Capacitor.Plugins.TagQuest) the site takes its
 //    GPS from the app, keeps the "game on" service running from lobby to the end, keeps the screen on through the
 //    app and vibrates through it, shows the app's status card and, for an out-of-date app, an update banner.
@@ -15,6 +17,7 @@ const PORT = 4175;
 const RELAY_PORT = 7781;
 const ANDROID_CHROME = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 const RELEASE_API = 'https://api.github.com/repos/Umbrit/tagquest/releases/latest';
+const APK = 'https://github.com/Umbrit/tagquest/releases/latest/download/TagQuest.apk';
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
 // The app's WebView: Android WebView's own user agent plus the marker the app appends.
 const APP_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 TagQuestApp';
@@ -84,7 +87,7 @@ try {
     const card = droid.page.getByTestId('get-android-app');
     await card.waitFor();
     const href = await card.getByRole('link', { name: 'Download APK' }).getAttribute('href');
-    assert(href === 'https://github.com/Umbrit/tagquest/releases/latest/download/TagQuest.apk', 'download link points at the latest release APK: ' + href);
+    assert(href === APK, 'download link points at the latest release APK: ' + href);
     await droid.page.screenshot({ path: join(OUT, 'android-1-get-app.png') });
     await card.getByRole('button', { name: 'Not now' }).click();
     await droid.page.reload();
@@ -96,6 +99,96 @@ try {
     await onboard(ios, { name: 'Ira' });
     assert((await ios.page.getByTestId('get-android-app').count()) === 0, 'no Android card on an iPhone');
     await ios.context.close();
+  });
+
+  const H = await phone(browser, { name: 'Host', pos: CENTRE, base: srv.url, query: q, errors });
+  const host = async () => {
+    await H.page.evaluate(() => window.__tq.app.endSession(true));
+    await H.page.getByRole('button', { name: 'Host a game' }).click();
+    await H.page.locator('.lobby-code b').waitFor();
+    return (await H.page.locator('.lobby-code b').innerText()).replace(/\s/g, '');
+  };
+  const players = async () => (await H.view()).players.map((p) => p.name).join(', ');
+  const offer = (p) => p.page.locator('.app-offer');
+  /** Open an invite link in a phone that's already on the site, as a fresh page load. */
+  const open = async (p, hash) => {
+    await p.page.goto('about:blank');
+    await p.page.goto(`${srv.url}/${q}${hash}`);
+  };
+  let N;
+
+  await step('an invite link on Android offers the app first: download, install, then open the game in it', async () => {
+    await onboard(H, { name: 'Hal' });
+    const code = await host();
+    N = await phone(browser, { name: 'Nia', pos: CENTRE, base: srv.url, query: `${q}#/join/${code}`, errors, userAgent: ANDROID_CHROME });
+    // GitHub not answering (its hourly limit is shared by everyone on a mobile network) doesn't hide the offer.
+    await N.context.route(RELEASE_API, (r) => r.fulfill({ status: 403, contentType: 'application/json', body: '{"message":"API rate limit exceeded"}' }));
+    await N.context.route(APK, (r) => r.fulfill({ status: 200, headers: { 'content-type': 'application/vnd.android.package-archive', 'content-disposition': 'attachment; filename=TagQuest.apk' }, body: 'apk' }));
+    const pop = offer(N);
+    await pop.getByText('Get the Android app').waitFor();
+    await N.page.screenshot({ path: join(OUT, 'android-5-invite-offer.png') });
+    assert((await pop.getByRole('link', { name: 'I already have the app' }).getAttribute('href')) === `tagquest://join/${code}`, 'players who have the app can open the game in it');
+    const [file] = await Promise.all([N.page.waitForEvent('download'), pop.getByRole('link', { name: 'Download APK' }).click()]);
+    assert(file.url() === APK && file.suggestedFilename() === 'TagQuest.apk', 'the APK downloads: ' + file.url());
+    await pop.getByText('Install the app').waitFor();
+    assert((await pop.innerText()).includes(`${code.slice(0, 3)} ${code.slice(3)}`), 'the code to type in the app is shown');
+    await N.page.screenshot({ path: join(OUT, 'android-6-invite-install.png') });
+    // Android may throw the page away while the player is in the installer: the invite and the step are still there.
+    await N.page.reload();
+    const openIt = pop.getByRole('link', { name: 'Open in the app' });
+    assert((await openIt.getAttribute('href')) === `tagquest://join/${code}`, 'opens this game in the app');
+    // Nothing on this machine opens tagquest:// links, as on a phone without the app.
+    await openIt.click();
+    await N.page.getByText("The app isn't on this phone yet").waitFor();
+    // On a phone with the app, it covers the page.
+    await openIt.click();
+    await N.page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await pop.getByText('Join in the app').waitFor();
+    assert((await players()) === 'Hal', 'nobody joined from the browser meanwhile: ' + (await players()));
+  });
+
+  await step('"Join in the browser" carries on into the game, and the offer stays away for a week', async () => {
+    await offer(N).getByRole('button', { name: 'Join in the browser' }).click();
+    // Setting up ends in the lobby, so onboard()'s wait for Home may see it only for a moment, or never.
+    await Promise.race([onboard(N, { name: 'Nia', avatar: 2 }).catch(() => {}), N.page.locator('.lobby-code b').waitFor()]);
+    await N.page.locator('.lobby-code b').waitFor();
+    await waitFor(async () => (await players()) === 'Hal, Nia', { msg: 'the host sees Nia' });
+    assert(!/join/.test(await N.page.evaluate(() => location.hash)), 'the link has done its job');
+    await N.page.reload();
+    await N.page.locator('.lobby-code b').waitFor();
+
+    const next = await host();
+    await open(N, `#/join/${next}`);
+    await N.page.locator('.lobby-code b').waitFor();
+    assert((await offer(N).count()) === 0, 'no offer on the next invite');
+    // Eight days on, the next invite offers it again.
+    const later = await host();
+    await N.page.evaluate(() => localStorage.setItem('tq.appOfferNo', String(Date.now() - 8 * 86_400_000)));
+    await open(N, `#/join/${later}`);
+    await offer(N).waitFor();
+    await sleep(1000);
+    assert((await players()) === 'Hal', 'a player with a profile also waits for the choice: ' + (await players()));
+    await offer(N).getByRole('button', { name: 'Close' }).click();
+    await waitFor(async () => (await players()) === 'Hal, Nia', { msg: 'closing the offer joins in the browser' });
+    await N.context.close();
+  });
+
+  await step('no offer on an iPhone, in the app, for a watch link, or while no release has the APK', async () => {
+    const code = await host();
+    const none = async (name, opts, hash = `#/join/${code}`) => {
+      const p = await phone(browser, { name, pos: CENTRE, base: srv.url, query: q + hash, errors, ...opts });
+      await p.page.getByRole('button', { name: 'Play without an account' }).waitFor();
+      await sleep(800);
+      assert((await offer(p).count()) === 0, 'no offer: ' + name);
+      await p.context.close();
+    };
+    await Promise.all([
+      none('Iphone', { userAgent: IPHONE }),
+      none('Inapp', { userAgent: APP_UA, noGeo: true, initScript: fakeApp({ versionCode: 10300, ...CENTRE }) }),
+      none('Watcher', { userAgent: ANDROID_CHROME }, `#/watch/${code}`),
+      none('Norelease', { userAgent: ANDROID_CHROME, initScript: "sessionStorage.setItem('tq.apkReleased', '0')" }),
+    ]);
+    await H.context.close();
   });
 
   const here = offset(CENTRE, 120, 60);
@@ -222,7 +315,7 @@ try {
   for (const c of browser.contexts()) for (const pg of c.pages()) await pg.screenshot({ path: join(OUT, `android-fail-${++i}.png`) }).catch(() => {});
 }
 
-const pageErrors = errors.filter((e) => !/tiles|Failed to load resource|geolocation/i.test(e));
+const pageErrors = errors.filter((e) => !/tiles|Failed to load resource|geolocation|does not have a registered handler/i.test(e));
 if (pageErrors.length) {
   console.log('Page errors:');
   for (const e of pageErrors) console.log('  ' + e);

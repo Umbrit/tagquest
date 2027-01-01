@@ -1,7 +1,11 @@
-// The Android app, as the website shows it: a download card for Android browsers, an "update the app" banner
-// for an app older than the site needs, and, inside the app, a card with the app's permissions and battery setting.
-import { useEffect, useState } from 'preact/hooks';
-import { ANDROID_APK_URL, ANDROID_RELEASES_URL, androidBrowser, apkReleased, appInfo, appNeedsUpdate, inAndroidApp, nativeApp, type NativeInfo } from '../device/native';
+// The Android app, as the website shows it: for Android browsers a download card on Home and a pop-up for players who
+// come straight from an invite link, an "update the app" banner for an app older than the site needs, and, inside the
+// app, a card with the app's permissions and battery setting.
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
+import { ANDROID_APK_URL, ANDROID_RELEASES_URL, androidBrowser, apkReleased, appInfo, appJoinLink, appNeedsUpdate, inAndroidApp, nativeApp, type NativeInfo } from '../device/native';
+import { formatCode } from '../../engine/words';
+import { app, LS } from '../state';
+import { Btn, Icon, Sheet } from './kit';
 import iconUrl from '../brand/icon.svg';
 import './android-app.css';
 
@@ -87,6 +91,119 @@ export function GetAndroidApp() {
         <p class="android-help">To install, open the downloaded file. If Android asks, allow installs from your browser.</p>
       </div>
     </div>
+  );
+}
+
+const NO_KEY = 'tq.appOfferNo'; // when they last chose the browser over the app
+const NO_LASTS_MS = 7 * 86_400_000;
+const STEP_KEY = 'tq.appOfferStep';
+/** Not got it yet, downloaded it, or a game has opened in it from this browser. */
+type OfferStep = 'get' | 'install' | 'open';
+
+/** Whether an invite link opened on this phone offers the app before joining. Choosing the browser settles it for a week. */
+export function offersAppFor(code: string): boolean {
+  // A link back into a game they're already playing in this browser just opens it.
+  return androidBrowser() && app.savedJoin()?.code !== code && Date.now() - LS.get(NO_KEY, 0) > NO_LASTS_MS;
+}
+
+/**
+ * The pop-up for players who come straight into a game from its link or QR code, past Home and its download card.
+ * It comes before joining: someone who goes off to get the app would otherwise be in the lobby twice, and the copy
+ * left behind in the browser could be picked as a tagger.
+ */
+export function AppOffer({ code, onDone }: { code: string; onDone: () => void }) {
+  // Remembered: phones often reload this page while the player is off installing the app.
+  const [step, setStep] = useState(() => LS.get<OfferStep>(STEP_KEY, 'get'));
+  const go = (s: OfferStep) => {
+    LS.set(STEP_KEY, s);
+    setStep(s);
+  };
+  const browser = () => {
+    LS.set(NO_KEY, Date.now());
+    onDone();
+  };
+  useEffect(() => {
+    void apkReleased().then((ok) => !ok && onDone());
+  }, []);
+
+  // A page can't ask whether the app is installed, but it loses the screen when the app opens. (A layout effect: it
+  // listens before the tap's own work is done, and an app already in memory can take the screen right after it.)
+  const [opening, setOpening] = useState(false);
+  useLayoutEffect(() => {
+    if (!opening) return;
+    const opened = () => {
+      setOpening(false);
+      go('open');
+    };
+    const id = setTimeout(() => {
+      setOpening(false);
+      app.toast("The app isn't on this phone yet", 'info');
+      if (step === 'open') go('get');
+    }, 2500);
+    window.addEventListener('blur', opened);
+    document.addEventListener('visibilitychange', opened);
+    return () => {
+      clearTimeout(id);
+      window.removeEventListener('blur', opened);
+      document.removeEventListener('visibilitychange', opened);
+    };
+  }, [opening]);
+
+  const downloading = () => {
+    setOpening(false);
+    setTimeout(() => go('install'), 300);
+  };
+  const download = { href: ANDROID_APK_URL, download: true, onClick: downloading };
+  const open = { href: appJoinLink(code), onClick: () => setOpening(true) };
+  return (
+    <Sheet title={{ get: 'Get the Android app', install: 'Install the app', open: 'Join in the app' }[step]} onClose={browser} class="app-offer">
+      {step === 'install' ? (
+        <ol class="install-steps">
+          <li>
+            Open <b>TagQuest.apk</b> from your downloads.
+          </li>
+          <li>
+            Tap <b>Install</b>. If Android asks, allow installs from your browser first.
+          </li>
+          <li>
+            Come back here and tap <b>Open in the app</b>, or type <b>{formatCode(code)}</b> in the app.
+          </li>
+        </ol>
+      ) : (
+        <div class="app-offer-top">
+          <img class="android-crest" src={iconUrl} alt="" />
+          <div>
+            <div class="card-kicker">Game {formatCode(code)}</div>
+            <p>Keeps playing with your screen off.</p>
+          </div>
+        </div>
+      )}
+      <div class="sheet-actions">
+        {step === 'get' ? (
+          <a key="download" class="btn btn-primary btn-big btn-block" {...download}>
+            <Icon name="download" size={24} />
+            <span>Download APK</span>
+          </a>
+        ) : (
+          <a key="open" class="btn btn-primary btn-big btn-block" {...open}>
+            <Icon name="enter" size={24} />
+            <span>Open in the app</span>
+          </a>
+        )}
+        <Btn kind="ghost" big block onClick={browser}>
+          Join in the browser
+        </Btn>
+        {step === 'get' ? (
+          <a key="have" class="link-btn" {...open}>
+            I already have the app
+          </a>
+        ) : (
+          <a key="again" class="link-btn" {...download}>
+            {step === 'install' ? 'Download again' : 'Download APK'}
+          </a>
+        )}
+      </div>
+    </Sheet>
   );
 }
 
