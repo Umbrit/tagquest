@@ -3,6 +3,7 @@
     python3 edit.py hiding --work DIR --out hiding.mp4
     python3 edit.py hiding --work DIR --stills 1.5,8,20 --out check.jpg      single pictures, to check a cut quickly
     python3 edit.py hiding --work DIR --sheet 2 --out check.jpg              one picture every 2 seconds
+    python3 edit.py hiding --work DIR --out hiding.mp4 --only 3,7            redo two shots, keep the rest from last time
 
 DIR holds footage/<clip>.mp4 (see clips.json), phone/<look>/<shot>.mp4 (film-phone.mjs) and voice/<video>/ (the lines
 and timing.json). The cuts themselves are in cuts.py.
@@ -56,7 +57,8 @@ def texts(cut):
         # No flicker between two that follow each other, and never two at once.
         a["to"] = b["t"] if b["t"] - a["to"] < 0.3 else min(a["to"], b["t"])
     for i, c in enumerate(out):
-        c["id"] = f"c{i:02d}"
+        # On whole frames, so the words change with the picture.
+        c.update(id=f"c{i:02d}", t=round(c["t"] * FPS) / FPS, to=round(c["to"] * FPS) / FPS)
     return out
 
 
@@ -151,6 +153,8 @@ def shoot(job):
     if s.get("screen"):
         c0, step = s.get("src", 0), s.get("speed", 1.0) * sfps / FPS
         quad = F.track(path, c0, int(round((n - 1) * step)) + 1)
+        # Keeps the phone in the middle as the hand drifts; the view's middle then counts from the phone's.
+        follow = F.steady(quad.mean(1) / [sw, sh], int(sfps * 0.7)) if s.get("follow", True) else None
         scr = app_pictures(work, look, s["screen"], n)
     if s.get("app"):
         full = app_pictures(work, look, s, n)
@@ -164,12 +168,17 @@ def shoot(job):
         need = i >= first
         pic = next(pics) if clip else None
         sp = next(scr) if s.get("screen") else None
+        if sp is not None and clip in F.NOTCH:
+            sp = F.no_pill(sp)
         fp = next(full) if s.get("app") else None
         pp = next(ph) if s.get("phone") else None
         if not need:
             continue
         if clip:
             cx, cy, z = F.between(keys, u, s.get("smooth", True))
+            if s.get("screen") and follow is not None:
+                at = follow[int(round(j * step))]
+                cx, cy = cx - 0.5 + at[0], cy - 0.5 + at[1]
             dx, dy, turn = F.sway(t, s["n"], s.get("sway", 0))
             m = F.framing(sw, sh, cx, cy, z * (1.03 if s.get("sway") else 1), turn + s.get("turn", 0), dx, dy, s.get("flip", False))
             x = F.grade(F.place(pic, m), grade)
@@ -245,6 +254,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--stills")
     ap.add_argument("--sheet", type=float)
+    ap.add_argument("--only", help="the numbers of the shots to redo; the others are kept from the last time")
     ap.add_argument("--jobs", type=int, default=4)
     a = ap.parse_args()
     cut = plan(a.name, a.work)
@@ -271,12 +281,13 @@ def main():
             pics.append(np.zeros_like(pics[0]))
         cv2.imwrite(a.out, np.vstack([np.hstack(pics[i : i + per]) for i in range(0, len(pics), per)]), [cv2.IMWRITE_JPEG_QUALITY, 88])
         return
-    jobs = sorted(({**base, "shot": s} for s in cut["shots"]), key=lambda j: j["shot"]["f0"] - j["shot"]["f1"])
+    redo = [int(x) for x in a.only.split(",")] if a.only else range(len(cut["shots"]))
+    jobs = sorted(({**base, "shot": s} for s in cut["shots"] if s["n"] in redo), key=lambda j: j["shot"]["f0"] - j["shot"]["f1"])
     with ProcessPoolExecutor(a.jobs) as ex:
         list(ex.map(film, jobs))
     lst = os.path.join(tmp, "shots.txt")
     open(lst, "w").write("".join(f"file '{os.path.join(tmp, f'shot{s['n']:02d}.mkv')}'\n" for s in cut["shots"]))
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-profile:v", "high", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart", a.out], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c:v", "libx264", "-preset", "slow", "-crf", "20", "-maxrate", "9M", "-bufsize", "18M", "-pix_fmt", "yuv420p", "-profile:v", "high", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart", a.out], check=True)
     print(f"{a.out}: {cut['frames'] / FPS:.2f} s, {len(cut['shots'])} shots")
 
 

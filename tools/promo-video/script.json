@@ -2,200 +2,65 @@
   "explainer": {
     "title": "Your phone's the ref",
     "voices": {
-      "jay": [
-        "A young British man, about 22 years old, with a natural South London accent. He's recording a quick voice-over on his phone at home, explaining a game to his mates. Relaxed, quick, conversational, a bit cheeky, with natural ups and downs. Not a presenter, not an advert.",
-        "A 21-year-old man from London talking casually to a friend, fast and easy-going, smiling while he talks, slightly husky voice, everyday British accent, natural pauses and breaths.",
-        "A young man from Manchester, early twenties, friendly Northern English accent, chatting excitedly to a friend about something fun, quick pace, natural and unpolished like a voice note."
-      ]
+      "lad": {"like": "Young man, 19, with a british accent, friendly and easy-going, slightly high pitch, youthful timbre, quick casual pacing, smiling.", "chat": "Right, so you and your mates go to the park, yeah? And your phone picks who's it. Honestly, it's such a laugh, you've got to come and play."}
     },
+    "takes": {
+      "lad-1": {"voice": "lad-s1", "lines": ["hook", "ref", "join"]},
+      "lad-2": {"voice": "lad-s1", "lines": ["roles", "hide", "until", "ping"]},
+      "lad-3": {"voice": "lad-s1", "lines": ["zone", "win", "name", "ask"]}
+    },
+    "picks": [
+      {"take": "lad-1-s2", "lines": ["hook", "ref", "join"]},
+      {"take": "lad-2-s2", "lines": ["roles", "hide", "until", "ping"]},
+      {"take": "lad-3-s2", "lines": ["zone", "win", "name", "ask"]}
+    ],
     "lines": [
-      {
-        "id": "hook",
-        "who": "jay",
-        "say": "You know tag, from school?",
-        "show": "You know *tag*,/from school?"
-      },
-      {
-        "id": "ref",
-        "who": "jay",
-        "say": "This is that, but it's the whole park, and your phone's the ref.",
-        "show": "This is that,/but it's the *whole park*,/and your phone's *the ref*."
-      },
-      {
-        "id": "join",
-        "who": "jay",
-        "say": "One person hosts, everyone joins with a code.",
-        "show": "One person hosts,/everyone joins/with a *code*."
-      },
-      {
-        "id": "roles",
-        "who": "jay",
-        "say": "It picks the taggers. Everyone else? Run.",
-        "show": "It picks the ~taggers~./Everyone else?/^Run.^"
-      },
-      {
-        "id": "hide",
-        "who": "jay",
-        "say": "You get two minutes to hide.",
-        "show": "You get *2 minutes*/to hide."
-      },
-      {
-        "id": "until",
-        "who": "jay",
-        "say": "They can't see you. Until it pings.",
-        "show": "They can't see you./Until it *pings*."
-      },
-      {
-        "id": "ping",
-        "who": "jay",
-        "say": "Every few minutes, your spot pops up on their map. So keep moving.",
-        "show": "Every few minutes,/^your spot^ pops up/on ~their map~./So keep moving."
-      },
-      {
-        "id": "zone",
-        "who": "jay",
-        "say": "And the zone keeps shrinking, so you can't just sit in a bush.",
-        "show": "And the zone/keeps *shrinking*,/so you can't just/sit in a bush."
-      },
-      {
-        "id": "win",
-        "who": "jay",
-        "say": "Get tagged, you're out. Still free when time's up? You win.",
-        "show": "Get ~tagged~,/you're out./Still free/when time's up?/^You win.^"
-      },
-      {
-        "id": "name",
-        "who": "jay",
-        "say": "It's called Tag Quest. It's free, nothing to download.",
-        "show": "It's called/*Tag Quest*./It's free,/nothing to download."
-      },
-      {
-        "id": "ask",
-        "who": "jay",
-        "say": "So, who are you tagging first?",
-        "show": "So, who are you/~tagging~ first?"
-      }
+      {"id": "hook", "who": "lad", "say": "Right, you know tag, from school?", "show": "Right, you know *tag*,/from school?"},
+      {"id": "ref", "who": "lad", "say": "It's basically that, but it's the whole park, and your phone's the ref.", "show": "It's basically that,/but it's the *whole park*,/and your phone's *the ref*."},
+      {"id": "join", "who": "lad", "say": "Someone hosts, everyone joins with a code.", "show": "Someone hosts,/everyone joins/with a *code*."},
+      {"id": "roles", "who": "lad", "say": "It picks the taggers. Everyone else? Run.", "show": "It picks the ~taggers~./Everyone else?/^Run.^"},
+      {"id": "hide", "who": "lad", "say": "You get two minutes to hide.", "show": "You get *2 minutes*/to hide."},
+      {"id": "until", "who": "lad", "say": "And they can't see you, until it pings.", "show": "And they can't see you,/until it *pings*."},
+      {"id": "ping", "who": "lad", "say": "Every few minutes, your spot pops up on their map, so you've got to keep moving.", "show": "Every few minutes,/^your spot^ pops up/on ~their map~,/so you've got to/keep moving."},
+      {"id": "zone", "who": "lad", "say": "And the zone keeps shrinking, so you can't just sit in a bush.", "show": "And the zone/keeps *shrinking*,/so you can't just/sit in a bush."},
+      {"id": "win", "who": "lad", "say": "Get tagged, you're out. Still free when time's up? You win.", "show": "Get ~tagged~,/you're out./Still free/when time's up?/^You win.^"},
+      {"id": "name", "who": "lad", "say": "It's called Tag Quest. It's free, and there's nothing to download.", "show": "It's called/*Tag Quest*./It's free,/and there's nothing/to download."},
+      {"id": "ask", "who": "lad", "say": "So, who are you tagging first?", "show": "So, who are you/~tagging~ first?"}
     ]
   },
   "hiding": {
     "title": "Why are you behind a wall?",
     "voices": {
-      "tash": [
-        "A young British woman, about 21, with a Northern English accent. She has just found her friend hiding and is amused and confused. Talking normally outdoors, natural and unpolished, quick questions.",
-        "A 20-year-old woman from London, everyday British accent, curious and half laughing, talking to a friend in the street, natural conversation, not acting."
-      ],
-      "jay": [
-        "A young British man, about 22, natural South London accent. He's hiding and hushed, whispering quickly and excitedly to a friend, a bit out of breath, trying not to laugh, then urgent when he has to run.",
-        "A 21-year-old man from London, everyday British accent, talking low and fast to a friend while hiding, tense but having fun, natural and unpolished."
-      ]
+      "her": {"like": "Young woman, 20, with a british accent, playful, warm timbre, natural conversational pacing, half laughing.", "chat": "Wait, what are you lot doing? Why are you hiding? You look ridiculous. No, seriously, what is this? Okay, fine, I want to play."},
+      "hush": {"like": "Male, early 20s, british accent from London, whispering quickly to a friend while hiding, excited, trying not to laugh.", "chat": "<whisper> There's two taggers after us. They can't see us till it pings."},
+      "run": {"like": "Realistic male voice in the 20s age with a british accent. Normal pitch, crisp timbre, fast pacing, urgent excited tone delivery at high intensity.", "chat": "<excited> That! They just saw where we are! Run! The zone's shrinking! You can't just stay in one spot!"}
     },
+    "takes": {
+      "her-all": {"voice": "her-s1", "lines": ["why", "what", "until", "running", "catch", "need"]},
+      "hush-tag": {"voice": "hush-s1", "lines": ["shh", "tag"]},
+      "run-out": {"voice": "run-s1", "lines": ["out", "phone"]}
+    },
+    "picks": [
+      {"take": "her-all-s1", "lines": ["why", "what", "until", "running", "catch", "need"]},
+      {"take": "hush-tag-s2", "lines": ["shh", "tag"]},
+      {"take": "hush-s1", "lines": ["two"]},
+      {"take": "run-s1", "lines": ["that", "zone"]},
+      {"take": "run-out-s1", "lines": ["out", "phone"]}
+    ],
     "lines": [
-      {
-        "id": "why",
-        "who": "tash",
-        "say": "Why are you hiding behind a wall?",
-        "show": "*Why are you*/*hiding behind a wall?*"
-      },
-      {
-        "id": "shh",
-        "who": "jay",
-        "say": "Shh! I'm playing Tag Quest.",
-        "show": "Shh!/I'm playing Tag Quest."
-      },
-      {
-        "id": "what",
-        "who": "tash",
-        "say": "Playing what?",
-        "show": "*Playing what?*"
-      },
-      {
-        "id": "tag",
-        "who": "jay",
-        "say": "It's tag, but it's the whole park, and your phone's the ref.",
-        "show": "It's tag,/but it's the whole park,/and your phone's the ref."
-      },
-      {
-        "id": "two",
-        "who": "jay",
-        "say": "Those two are the taggers. They can't see me until it pings.",
-        "show": "Those two are the ~taggers~./They can't see me/until it pings."
-      },
-      {
-        "id": "until",
-        "who": "tash",
-        "say": "Until it what?",
-        "show": "*Until it what?*"
-      },
-      {
-        "id": "that",
-        "who": "jay",
-        "say": "That! They just saw where I am. Run!",
-        "show": "THAT!/They just saw where I am./RUN!"
-      },
-      {
-        "id": "running",
-        "who": "tash",
-        "say": "Why am I running?",
-        "show": "*Why am I running?*"
-      },
-      {
-        "id": "zone",
-        "who": "jay",
-        "say": "The zone's shrinking! You can't just stay in one spot.",
-        "show": "The zone's shrinking!/You can't just stay/in one spot."
-      },
-      {
-        "id": "catch",
-        "who": "tash",
-        "say": "What if they catch you?",
-        "show": "*What if they catch you?*"
-      },
-      {
-        "id": "out",
-        "who": "jay",
-        "say": "I'm out. But if I'm still free when time's up, I win.",
-        "show": "I'm out./But if I'm still free/when time's up, ^I win.^"
-      },
-      {
-        "id": "need",
-        "who": "tash",
-        "say": "Alright, I'm in. What do I need?",
-        "show": "*Alright, I'm in.*/*What do I need?*"
-      },
-      {
-        "id": "phone",
-        "who": "jay",
-        "say": "Just your phone. It's free.",
-        "show": "Just your phone./It's free."
-      },
-      {
-        "id": "why-what",
-        "who": "tash",
-        "spare": true,
-        "say": "What are you doing?",
-        "show": "*What are you doing?*"
-      },
-      {
-        "id": "why-tree",
-        "who": "tash",
-        "spare": true,
-        "say": "Why are you hiding behind a tree?",
-        "show": "*Why are you*/*hiding behind a tree?*"
-      },
-      {
-        "id": "why-bush",
-        "who": "tash",
-        "spare": true,
-        "say": "Why are you in a bush?",
-        "show": "*Why are you*/*in a bush?*"
-      },
-      {
-        "id": "two-out",
-        "who": "jay",
-        "spare": true,
-        "say": "There's two taggers after me. They can't see me until it pings.",
-        "show": "There's two ~taggers~/after me./They can't see me/until it pings."
-      }
+      {"id": "why", "who": "her", "say": "Why are you hiding behind a wall?", "show": "*Why are you*/*hiding behind a wall?*"},
+      {"id": "shh", "who": "him", "say": "Shh! We're playing Tag Quest.", "show": "Shh!/We're playing Tag Quest."},
+      {"id": "what", "who": "her", "say": "Playing what?", "show": "*Playing what?*"},
+      {"id": "tag", "who": "him", "say": "It's tag, but it's the whole park, and your phone's the ref.", "show": "It's tag,/but it's the whole park,/and your phone's the ref."},
+      {"id": "two", "who": "him", "say": "There's two taggers after us. They can't see us till it pings.", "show": "There's two ~taggers~/after us./They can't see us/till it pings."},
+      {"id": "until", "who": "her", "say": "Till it what?", "show": "*Till it what?*"},
+      {"id": "that", "who": "him", "say": "That! They just saw where we are. Run!", "show": "THAT!/They just saw/where we are./RUN!"},
+      {"id": "running", "who": "her", "say": "Why am I running?", "show": "*Why am I running?*"},
+      {"id": "zone", "who": "him", "say": "The zone's shrinking! You can't just stay in one spot.", "show": "The zone's shrinking!/You can't just stay/in one spot."},
+      {"id": "catch", "who": "her", "say": "What if they catch you?", "show": "*What if they catch you?*"},
+      {"id": "out", "who": "him", "say": "You're out. But if you're still free when time's up, you win.", "show": "You're out./But if you're still free/when time's up, ^you win.^"},
+      {"id": "need", "who": "her", "say": "Alright, I'm in. What do I need?", "show": "*Alright, I'm in.*/*What do I need?*"},
+      {"id": "phone", "who": "him", "say": "Just your phone. It's free.", "show": "Just your phone./It's free."}
     ]
   }
 }

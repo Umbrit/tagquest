@@ -138,6 +138,8 @@ def grade(pic, look):
     w = look.get("warm", 0.0)
     if w:
         x = x * np.array([1 - w, 1.0, 1 + w], np.float32)
+    if look.get("tint"):  # takes a colour cast off: how much of blue, green and red to keep
+        x = x * np.array(look["tint"], np.float32)
     sh = look.get("shadow")  # a tint for the dark parts: (b, g, r), small numbers
     if sh:
         x = x + np.array(sh, np.float32) * (1 - np.clip(y * 2.2, 0, 1))
@@ -258,8 +260,34 @@ def track(path, start, count, step=1):
     return a
 
 
-def put_screen(x, pic, m, quad, app, shine=0.35, light=0.96, soft=0.8):
-    """x: the graded, framed picture (0..1); pic: the same one as filmed; m: its framing; quad: corners in the clip; app: the app's picture."""
+def steady(v, n):
+    """The slow part of a movement."""
+    n = max(3, min(len(v) // 2 * 2 - 1, n | 1))
+    if len(v) < 5:
+        return v
+    w = np.hanning(n + 2)[1:-1]
+    w /= w.sum()
+    k = n // 2
+    return np.stack([np.convolve(np.r_[np.full(k, c[0]), c, np.full(k, c[-1])], w, "valid") for c in np.asarray(v).T], 1)
+
+
+# The phones in these clips have a notch. The camera pill in the app's own recordings would show under it, like a second one.
+NOTCH = {"green-park"}
+
+
+def no_pill(app):
+    """Paints over the camera pill of a screen recording with what is above and below it."""
+    k = app.shape[1] / 780
+    x0, x1, y0, y1 = (int(round(v * k)) for v in (266, 514, 20, 94))
+    u = np.linspace(0, 1, y1 - y0)[:, None, None]
+    app = app.copy()
+    app[y0:y1, x0:x1] = (app[y0, x0:x1] * (1 - u) + app[y1, x0:x1] * u).astype(np.uint8)
+    return app
+
+
+def put_screen(x, pic, m, quad, app, shine=0.35, light=0.96, soft=0.8, glow=0.0):
+    """x: the graded, framed picture (0..1); pic: the same one as filmed; m: its framing; quad: corners in the clip; app: the app's picture.
+    glow: how far a lit screen bleeds into the dark around it."""
     k = place(np.clip(greenness(pic) * 255, 0, 255).astype(np.uint8), m).astype(np.float32) / 255
     q = (np.c_[quad, np.ones(4)] @ m.T)[:, :2].astype(np.float32)
     ah, aw = app.shape[:2]
@@ -290,4 +318,8 @@ def put_screen(x, pic, m, quad, app, shine=0.35, light=0.96, soft=0.8):
     near = cv2.dilate(own, np.ones((21, 21), np.uint8)) > 0
     clean = x.copy()
     clean[..., 1] = np.where(near, np.minimum(x[..., 1], top * 1.02), x[..., 1])
-    return clean * (1 - a) + scr * a
+    out = clean * (1 - a) + scr * a
+    if glow:
+        lit = cv2.resize(scr * a, (W // 8, H // 8), interpolation=cv2.INTER_AREA)
+        out = out + cv2.resize(cv2.GaussianBlur(lit, (0, 0), 9) * 0.6 + cv2.GaussianBlur(lit, (0, 0), 24) * 0.4, (W, H)) * glow * (1 - 0.7 * a)
+    return out

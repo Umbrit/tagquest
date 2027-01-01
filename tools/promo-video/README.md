@@ -14,9 +14,9 @@ like a review.
 
 | File | What it does |
 | --- | --- |
-| `script.json` | The spoken lines, how the captions split them, and what each voice sounds like |
+| `script.json` | The spoken lines, how the captions split them, what each voice sounds like, and the takes that were picked |
 | `clips.json`, `fetch.py` | Which stock clips are used, and the script that downloads them |
-| `say.py` | Speaks the script (Qwen3-TTS, a free voice model) and notes when each word is said |
+| `say.py` | Makes up the voices, speaks the script in them, and notes when each word is said |
 | `rig.*`, `shots.ts`, `film-phone.mjs`, `serve.mjs`, `vite.config.mjs` | Film the app's screens, like a screen recording |
 | `cuts.py` | The cuts: what is seen, read and heard, and when |
 | `footage.py`, `captions.mjs`, `edit.py` | Make the picture: framing, colour, the app on a green phone screen, captions |
@@ -36,16 +36,26 @@ BUILD_DIR=/tmp/promo/stage npx vite build --config tools/promo-video/vite.config
 cd tools/promo-video
 OUT_DIR=$WORK/phone node film-phone.mjs --look day
 
-# 2. The clips and the voices (both need the open internet)
+# 2. The clips and the voices (both need the open internet; the voices take about a minute for each line or two)
 python3 fetch.py --out $WORK/footage
-python3 say.py --video hiding --who jay --out takes    # then pick a take and split it into $WORK/voice/hiding/
+python3 say.py invent hiding --out takes       # makes up the voices in script.json
+python3 say.py speak hiding --out takes        # the script, in those voices
+python3 say.py check takes                     # what is heard, how quick, how lively
+python3 say.py use hiding --out takes --work $WORK    # cuts the picked takes into $WORK/voice/hiding/
 
 # 3. Cut and mix
 python3 edit.py hiding --work $WORK --sheet 1 --out check.jpg     # a picture a second, to check the cut
-python3 edit.py hiding --work $WORK --out hiding-silent.mp4
+python3 edit.py hiding --work $WORK --out hiding-silent.mp4       # about 3 minutes on 4 cores; --only 3,7 redoes two shots
 python3 sound.py hiding --work $WORK --sounds …/game-sound-effects --out hiding.wav
 ffmpeg -i hiding-silent.mp4 -i hiding.wav -c:v copy -c:a aac -b:a 192k -movflags +faststart hiding.mp4
 ```
+
+A new take of a voice moves the whole cut with it: every cut, caption and sound hangs on the word it belongs to.
+
+Voices: [Maya1](https://huggingface.co/maya-research/maya1) makes up a voice from a description, and
+[Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base) says the lines in that made-up voice, which keeps the
+British accent and the pace of someone chatting. Both are Apache-2.0, and nobody real is copied. Qwen3-TTS's own "voice
+design" model was tried first: every voice came out American.
 
 `film-phone.mjs` fetches the map tiles it needs from the `gh-pages` branch. Never commit the stock clips: their licence
 allows using them in a video, not passing them on.
