@@ -7,3 +7,4 @@ dist-server/
 coverage/
 test-results/
 e2e/out/
+__pycache__/
