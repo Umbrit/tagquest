@@ -145,6 +145,9 @@ try {
     adb('reverse', `tcp:${PORT}`, `tcp:${PORT}`);
     sh('settings put global hide_error_dialogs 1'); // the emulator's launcher can hang on a slow machine
     if (APK) adb('install', '-r', APK); // nothing allowed yet, like a player's phone: the test answers Android's prompts
+    // While it opens on a slow machine, the app can take more than five seconds to answer, and Android then closes it.
+    // Android leaves an app that's being debugged alone.
+    sh(`am set-debug-app --persistent ${PKG}`);
     gps(home);
     const open = () => sh(`am start -W -n ${PKG}/com.umbrit.tagquest.MainActivity`);
     // Just after boot Android is still sorting out its display settings, and restarts whatever is open once or twice.
