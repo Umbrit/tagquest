@@ -63,6 +63,8 @@ export interface Toast {
   id: number;
   text: string;
   tone?: 'good' | 'bad' | 'info' | 'urgent';
+  /** A button in the pop-up. */
+  action?: { label: string; run: () => void };
 }
 
 export const LS = {
@@ -168,10 +170,10 @@ class AppStore {
     this.onDataChange?.();
   }
 
-  toast(text: string, tone: Toast['tone'] = 'info', ms = 4200) {
+  toast(text: string, tone: Toast['tone'] = 'info', ms = 4200, action?: Toast['action']) {
     const id = ++this.toastSeq;
     // The same words twice (two scans, an echoed event) show once, freshly timed; at most three at a time.
-    this.toasts = [...this.toasts.filter((t) => t.text !== text).slice(-2), { id, text, tone }];
+    this.toasts = [...this.toasts.filter((t) => t.text !== text).slice(-2), { id, text, tone, action }];
     this.emit();
     setTimeout(() => {
       this.toasts = this.toasts.filter((t) => t.id !== id);

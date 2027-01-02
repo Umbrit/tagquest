@@ -7,6 +7,8 @@
 //  3. Round 1, the app hosts as a runner. The app goes to the home screen, the screen turns off and the phone is
 //     forced into Doze. The app's GPS moves, and the browser tagger keeps getting pings at the new spots: the host
 //     phone keeps refereeing and reporting with the screen off.
+//     First, joining voice chat brings up Android's microphone prompt (refused, then allowed); nothing is allowed
+//     when the app is installed, so the test answers the location, notification and camera prompts too.
 //  4. The browser player hosts; the app joins from a tagquest:// invite link, and the phone is locked with the game
 //     open. Both rounds check the lock-screen alerts (pings on their own channel, public on the lock screen) and the
 //     round countdown on the "game on" notification.
@@ -99,6 +101,30 @@ function micService() {
   return /(?:types|ServiceType)[=:][^\n]*microphone/i.test(sh(`dumpsys activity services ${PKG}`));
 }
 
+/** Android's permission dialog is on screen. */
+const asking = () => /GrantPermissionsActivity/.test(sh("dumpsys activity activities | grep -E 'ResumedActivity' || true"));
+
+/** Tap a button of Android's permission dialog ("While using the app" / "Allow", or "Don't allow"). */
+async function answerPrompt(allow = true) {
+  let onTop = false;
+  const want = allow ? /permission_allow(_foreground_only)?_button"/ : /permission_deny(_and_dont_ask_again)?_button"/;
+  const at = await waitFor(
+    () => {
+      sh('uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true');
+      const nodes = sh('cat /sdcard/ui.xml || true').match(/<node [^>]*>/g) || [];
+      // A slow emulator's own "Quickstep isn't responding" can sit on top: tap Wait first.
+      const node = nodes.find((n) => /:id\/aerr_wait"/.test(n)) ?? nodes.find((n) => want.test(n));
+      onTop = /aerr_wait/.test(node ?? '');
+      const b = node && /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
+      return b ? [(+b[1] + +b[3]) >> 1, (+b[2] + +b[4]) >> 1] : null;
+    },
+    { timeout: 30_000, every: 500, msg: "a button on Android's permission dialog" },
+  );
+  sh(`input tap ${at[0]} ${at[1]}`);
+  await sleep(700);
+  if (onTop) return answerPrompt(allow);
+}
+
 const srv = await startServer({ root: join(ROOT, 'dist'), port: PORT, centre: CENTRE });
 const browser = await chromium.launch();
 const errors = [];
@@ -113,11 +139,12 @@ try {
   const home = offset(CENTRE, 140, 80);
   let app; // the app's page (its WebView), wrapped like a browser phone
   let code = '';
+  const info = () => app.page.evaluate(() => window.Capacitor.Plugins.TagQuest.info());
 
   await step('install and open the app; the live-site page gets the native bridge', async () => {
     adb('reverse', `tcp:${PORT}`, `tcp:${PORT}`);
-    if (APK) adb('install', '-r', '-g', APK); // -g grants location and notification permissions
-    sh(`pm grant ${PKG} android.permission.ACCESS_FINE_LOCATION`);
+    sh('settings put global hide_error_dialogs 1'); // the emulator's launcher can hang on a slow machine
+    if (APK) adb('install', '-r', APK); // nothing allowed yet, like a player's phone: the test answers Android's prompts
     gps(home);
     const open = () => sh(`am start -W -n ${PKG}/com.umbrit.tagquest.MainActivity`);
     // Just after boot Android is still sorting out its display settings, and restarts whatever is open once or twice.
@@ -152,16 +179,29 @@ try {
     assert(/TagQuestApp/.test(env.ua), 'user agent marks the app');
     const info = await page.evaluate(() => window.Capacitor.Plugins.TagQuest.info());
     note(`app ${info.versionName} (${info.versionCode}), SDK ${info.sdk}, location ${info.location}, notifications ${info.notifications}`);
-    await onboard(app, { name: 'Ada', avatar: 2 });
+    const pending = onboard(app, { name: 'Ada', avatar: 2 });
+    pending.catch(() => {});
+    await answerPrompt(true); // location
+    await pending;
     const fix = await waitFor(() => page.evaluate(() => window.__tq.locator.fix), { timeout: 60_000, msg: "a fix from the app's GPS" });
     assert(Math.abs(fix.lat - home.lat) < 1e-4 && Math.abs(fix.lng - home.lng) < 1e-4, `fix matches the emulator GPS: ${JSON.stringify(fix)}`);
     await deviceShot('emu-1-home.png');
+  });
+
+  await step("the You tab asks for the camera with Android's own prompt", async () => {
+    await app.page.getByRole('button', { name: 'You', exact: true }).click();
+    await app.page.getByRole('button', { name: 'Allow camera' }).click();
+    await answerPrompt(true);
+    await app.page.getByRole('button', { name: 'Allow camera' }).waitFor({ state: 'detached', timeout: 20_000 });
+    assert((await info()).camera, 'camera allowed');
+    await app.page.getByRole('button', { name: 'Play' }).click();
   });
 
   const web = await phone(browser, { name: 'Web', pos: CENTRE, base: srv.url, query: '', errors, realTiles: true });
 
   await step('the app player hosts: Android runs the "game on" service; a browser player joins by code', async () => {
     await app.page.getByRole('button', { name: 'Host a game' }).click();
+    await answerPrompt(true); // notifications
     await app.page.locator('.lobby-code b').waitFor({ timeout: 30_000 });
     code = (await app.page.locator('.lobby-code b').innerText()).replace(/\s/g, '');
     await waitFor(() => serviceState().foreground, { timeout: 20_000, msg: 'GameService in the foreground' });
@@ -175,6 +215,34 @@ try {
     note(`game ${code}: app hosting, browser joined`);
     await deviceShot('emu-2-lobby.png');
   });
+
+  /** Joining voice chat from the radio: Android asks; a "no" says so; two leave "Open settings" as the way back. */
+  async function micPrompts() {
+    await app.page.getByRole('button', { name: 'Radio' }).click();
+    await app.page.getByRole('tab', { name: /Runners/ }).click();
+    const join = app.page.locator('.call-panel').getByRole('button', { name: 'Join' });
+    await join.click();
+    await waitFor(asking, { timeout: 15_000, msg: 'Android asks for the microphone' });
+    await deviceShot('emu-mic-prompt.png');
+    await answerPrompt(false);
+    await waitFor(async () => /needs the microphone/.test(await app.text()), { msg: 'the first no: try again' });
+    await join.click();
+    await answerPrompt(false);
+    const settings = app.page.getByRole('button', { name: 'Open settings' });
+    await settings.waitFor({ timeout: 15_000 });
+    await deviceShot('emu-mic-blocked.png');
+    await settings.click();
+    await waitFor(() => /ResumedActivity.*settings/i.test(sh("dumpsys activity activities | grep -E 'ResumedActivity' || true")), { msg: "the app's Android settings open" });
+    sh(`pm clear-permission-flags ${PKG} android.permission.RECORD_AUDIO user-set user-fixed`);
+    sh(`am start -n ${PKG}/com.umbrit.tagquest.MainActivity`);
+    await sleep(1500);
+    await join.click();
+    await answerPrompt(true);
+    await waitFor(() => app.page.evaluate(() => window.__tq.call.joined), { timeout: 20_000, msg: 'in voice chat once allowed' });
+    note('microphone: asked, refused twice, settings opened, allowed, in the call');
+    await app.page.evaluate(() => window.__tq.call.leave());
+    await app.page.getByRole('button', { name: 'Close', exact: true }).click();
+  }
 
   /** The app plays a round as a runner with the screen off; the browser tagger must keep getting pings that follow the app's GPS. */
   async function backgroundRound(label, { lockOnly = false } = {}) {
@@ -195,6 +263,8 @@ try {
     await waitFor(async () => (await web.view())?.phase === 'hunt', { timeout: 60_000, msg: 'hunt starts' });
     await sleep(1500);
     await deviceShot(`emu-${label}-round.png`);
+
+    if (label === 'r1') await micPrompts();
 
     // Team voice chat in the app: the mic works, and the game service also becomes a microphone service so the
     // call carries on with the screen off.

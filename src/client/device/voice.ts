@@ -1,6 +1,7 @@
 // Hold-to-talk voice messages: the host's broadcast to everyone (up to 10 seconds, low bitrate).
 import { b64, unb64 } from '../../net/crypto';
 import { audioContext } from './feedback';
+import { openMedia } from './media';
 
 const MAX_MS = 10_000;
 
@@ -19,13 +20,15 @@ export class VoiceRecorder {
   private rec: MediaRecorder | null = null;
   private chunks: Blob[] = [];
   private stream: MediaStream | null = null;
+  /** Why the microphone didn't open, after start() said no. */
+  error: unknown = null;
   private startedAt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private done: ((v: { mime: string; data: string; dur: number } | null) => void) | null = null;
 
   async start(onAutoStop?: () => void): Promise<boolean> {
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      this.stream = await openMedia('mic', { audio: { echoCancellation: true, noiseSuppression: true } });
       const mime = pickMime();
       this.rec = new MediaRecorder(this.stream, mime ? { mimeType: mime, audioBitsPerSecond: 16000 } : { audioBitsPerSecond: 16000 });
       this.chunks = [];
@@ -46,7 +49,8 @@ export class VoiceRecorder {
         onAutoStop?.();
       }, MAX_MS);
       return true;
-    } catch {
+    } catch (e) {
+      this.error = e;
       this.stream?.getTracks().forEach((t) => t.stop());
       return false;
     }

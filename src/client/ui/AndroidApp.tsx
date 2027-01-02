@@ -2,7 +2,9 @@
 // come straight from an invite link, an "update the app" banner for an app older than the site needs, and, inside the
 // app, a card with the app's permissions and battery setting.
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
-import { ANDROID_APK_URL, ANDROID_RELEASES_URL, androidBrowser, apkReleased, appInfo, appJoinLink, appNeedsUpdate, inAndroidApp, nativeApp, type NativeInfo } from '../device/native';
+import { ANDROID_APK_URL, ANDROID_RELEASES_URL, androidBrowser, apkReleased, appInfo, appJoinLink, appNeedsUpdate, appPrompt, inAndroidApp, nativeApp, type NativeInfo } from '../device/native';
+import { askMedia, type Media } from '../device/media';
+import { fixLocation, showMediaProblem } from './permissions';
 import { formatCode } from '../../engine/words';
 import { app, LS } from '../state';
 import { Btn, Icon, Sheet } from './kit';
@@ -265,6 +267,20 @@ export function AndroidAppSettings() {
   const app = nativeApp();
   if (!app || !info) return null;
   const open = (what: 'app' | 'battery' | 'location' | 'notifications') => void app.openSettings({ what });
+  const reload = () => void appInfo(true).then(setInfo);
+  const allowLocation = async () => {
+    if (!info.location || !info.locationEnabled) await fixLocation();
+    else {
+      // Only approximate: app 1.4.0+ asks again for precise; older ones leave it to the settings.
+      const r = await appPrompt(() => app.requestLocation()).catch(() => null);
+      if (!r?.precise) open('app');
+    }
+    reload();
+  };
+  const allowMedia = async (what: Media) => {
+    await askMedia(what).catch((e) => showMediaProblem(e, what));
+    reload();
+  };
   return (
     <div class="card" data-testid="android-settings">
       <div class="card-kicker">Android app</div>
@@ -285,11 +301,33 @@ export function AndroidAppSettings() {
           {info.location && info.locationEnabled && info.preciseLocation ? (
             <span class="st-ok">On</span>
           ) : (
-            <button type="button" class="btn btn-ghost" onClick={() => open(info.location && !info.locationEnabled ? 'location' : 'app')}>
-              Fix
+            <button type="button" class="btn btn-ghost" onClick={() => void allowLocation()}>
+              {info.location ? 'Fix' : 'Allow'}
             </button>
           )}
         </li>
+        {(
+          [
+            ['mic', 'Microphone', 'For voice chat.', info.mic],
+            ['camera', 'Camera', 'For scanning tag QR codes.', info.camera],
+          ] as const
+        ).map(([what, name, use, on]) =>
+          on === undefined ? null : (
+            <li key={what}>
+              <span class="st-text">
+                <b>{name}</b>
+                <small>{use}</small>
+              </span>
+              {on ? (
+                <span class="st-ok">On</span>
+              ) : (
+                <button type="button" class="btn btn-ghost" aria-label={`Allow ${name.toLowerCase()}`} onClick={() => void allowMedia(what)}>
+                  Allow
+                </button>
+              )}
+            </li>
+          ),
+        )}
         <li>
           <span class="st-text">
             <b>Game notification</b>

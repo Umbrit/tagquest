@@ -1,5 +1,6 @@
 // Reads a tagger's QR code with the back camera. Uses the browser's own BarcodeDetector where it has one
 // (Chrome on Android), otherwise jsQR, which is only downloaded when it is needed.
+import { openMedia } from './media';
 
 /** What a tagger's QR code holds. Plain text, so a phone's own camera app shows nothing useful. */
 export const tagQrText = (pin: string) => `TQTAG:${pin}`;
@@ -56,10 +57,10 @@ export interface QrScan {
 
 /**
  * Start the back camera in `video` and call `onText` with every QR code it reads.
- * Throws if there is no camera or the player says no; the caller then offers the PIN.
+ * Throws a MediaError if there is no camera or the player says no; the caller then offers the PIN.
  */
 export async function startQrScan(video: HTMLVideoElement, onText: (text: string) => void): Promise<QrScan> {
-  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+  const stream = await openMedia('camera', { video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
   let stopped = false;
   const stop = () => {
     stopped = true;

@@ -22,7 +22,10 @@ An installable Android app (APK) for Tag Quest. It is a thin native shell around
 | Invite links | Opens the site | `tagquest://join/CODE` opens the app; web links too once allowed in Settings > Apps > Tag Quest > Open by default |
 
 The microphone is only used while you're in a team voice call or the host is recording a broadcast (Android asks
-the first time). Apps older than 1.1.0 can't use the microphone; the site asks those players to update.
+the first time). Apps older than 1.1.0 can't use the microphone, and older than 1.3.0 the camera; the site asks those
+players to update. From 1.4.0 the site asks through the plugin (`requestMedia`), so it knows when Android no longer
+shows the prompt and offers the app's settings instead. Prompts go one at a time (`appPrompt` in `native.ts`): Android
+silently drops a second one.
 
 Location is only used while you're in a game: the app asks for "while using the app" location, never
 "all the time". The notification shows whenever it's in use.
@@ -32,7 +35,7 @@ Location is only used while you're in a game: the app asks for "while using the 
 - `capacitor.config.json`: Capacitor with `server.url` set to the live site, so the WebView loads it and Capacitor
   injects its bridge (`window.Capacitor`). `www/offline.html` shows if the site can't be reached.
 - `android/app/src/main/java/com/umbrit/tagquest/`
-  - `TagQuestPlugin.java`: what the site can call (`window.Capacitor.Plugins.TagQuest`): `info`, `requestLocation`,
+  - `TagQuestPlugin.java`: what the site can call (`window.Capacitor.Plugins.TagQuest`): `info`, `requestLocation`, `requestMedia`,
     `startLocation`/`stopLocation` (+ `location` events), `startGame`/`updateGame`/`stopGame`, `requestNotifications`,
     `keepAwake`, `vibrate`, `openSettings`.
   - `GameService.java`: the location foreground service with its notification, a partial wake lock and a Wi-Fi lock.

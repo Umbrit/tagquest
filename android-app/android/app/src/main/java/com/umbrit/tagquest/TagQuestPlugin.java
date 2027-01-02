@@ -50,7 +50,9 @@ import org.json.JSONException;
     name = "TagQuest",
     permissions = {
         @Permission(alias = "location", strings = { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }),
-        @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS })
+        @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS }),
+        @Permission(alias = "mic", strings = { Manifest.permission.RECORD_AUDIO }),
+        @Permission(alias = "camera", strings = { Manifest.permission.CAMERA })
     }
 )
 public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
@@ -112,6 +114,7 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
         r.put("batteryUnrestricted", pm != null && pm.isIgnoringBatteryOptimizations(c.getPackageName()));
         r.put("visible", TagQuestWebView.isReallyVisible());
         r.put("mic", Permissions.hasMic(c));
+        r.put("camera", Permissions.hasCamera(c));
         r.put("site", getBridge().getServerUrl());
         call.resolve(r);
     }
@@ -120,7 +123,8 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
 
     @PluginMethod
     public void requestLocation(PluginCall call) {
-        if (Permissions.hasLocation(getContext())) {
+        // With only approximate location, asking again offers the switch to precise.
+        if (Permissions.hasPreciseLocation(getContext())) {
             call.resolve(permissionResult());
             return;
         }
@@ -184,6 +188,39 @@ public class TagQuestPlugin extends Plugin implements LocationTracker.Listener {
         o.put("t", System.currentTimeMillis());
         o.put("provider", l.getProvider());
         return o;
+    }
+
+    // ---------- microphone and camera ----------
+
+    /**
+     * Android's prompt for the microphone or the camera (app 1.4.0+), before the page opens it. The page alone can't
+     * tell a "no" from a prompt Android no longer shows; state "denied" means only the app's settings can undo it.
+     */
+    @PluginMethod
+    public void requestMedia(PluginCall call) {
+        String what = call.getString("what", "");
+        if (!"mic".equals(what) && !"camera".equals(what)) {
+            call.reject("Unknown permission");
+            return;
+        }
+        if (getPermissionState(what) == PermissionState.GRANTED) {
+            call.resolve(mediaResult(what));
+            return;
+        }
+        requestPermissionForAlias(what, call, "mediaAnswered");
+    }
+
+    @PermissionCallback
+    private void mediaAnswered(PluginCall call) {
+        call.resolve(mediaResult(call.getString("what", "mic")));
+    }
+
+    private JSObject mediaResult(String what) {
+        PermissionState s = getPermissionState(what);
+        JSObject r = new JSObject();
+        r.put("granted", s == PermissionState.GRANTED);
+        r.put("state", s == PermissionState.GRANTED ? "granted" : s == PermissionState.DENIED ? "denied" : "prompt");
+        return r;
     }
 
     // ---------- the game service ----------
