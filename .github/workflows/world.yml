@@ -1,0 +1,91 @@
+name: World map tiles
+
+# Tag Quest's own world map: OpenFreeMap's weekly planet file (OpenStreetMap, OpenMapTiles schema,
+# the same as our UK tiles) copied into our Cloudflare R2 bucket and served by our Worker
+# (tools/world/worker.js). The app finds it through tiles/world.json on the site.
+#
+# Needs these repository secrets (Cloudflare account with R2 turned on, bucket "tagquest-tiles"):
+#   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (R2 token: Object Read & Write on the bucket)
+#   CF_API_TOKEN (API token from the "Edit Cloudflare Workers" template)
+# Without them this only checks the planet file and stops.
+# It copies a new planet when tools/world/** changes on the live branch; to refresh, edit tools/world/REFRESH.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/world.yml', 'tools/world/**']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-pages
+  cancel-in-progress: false
+
+jobs:
+  world:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Latest OpenFreeMap planet
+        id: planet
+        run: |
+          ver="$(curl -fsSL --retry 3 https://btrfs.openfreemap.com/files.txt | grep -oE 'areas/planet/[0-9_a-z]+/tiles\.pmtiles' | sort | tail -1 | cut -d/ -f3)"
+          [ -n "$ver" ] || { echo "no planet pmtiles found"; exit 1; }
+          url="https://btrfs.openfreemap.com/areas/planet/$ver/tiles.pmtiles"
+          size="$(curl -fsSIL "$url" | grep -i '^content-length' | tail -1 | tr -dc 0-9)"
+          echo "Planet $ver: $((size / 1000000000)) GB ($url)"
+          echo "::notice title=World map::OpenFreeMap planet $ver is $((size / 1000000000)) GB"
+          echo "ver=$ver" >> "$GITHUB_OUTPUT"; echo "url=$url" >> "$GITHUB_OUTPUT"; echo "size=$size" >> "$GITHUB_OUTPUT"
+          # Header check: it must be OpenMapTiles vector tiles, like ours.
+          curl -fsSL -r 0-16383 "$url" -o head.bin && node -e "
+            const b=require('fs').readFileSync('head.bin');
+            if (b.toString('ascii',0,7)!=='PMTiles') throw new Error('not PMTiles');
+            console.log('PMTiles v'+b[7]+', tile type '+b[99]+', zooms '+b[100]+'-'+b[101]+', tile compression '+b[98]);"
+      - name: Keys present?
+        id: keys
+        run: |
+          if [ -n "$R2_ACCOUNT_ID" ] && [ -n "$R2_ACCESS_KEY_ID" ] && [ -n "$R2_SECRET_ACCESS_KEY" ] && [ -n "$CLOUDFLARE_API_TOKEN" ]; then echo "ok=1" >> "$GITHUB_OUTPUT";
+          else echo "::notice title=World map::Cloudflare keys not added yet: nothing uploaded. The app keeps using OpenFreeMap outside the UK."; fi
+      - name: Copy the planet into R2 (streamed, no local copy)
+        if: steps.keys.outputs.ok == '1' && github.ref == 'refs/heads/claude/project-thread-ehw9gj'
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash >/dev/null
+          mkdir -p ~/.config/rclone
+          printf '[r2]\ntype = s3\nprovider = Cloudflare\naccess_key_id = %s\nsecret_access_key = %s\nendpoint = https://%s.r2.cloudflarestorage.com\nacl = private\n' "$R2_ACCESS_KEY_ID" "$R2_SECRET_ACCESS_KEY" "$R2_ACCOUNT_ID" > ~/.config/rclone/rclone.conf
+          key="planet-${{ steps.planet.outputs.ver }}.pmtiles"
+          if rclone lsf "r2:tagquest-tiles/$key" | grep -q .; then echo "$key already in R2"; else
+            curl -fsSL --retry 5 --retry-all-errors "${{ steps.planet.outputs.url }}" | rclone rcat --s3-chunk-size 128M --s3-upload-concurrency 8 --size "${{ steps.planet.outputs.size }}" "r2:tagquest-tiles/$key"
+          fi
+          rclone size "r2:tagquest-tiles/$key"
+          echo "KEY=$key" >> "$GITHUB_ENV"
+      - name: Deploy the Worker
+        if: steps.keys.outputs.ok == '1' && github.ref == 'refs/heads/claude/project-thread-ehw9gj'
+        working-directory: tools/world
+        run: |
+          npx -y wrangler@4 deploy 2>&1 | tee deploy.log
+          url="$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)"
+          [ -n "$url" ] || { echo "no workers.dev URL in the deploy output"; exit 1; }
+          echo "WORKER=$url" >> "$GITHUB_ENV"
+      - name: Check the Worker serves the planet, then point the app at it
+        if: steps.keys.outputs.ok == '1' && github.ref == 'refs/heads/claude/project-thread-ehw9gj'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3 4 5 6; do curl -fsS -r 0-6 -H 'origin: https://umbrit.github.io' "$WORKER/$KEY" -o probe.bin && break; sleep 10; done
+          [ "$(head -c 7 probe.bin)" = PMTiles ] || { echo "Worker does not serve the archive"; exit 1; }
+          printf '{"version":"%s","url":"%s/%s"}\n' "${{ steps.planet.outputs.ver }}" "$WORKER" "$KEY" > world.json
+          cat world.json
+          bash tools/world/publish-json.sh world.json world.json
+          # keep only the current planet in R2
+          rclone lsf r2:tagquest-tiles --include 'planet-*.pmtiles' | grep -v "^$KEY$" | while read -r old; do rclone deletefile "r2:tagquest-tiles/$old"; done

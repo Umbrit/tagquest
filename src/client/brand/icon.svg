@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<defs>
+<linearGradient id="tqi-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2F6BFF"/><stop offset="1" stop-color="#0B1F5C"/></linearGradient>
+<radialGradient id="tqi-glow" cx="0.5" cy="0.45" r="0.5"><stop offset="0" stop-color="#5CC8FF" stop-opacity="0.55"/><stop offset="1" stop-color="#5CC8FF" stop-opacity="0"/></radialGradient>
+<linearGradient id="tqi-sh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4D86FF"/><stop offset="1" stop-color="#0F2A8A"/></linearGradient>
+<linearGradient id="tqi-wing" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E6F8FF"/><stop offset="1" stop-color="#19D3FF"/></linearGradient>
+<linearGradient id="tqi-bolt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE680"/><stop offset="1" stop-color="#FFA000"/></linearGradient>
+<linearGradient id="tqi-txt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#CFEFFF"/></linearGradient>
+<clipPath id="tqi-shclip"><path d="M360 96L500 66L640 96L640 262Q640 372 500 444Q360 372 360 262Z"/></clipPath>
+</defs>
+<rect width="512" height="512" rx="116" fill="url(#tqi-bg)"/>
+<circle cx="256" cy="236" r="230" fill="url(#tqi-glow)"/>
+<g transform="translate(256 262) scale(0.6600) translate(-500 -252)">
+<path d="M372 150L246 104L196 150L372 206Z" fill="url(#tqi-wing)" stroke="#071233" stroke-width="16" stroke-linejoin="round" paint-order="stroke"/><path d="M372 214L214 186L172 236L372 268Z" fill="url(#tqi-wing)" stroke="#071233" stroke-width="16" stroke-linejoin="round" paint-order="stroke"/><path d="M372 276L232 270L204 316L372 326Z" fill="url(#tqi-wing)" stroke="#071233" stroke-width="16" stroke-linejoin="round" paint-order="stroke"/><path d="M628 150L754 104L804 150L628 206Z" fill="url(#tqi-wing)" stroke="#071233" stroke-width="16" stroke-linejoin="round" paint-order="stroke"/><path d="M628 214L786 186L828 236L628 268Z" fill="url(#tqi-wing)" stroke="#071233" stroke-width="16" stroke-linejoin="round" paint-order="stroke"/><path d="M628 276L768 270L796 316L628 326Z" fill="url(#tqi-wing)" stroke="#071233" stroke-width="16" stroke-linejoin="round" paint-order="stroke"/>
+<path d="M360 96L500 66L640 96L640 262Q640 372 500 444Q360 372 360 262Z" fill="#071233" stroke="#071233" stroke-width="44" stroke-linejoin="round"/>
+<path d="M360 96L500 66L640 96L640 262Q640 372 500 444Q360 372 360 262Z" fill="url(#tqi-sh)" stroke="#FFFFFF" stroke-width="12" stroke-linejoin="round" paint-order="stroke"/>
+<path d="M500 66L640 96L640 262Q640 372 500 444Z" fill="#000000" opacity="0.16" clip-path="url(#tqi-shclip)"/>
+<path d="M586 70L452 262L522 262L462 452L628 214L550 214L630 70Z" fill="url(#tqi-bolt)" stroke="#071233" stroke-width="10" stroke-linejoin="round" clip-path="url(#tqi-shclip)"/>
+<g transform="skewX(-8) translate(38 0)">
+<path d="M449.1 208.2L449.1 318L413.8 318L413.8 208.2L372.7 208.2L372.7 180.8L490.3 180.8L490.3 208.2L449.1 208.2ZM594.0 328.8L594.0 349.4Q580.3 351.3 567.8 351.3Q555.2 351.3 547.2 343.3Q539.1 335.2 539.1 321.9L539.1 321.9L539.1 320.0L533.3 320.0Q512.7 320.0 503.4 310.6Q494.1 301.3 494.1 280.8L494.1 280.8L494.1 218.0Q494.1 197.5 503.4 188.2Q512.7 178.8 533.3 178.8L533.3 178.8L582.3 178.8Q602.8 178.8 612.2 188.2Q621.5 197.5 621.5 218.0L621.5 218.0L621.5 280.8Q621.5 301.3 612.2 310.6Q602.8 320.0 582.3 320.0L582.3 320.0L572.5 320.0L572.5 321.9Q572.5 324.9 574.4 326.8Q576.4 328.8 579.3 328.8L579.3 328.8L594.0 328.8ZM586.2 280.8L586.2 218.0Q586.2 206.3 574.4 206.3L574.4 206.3L541.1 206.3Q529.3 206.3 529.3 218.0L529.3 218.0L529.3 280.8Q529.3 292.5 541.1 292.5L541.1 292.5L574.4 292.5Q586.2 292.5 586.2 280.8L586.2 280.8Z" fill="#071233" stroke="#071233" stroke-width="26" stroke-linejoin="round" transform="translate(0 8)"/>
+<path d="M449.1 208.2L449.1 318L413.8 318L413.8 208.2L372.7 208.2L372.7 180.8L490.3 180.8L490.3 208.2L449.1 208.2ZM594.0 328.8L594.0 349.4Q580.3 351.3 567.8 351.3Q555.2 351.3 547.2 343.3Q539.1 335.2 539.1 321.9L539.1 321.9L539.1 320.0L533.3 320.0Q512.7 320.0 503.4 310.6Q494.1 301.3 494.1 280.8L494.1 280.8L494.1 218.0Q494.1 197.5 503.4 188.2Q512.7 178.8 533.3 178.8L533.3 178.8L582.3 178.8Q602.8 178.8 612.2 188.2Q621.5 197.5 621.5 218.0L621.5 218.0L621.5 280.8Q621.5 301.3 612.2 310.6Q602.8 320.0 582.3 320.0L582.3 320.0L572.5 320.0L572.5 321.9Q572.5 324.9 574.4 326.8Q576.4 328.8 579.3 328.8L579.3 328.8L594.0 328.8ZM586.2 280.8L586.2 218.0Q586.2 206.3 574.4 206.3L574.4 206.3L541.1 206.3Q529.3 206.3 529.3 218.0L529.3 218.0L529.3 280.8Q529.3 292.5 541.1 292.5L541.1 292.5L574.4 292.5Q586.2 292.5 586.2 280.8L586.2 280.8Z" fill="url(#tqi-txt)" stroke="#071233" stroke-width="14" stroke-linejoin="round" paint-order="stroke"/>
+</g>
+<path d="M500.0 -4.0L507.9 15.1L528.5 16.7L512.8 30.2L517.6 50.3L500.0 39.5L482.4 50.3L487.2 30.2L471.5 16.7L492.1 15.1Z" fill="url(#tqi-bolt)" stroke="#071233" stroke-width="9" stroke-linejoin="round" paint-order="stroke"/>
+<path d="M432.0 24.0L437.3 36.7L451.0 37.8L440.6 46.8L443.8 60.2L432.0 53.0L420.2 60.2L423.4 46.8L413.0 37.8L426.7 36.7Z" fill="url(#tqi-bolt)" stroke="#071233" stroke-width="8" stroke-linejoin="round" paint-order="stroke"/>
+<path d="M568.0 24.0L573.3 36.7L587.0 37.8L576.6 46.8L579.8 60.2L568.0 53.0L556.2 60.2L559.4 46.8L549.0 37.8L562.7 36.7Z" fill="url(#tqi-bolt)" stroke="#071233" stroke-width="8" stroke-linejoin="round" paint-order="stroke"/>
+</g>
+</svg>
