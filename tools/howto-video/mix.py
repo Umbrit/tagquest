@@ -1,9 +1,10 @@
 """Makes the soundtrack of the how-to-play video: the voice, the music and every sound.
 
-    python mix.py --voice DIR --film DIR --out mix.wav [--stems DIR]
+    python mix.py --voice DIR --film DIR --sounds DIR --out mix.wav [--stems DIR]
 
 --voice   what voice.py wrote (timing.json and one WAV per chapter)
---film    what film.mjs wrote (one JSON per chapter, with the moments a sound is heard)
+--film    what film.mjs wrote (one JSON per chapter, with the moments a sound is heard and the real-life shots)
+--sounds  the unpacked npm package game-sound-effects: recorded footsteps and the air of the woods (all CC0)
 
 The music is played here, note by note, so there is nothing to license. The phone sounds are the app's own recipes
 (src/client/device/feedback.ts).
@@ -11,6 +12,7 @@ The music is played here, note by note, so there is nothing to license. The phon
 import argparse
 import json
 import os
+import sys
 import wave
 
 import numpy as np
@@ -313,6 +315,101 @@ def music(dur, moods, stops):
     return out * gate
 
 
+# ------------------------------------------------------------------ real life
+# What is heard in the footage besides the air of the woods. feet: how many people, on what, steps a second, how loud
+# (dB); extra: [(seconds into the shot, recording, dB)].
+RUN = dict(on="concrete", pace=2.9)
+WALK = dict(on="path", pace=1.75)
+REAL = {
+    "in-run": dict(feet=dict(RUN, people=4, gain=-3)),
+    "in-sprint": dict(feet=dict(RUN, people=3, gain=-4)),
+    "in-back": dict(feet=dict(WALK, people=4, gain=-9)),
+    "w-hand": dict(feet=dict(RUN, people=3, gain=-9)),
+    "q-group": dict(feet=dict(WALK, people=5, gain=-9)),
+    "q-run": dict(feet=dict(RUN, people=3, gain=-3)),
+    "q-hunt": dict(extra=[(0.1, "opengameart/twig_snap-1", -9), (1.5, "opengameart/leaves-2", -11)]),
+    "q-catch": dict(feet=dict(RUN, people=3, gain=-3)),
+    "q-lift": dict(feet=dict(WALK, people=3, gain=-10)),
+    "q-maya": dict(feet=dict(RUN, people=2, gain=-9, pace=1.5)),
+    "s-random": dict(feet=dict(WALK, people=5, gain=-9)),
+    "r-run": dict(feet=dict(RUN, people=2, gain=-3)),
+    "r-ava": dict(extra=[(1.4, "opengameart/twig_snap-2", -12)]),
+    "c-turn": dict(extra=[(0.55, "opengameart/twig_snap-1", -4)]),
+    "p-kai": dict(feet=dict(RUN, people=2, gain=-5)),
+    "p-go": dict(feet=dict(RUN, people=2, gain=-3)),
+    "p-ava": dict(feet=dict(RUN, people=2, gain=-3)),
+    "p-gone": dict(extra=[(0.1, "opengameart/wind-2", -12)]),
+    "t-sam": dict(feet=dict(WALK, people=2, gain=-8)),
+    "t-chase": dict(feet=dict(RUN, people=3, gain=-3)),
+    "t-touch": dict(feet=dict(RUN, people=3, gain=-6, pace=2.0)),
+    "t-laugh": dict(feet=dict(WALK, people=3, gain=-10)),
+    "t-out": dict(feet=dict(WALK, people=1, gain=-10, on="grass")),
+    "a-close": dict(feet=dict(RUN, people=2, gain=-3)),
+    "a-go": dict(feet=dict(WALK, people=1, gain=-5, on="grass")),
+    "d-kai": dict(feet=dict(WALK, people=1, gain=-3)),
+    "d-ava": dict(feet=dict(WALK, people=1, gain=-3, on="grass")),
+    "d-near": dict(extra=[(0.3, "opengameart/leaves-2", -14)]),
+    "z-late": dict(feet=dict(RUN, people=1, gain=-4)),
+    "z-back": dict(feet=dict(RUN, people=1, gain=-5, on="grass")),
+    "z-stare": dict(extra=[(0.1, "opengameart/twig_snap-1", -6)]),
+    "o-run": dict(feet=dict(RUN, people=1, gain=-3)),
+    "l-kai": dict(feet=dict(RUN, people=2, gain=-3)),
+    "l-clock": dict(feet=dict(RUN, people=1, gain=-5)),
+    "l-chase": dict(feet=dict(RUN, people=2, gain=-3)),
+    "l-run": dict(feet=dict(RUN, people=2, gain=-3)),
+    "m-names": dict(feet=dict(WALK, people=4, gain=-12)),
+    "m-infect": dict(feet=dict(WALK, people=5, gain=-9)),
+    "b-walk": dict(feet=dict(WALK, people=4, gain=-10)),
+}
+# These weren't filmed in the woods.
+STREET = {"y-road"}
+
+
+def lorry(d):
+    """A lorry going past: a low rumble and the hiss of wet tyres that come and go."""
+    t = t_axis(d)
+    near = np.exp(-(((t - 1.25) / 0.85) ** 2))
+    motor = sum(np.sin(2 * np.pi * (46 * k * t + 0.5 * k * np.sin(2 * np.pi * 0.35 * t)) + k) / k for k in range(1, 7)) * 0.07
+    tyres = noise(d, lambda f: low(2600)(f) * high(300)(f)) * 0.1 + noise(d, lambda f: low(260)(f) * high(45)(f)) * 0.55
+    town = noise(d, lambda f: low(700)(f) * high(70)(f)) * 0.05
+    return (motor + tyres) * near + town
+
+
+def real_life(bed, shots, folder):
+    """The sound of the footage: shots is [(name, from, to)] in the whole film's time."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../promo-video"))
+    import sound as P  # the promo's recorded footsteps
+
+    bank = P.Bank(folder)
+    db = lambda x: 10 ** (x / 20)
+    woods = [(a, b) for n, a, b in shots if n not in STREET]
+    joined = []
+    for a, b in sorted(woods):
+        if joined and a - joined[-1][1] < 0.3:
+            joined[-1][1] = max(b, joined[-1][1])
+        else:
+            joined.append([a, b])
+    air = P.wide(P.loop(bank.get("opengameart/forest-3"), max([b - a for a, b in joined] + [3]) + 1)) * db(-15)
+    for a, b in joined:
+        n = int((b - a + 0.5) * SR)
+        bed.add(max(0, a - 0.1), air[:, :n] * env(n, 0.12, 0.5))
+    for name, a, b in shots:
+        d = b - a
+        what = REAL.get(name, {})
+        if "feet" in what:
+            f = dict(what["feet"])
+            g = db(f.pop("gain"))
+            x = P.steps(bank, d, f["on"], f["pace"], f["people"])
+            n = min(x.shape[1], int((d + 0.12) * SR))
+            bed.add(a, x[:, :n] * env(n, 0.04, 0.14), g * 0.8)
+        for at, rec, gain in what.get("extra", []):
+            x = bank.get(rec)[: int((d - at + 0.3) * SR)]
+            bed.add(a + at, x * env(len(x), 0.004, 0.25), db(gain))
+        if name in STREET:
+            x = lorry(d + 0.3)
+            bed.add(a - 0.05, x * env(len(x), 0.1, 0.35), 0.8)
+
+
 # ------------------------------------------------------------------ putting it together
 def read_wav(path):
     with wave.open(path) as w:
@@ -346,6 +443,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--voice", required=True)
     ap.add_argument("--film", required=True)
+    ap.add_argument("--sounds", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--stems")
     a = ap.parse_args()
@@ -362,18 +460,23 @@ def main():
         voice.add(starts[c["id"]], np.tile(read_wav(os.path.join(a.voice, f"{c['id']}.wav")), (2, 1)))
     bank = sounds()
     pans = [0.0, 0.12, -0.12]
+    shots = []
     for c in chapters:
-        log = json.load(open(os.path.join(a.film, f"{c['id']}.json")))["sounds"]
-        for i, s in enumerate(log):
+        film = json.load(open(os.path.join(a.film, f"{c['id']}.json")))
+        shots += [(x["shot"], starts[c["id"]] + x["t0"], starts[c["id"]] + min(x["t1"], c["dur"])) for x in film.get("live", [])]
+        for i, s in enumerate(film["sounds"]):
             if s["name"] not in bank:
                 raise SystemExit(f"no recipe for the sound {s['name']!r} in {c['id']}")
             fx.add(starts[c["id"]] + s["t"], bank[s["name"]], LEVEL.get(s["name"], 0.8) * s.get("gain", 1), pans[i % 3])
+
+    outside = Bed(dur)
+    real_life(outside, shots, a.sounds)
 
     S = lambda ch: starts[ch]
     win = cue("final", "time", 0.15)
     moods = [
         (0.5, CALM), (cue("welcome", "six"), LIGHT),
-        (S("quick"), FULL), (cue("quick", "zone"), CHASE), (cue("quick", "win2", 3.8), FULL),
+        (S("quick"), FULL), (cue("quick", "zone"), CHASE), (cue("quick", "win2", 2.85), FULL),
         (S("setup"), LIGHT), (cue("setup", "lobby"), CALM), (cue("setup", "zone"), LIGHT), (cue("setup", "start"), FULL),
         (S("roles"), TENSE), (cue("roles", "run"), CHASE),
         (S("screen"), CALM), (cue("screen", "mates"), LIGHT),
@@ -411,7 +514,8 @@ def main():
     # A dip where the voice lives, so the words stay clear.
     mus = np.stack([eq(c, bell(1900, -3.5, 1.2)) for c in mus])
     eff = fx.x * (1 - 0.18 * talk) * 0.72
-    total = vo + mus * 0.62 + eff
+    woods = outside.x * (1 - 0.3 * talk) * 1.05
+    total = vo + mus * 0.62 + eff + woods
     # Catch the few peaks that go over.
     peak = follow(np.abs(total).max(0), 0.001, 0.08, 48) * 1.0
     total *= np.minimum(1, 0.62 / np.maximum(peak, 1e-6)) ** 0.6
@@ -420,7 +524,7 @@ def main():
     write_wav(a.out, total[:, :m] * 0.97)
     if a.stems:
         os.makedirs(a.stems, exist_ok=True)
-        for name, x in (("voice", vo), ("music", mus * 0.62), ("sounds", eff)):
+        for name, x in (("voice", vo), ("music", mus * 0.62), ("sounds", eff), ("outside", woods)):
             write_wav(os.path.join(a.stems, f"{name}.wav"), x[:, :m])
     print(f"{dur:.2f} s, peak {np.abs(total[:, :m]).max():.2f}")
 

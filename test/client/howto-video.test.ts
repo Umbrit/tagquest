@@ -26,7 +26,7 @@ describe('the how-to-play video', () => {
     const order = boxes(mp4);
     expect(order[0]).toBe('ftyp');
     expect(order.indexOf('moov')).toBeLessThan(order.indexOf('mdat'));
-    expect(mp4.length).toBeLessThan(30e6);
+    expect(mp4.length).toBeLessThan(37e6);
     expect(pub(V.poster).length).toBeLessThan(300e3);
   });
 

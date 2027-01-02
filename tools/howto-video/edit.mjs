@@ -51,9 +51,14 @@ const colour = ['-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries
 const out = join(ROOT, 'public/video');
 mkdirSync(out, { recursive: true });
 const web = join(out, 'how-to-play.mp4');
-ffmpeg(...inputs, '-vf', 'scale=720:1280:flags=lanczos', '-c:v', 'libx264', '-preset', 'slower', '-crf', arg('crf', '29'), '-tune', 'animation', '-profile:v', 'high', '-maxrate', '1100k', '-bufsize', '2200k', ...keys, ...colour, '-c:a', 'aac', '-b:a', '80k', '-ac', '2', '-t', String(seconds), web);
+// As good as it gets in the room there is on the site: two passes, so that running and leaves get the bits that still
+// screens don't need.
+const SOUND = 96_000;
+const rate = Math.floor((Number(arg('mb', '36')) * 8e6) / seconds - SOUND - 4_000);
+const small = ['-vf', 'scale=720:1280:flags=lanczos', '-c:v', 'libx264', '-preset', 'veryslow', '-b:v', String(rate), '-maxrate', '3000k', '-bufsize', '6000k', '-profile:v', 'high', '-x264-params', 'aq-mode=3:psy-rd=0.7,0', ...keys, ...colour, '-passlogfile', join(work, 'pass')];
+ffmpeg(...inputs.slice(0, 6), '-map', '0:v', ...small, '-pass', '1', '-an', '-f', 'null', '-');
+ffmpeg(...inputs, ...small, '-pass', '2', '-c:a', 'aac', '-b:a', String(SOUND), '-ac', '2', '-t', String(seconds), web);
 ffmpeg('-i', poster, '-vf', 'scale=720:1280:flags=lanczos', '-q:v', '4', join(out, 'how-to-play.jpg'));
-if (master) ffmpeg(...inputs, '-c:v', 'libx264', '-preset', 'faster', '-crf', '24', '-tune', 'animation', '-profile:v', 'high', ...keys, ...colour, '-c:a', 'aac', '-b:a', '192k', '-t', String(seconds), resolve(master));
 
 const quoted = (t) => `'${t.replace(/'/g, '’')}'`;
 const v = createHash('sha256').update(readFileSync(web)).digest('hex').slice(0, 8);
@@ -75,4 +80,5 @@ ${list.map((x) => `    [${+x.at.toFixed(2)}, ${quoted(x.title)}],`).join('\n')}
 };
 `,
 );
+if (master) ffmpeg(...inputs, '-c:v', 'libx264', '-preset', 'medium', '-crf', '24', '-profile:v', 'high', ...keys, ...colour, '-c:a', 'aac', '-b:a', '192k', '-t', String(seconds), resolve(master));
 for (const f of [web, master].filter(Boolean)) console.log(`${f}: ${(statSync(f).size / 1e6).toFixed(1)} MB, ${probe(f, 'format=duration').toFixed(2)} s`);

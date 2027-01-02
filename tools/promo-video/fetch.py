@@ -39,11 +39,12 @@ def get(clip, out):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
+    ap.add_argument("--clips", default=os.path.join(HERE, "clips.json"), help="another list, such as ../howto-video/clips.json")
     ap.add_argument("--only")
     ap.add_argument("--part", default="1/1", help="2/4: the second quarter of the list, to share it between machines")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    clips = [c for c in json.load(open(os.path.join(HERE, "clips.json")))["clips"] if not a.only or c["id"] in a.only.split(",")]
+    clips = [c for c in json.load(open(a.clips))["clips"] if not a.only or c["id"] in a.only.split(",")]
     part, parts = map(int, a.part.split("/"))
     clips = clips[part - 1 :: parts]
     with ThreadPoolExecutor(4) as ex:

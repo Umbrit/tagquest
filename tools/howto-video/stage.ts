@@ -10,6 +10,7 @@ import { CAST, CODE, Sim, type Beat, type Pid, type SimOptions } from './sim';
 import { RUNNER, TAGGER, World, type Cam, type Fx, type Token, type Trail } from './world';
 import { SCENES } from './scenes';
 import { drawConfetti } from './art';
+import { Live, LIFT, mixQuad, onto, Shot, type Quad, type ShotOpts } from './live';
 
 export const FPS = 30;
 const TITLE_FOR = 0.8; // how long a chapter's title card stays before it slides away
@@ -58,10 +59,11 @@ export class Phone {
   private home = div('home');
   private spotEl = div('spot');
   private finger = div('finger');
+  private keys = div('keys');
   private ripple = div('ripple');
   tag: HTMLElement | null = null;
   /** Middle of the phone on the picture, its size (1 = 390 px wide), its tilt and how solid it is. */
-  place = new Track<{ x: number; y: number; s: number; r: number; a: number }>({ x: 540, y: 884, s: 1.58, r: 0, a: 1 });
+  place: Track<{ x: number; y: number; s: number; r: number; a: number }>;
   /** How many times a second the referee sends this phone a fresh view. */
   perSec = 5;
   private shownAt = -1e9;
@@ -72,8 +74,19 @@ export class Phone {
   constructor(
     private stage: Stage,
     readonly pid: Pid,
-    readonly opts: { dpr?: number; joined?: boolean; name?: string | false; local?: Record<string, unknown>; key?: string; sim?: Sim; roleSeen?: boolean } = {},
-  ) {}
+    /** tall: as long as the phones in the footage. flat: on the picture by itself even before it has been in a hand. */
+    readonly opts: { dpr?: number; joined?: boolean; name?: string | false; local?: Record<string, unknown>; key?: string; sim?: Sim; roleSeen?: boolean; tall?: boolean; flat?: boolean } = {},
+  ) {
+    this.place = new Track({ x: 540, y: 884, s: this.size, r: 0, a: 1 });
+  }
+  /** How tall the glass is. */
+  private get H() {
+    return this.opts.tall ? 844 : 800;
+  }
+  /** The size at which the whole phone fits between the chapter's name and the words. */
+  private get size() {
+    return this.opts.tall ? 1.5 : 1.58;
+  }
 
   /** Tells this phone from another one of the same player's. */
   get key(): string {
@@ -97,10 +110,11 @@ export class Phone {
 
   async mount() {
     const who = CAST.find((c) => c.id === this.pid)!;
+    this.box.style.setProperty('--h', `${this.H}px`);
     const glass = div('glass', this.box);
     this.frame.src = `./phone.html?pid=${this.pid}&key=${this.key}`;
     glass.append(this.frame);
-    glass.append(this.spotEl, this.bar, div('cam'), this.home, this.ripple, this.finger);
+    glass.append(this.keys, this.spotEl, this.bar, div('cam'), this.home, this.ripple, this.finger);
     if (this.opts.name !== false) {
       this.tag = div('tag', this.box);
       this.tag.style.setProperty('--pc', who.color);
@@ -149,19 +163,20 @@ export class Phone {
     this.stage.scene.at(t, () => {
       const r = this.rect(at);
       if (!r) return console.warn(`nothing to look at: ${at} on ${this.pid}'s phone at ${t.toFixed(2)}`);
-      this.place.to(t, { s, x: px - (r.x + r.w / 2 - 195) * s, y: py - (r.y + r.h / 2 - 400) * s }, dur, ease);
+      this.place.to(t, { s, x: px - (r.x + r.w / 2 - 195) * s, y: py - (r.y + r.h / 2 - this.H / 2) * s }, dur, ease);
     });
   }
   /** Back to showing the whole phone. */
   whole(t: number, dur = 0.8, to: Partial<{ x: number; y: number; s: number; r: number; a: number }> = {}) {
-    this.place.to(t, { x: 540, y: 884, s: 1.58, r: 0, ...to }, dur);
+    this.place.to(t, { x: 540, y: 884, s: this.size, r: 0, ...to }, dur);
   }
   spot(t0: number, t1: number, at: Target, o: { pad?: number; soft?: boolean; round?: number } = {}) {
     this.spots.push({ t0, t1, at, pad: o.pad ?? 7, soft: !!o.soft, round: o.round ?? 16 });
   }
   /** A finger taps something at time t; what happens is what the app does. */
-  tap(t: number, at: Target, o: { act?: () => void; quiet?: boolean; hold?: number } = {}) {
-    this.taps.push({ t, at });
+  tap(t: number, at: Target, o: { act?: () => void; quiet?: boolean; hold?: number; real?: boolean } = {}) {
+    // real: the finger in the footage does it.
+    if (!o.real) this.taps.push({ t, at });
     this.stage.scene.at(t, () => {
       const e = typeof at === 'string' ? this.find(at) : null;
       if (typeof at === 'string' && !e) return console.warn(`nothing to tap: ${at} on ${this.pid}'s phone at ${t.toFixed(2)}`);
@@ -187,6 +202,7 @@ export class Phone {
         const set = Object.getOwnPropertyDescriptor(this.win.HTMLInputElement.prototype, 'value')!.set!;
         set.call(e, text.slice(0, i + 1));
         e.dispatchEvent(new this.win.Event('input', { bubbles: true }));
+        this.pressed.push({ t: t + i * every, k: text[i].toUpperCase() });
         this.stage.sound('key', t + i * every);
       }),
     );
@@ -235,8 +251,11 @@ export class Phone {
   private slides: { t: number; dur: number; sel: string; from: number; to: number }[] = [];
 
   /** Is any of it on the picture, now or in a moment? */
-  private inShot(t: number): boolean {
-    return [t, t + 0.35].some((x) => {
+  inShot(t: number, soon = 0.35): boolean {
+    return [t, t + soon].some((x) => {
+      const h = this.stage.scene.footage.phase(this, x);
+      if (h === 'hidden') return false;
+      if (h !== 'flat') return true;
       const q = this.place.at(x);
       return q.a > 0.001 && Math.abs(q.x - 540) < 540 + 270 * q.s && Math.abs(q.y - 960) < 960 + 480 * q.s;
     });
@@ -276,9 +295,21 @@ export class Phone {
   /** The case, the clock at the top, the finger and the spotlight. */
   private dress(t: number) {
     const p = this.place.at(t);
-    css(this.box, { transform: `translate(${p.x - 207}px, ${p.y - 412}px) rotate(${p.r}deg) scale(${p.s})`, opacity: String(p.a), visibility: p.a <= 0.001 ? 'hidden' : 'visible' });
+    const h = this.stage.scene.footage.phase(this, t);
+    const mid = this.H / 2 + 12;
+    if (h === 'hidden') css(this.box, { visibility: 'hidden' });
+    else if (h === 'flat') css(this.box, { transformOrigin: `207px ${mid}px`, transform: `translate(${p.x - 207}px, ${p.y - mid}px) rotate(${p.r}deg) scale(${p.s})`, opacity: String(p.a), visibility: p.a <= 0.001 ? 'hidden' : 'visible' });
+    else {
+      // In a hand: the glass sits exactly on the screen of the phone in the footage, and the fingers are in front of it.
+      const q = mixQuad(h.shot.quad(t), this.corners(p), h.k);
+      css(this.box, { transformOrigin: '0 0', transform: onto(q, 12, 12, 390, this.H), opacity: '1', visibility: 'visible' });
+    }
+    const k = typeof h === 'string' ? 1 : h.k;
+    this.box.classList.toggle('held', k < 0.02);
+    this.box.style.setProperty('--case', String(clamp(k * 1.6)));
+    this.box.style.setProperty('--round', `${lerp(0, 52, clamp(k * 3))}px`);
     // The name tag bows out when it would run into the chapter's name at the top.
-    if (this.tag) this.tag.style.opacity = String(clamp((p.y - 440 * p.s - 120) / 40));
+    if (this.tag) this.tag.style.opacity = String(clamp((p.y - (this.H / 2 + 40) * p.s - 120) / 40) * clamp((k - 0.8) * 5));
     const d = new Date(this.sim.now + 3_600_000); // British summer time
     const map = !!this.doc.querySelector('.round, .fullscreen') && !this.doc.querySelector('.sheet, .reveal, .huddle');
     // A page scrolled up doesn't show through the clock and battery.
@@ -320,6 +351,27 @@ export class Phone {
     }
   }
   private lastTap: { t: number; x: number; y: number } | null = null;
+
+  /** Where the corners of the glass are when the phone is by itself on the picture. */
+  private corners(p: { x: number; y: number; s: number; r: number }): Quad {
+    const a = (p.r * Math.PI) / 180;
+    const [w, h] = [195 * p.s, (this.H / 2) * p.s];
+    return ([[-w, -h], [w, -h], [w, h], [-w, h]] as Quad).map(([x, y]) => [p.x + x * Math.cos(a) - y * Math.sin(a), p.y + x * Math.sin(a) + y * Math.cos(a)]);
+  }
+
+  /** The phone's own keyboard, up from t0 to t1. Keys light up as type() presses them. */
+  keyboard(t0: number, t1: number) {
+    this.keys.innerHTML = ['1234567890', 'qwertyuiop', 'asdfghjkl', '⇧zxcvbnm⌫', '⌄ .↵']
+      .map((row) => `<div>${[...row].map((c) => `<i class="${/[⇧⌫⌄↵]/.test(c) ? 'fn' : c === ' ' ? 'space' : ''}" data-k="${c.toUpperCase()}">${c === ' ' ? 'space' : c.toUpperCase()}</i>`).join('')}</div>`)
+      .join('');
+    this.stage.scene.during(-9, 1e9, (t) => {
+      const k = Math.min(ramp(t, t0, 0.25, out), 1 - ramp(t, t1, 0.22, inn));
+      css(this.keys, { display: k > 0 ? 'block' : 'none', transform: `translateY(${(1 - k) * 105}%)` });
+      const hit = this.pressed.findLast((x) => t >= x.t && t < x.t + 0.13)?.k;
+      for (const e of this.keys.querySelectorAll<HTMLElement>('i')) e.classList.toggle('on', e.dataset.k === hit);
+    });
+  }
+  private pressed: { t: number; k: string }[] = [];
 }
 
 // ---------------- one chapter ----------------
@@ -354,6 +406,8 @@ export class Scene {
   trailSec: number | null = null;
   tagWords = true;
   extraFx: { t0: number; dur: number; fx: Omit<Fx, 'k'> }[] = [];
+  /** Real life. */
+  footage = new Live();
 
   constructor(
     readonly stage: Stage,
@@ -401,8 +455,23 @@ export class Scene {
     await p.mount();
     return p;
   }
-  /** Words on the picture. */
-  label(t0: number, t1: number, text: string, o: { x?: number; y: number; kind?: 'pill' | 'big' | 'sub' | 'mode'; color?: string; html?: boolean; size?: number }) {
+  /** Cut to a real-life shot (see shots.py) from t0 to t1. With a phone, the app runs on the phone in the footage. */
+  live(t0: number, t1: number, shot: string, o: ShotOpts = {}): Shot {
+    const x = new Shot(shot, t0, t1, o);
+    this.footage.add(x);
+    return x;
+  }
+  /** The same, but at `lift` the app comes out of the hand and carries on by itself on the blue backdrop. */
+  liveLift(t0: number, lift: number, shot: string, phone: Phone, o: ShotOpts = {}): Shot {
+    return this.live(t0, lift + LIFT + 0.7, shot, { phone, lift, fadeOut: 0.65, ...o });
+  }
+  /** Something else to draw in every picture from t0 to t1, which may take a while. */
+  inset(t0: number, t1: number, draw: (t: number) => Promise<void>) {
+    this.insets.push({ t0, t1, draw });
+  }
+  insets: { t0: number; t1: number; draw: (t: number) => Promise<void> }[] = [];
+  /** Words on the picture. slam: they land with a bang instead of growing. */
+  label(t0: number, t1: number, text: string, o: { x?: number; y: number; kind?: 'pill' | 'big' | 'sub' | 'mode'; color?: string; html?: boolean; size?: number; slam?: number }) {
     const el = div(`label ${o.kind ?? 'pill'}`, document.getElementById('labels')!);
     if (o.html) el.innerHTML = text;
     else el.textContent = text;
@@ -411,12 +480,31 @@ export class Scene {
     css(el, { left: `${o.x ?? 540}px`, top: `${o.y}px`, display: 'none' });
     this.during(-9, 1e9, (t) => {
       const a = t < t0 || t > t1 ? 0 : window01(t, t0, t1, 0.24);
-      css(el, { display: a > 0 ? 'block' : 'none', opacity: String(a), transform: `translate(-50%, -50%) scale(${lerp(0.7, 1, ramp(t, t0, 0.36, out))})` });
+      const grow = o.slam === undefined ? `scale(${lerp(0.7, 1, ramp(t, t0, 0.36, out))})` : `scale(${lerp(1.9, 1, ramp(t, t0, 0.17, out)) + 0.05 * Math.sin(clamp((t - t0 - 0.17) / 0.3) * Math.PI)}) rotate(${o.slam}deg)`;
+      css(el, { display: a > 0 ? 'block' : 'none', opacity: String(o.slam === undefined ? a : Math.min(1, a * 2.5)), transform: `translate(-50%, -50%) ${grow}` });
     });
     return el;
   }
   fx(t0: number, dur: number, fx: Omit<Fx, 'k'>) {
     this.extraFx.push({ t0, dur, fx });
+  }
+  /** A word that lands on the footage with a flash. */
+  hit(t: number, dur: number, word: string, o: { x?: number; y: number; color?: string; size?: number; quiet?: boolean }) {
+    const flash = div('flash', document.getElementById('labels')!);
+    this.during(-9, 1e9, (now) => css(flash, { display: now >= t && now < t + 0.2 ? 'block' : 'none', opacity: String(0.6 * (1 - clamp((now - t) / 0.2))) }));
+    const el = this.label(t, t + dur, `<div class="hit" style="--c:${o.color ?? '#FFB020'}"><svg viewBox="-100 -100 200 200" preserveAspectRatio="none"></svg><b></b></div>`, { x: o.x, y: o.y, html: true, kind: 'big', size: o.size ?? 150, slam: -6 });
+    el.querySelector('b')!.textContent = word;
+    this.during(t, t + dur, (now) => {
+      const k = now - t;
+      const pts = Array.from({ length: 36 }, (_, i) => {
+        const a = (i / 36) * Math.PI * 2 + k * 0.25;
+        const r = i % 2 ? 66 + 4 * Math.sin(i * 5) : 92 + 7 * Math.sin(i * 3.1);
+        return `${(Math.cos(a) * r).toFixed(1)},${(Math.sin(a) * r).toFixed(1)}`;
+      });
+      el.querySelector('svg')!.innerHTML = `<polygon points="${pts.join(' ')}" fill="var(--c)" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>`;
+    });
+    if (!o.quiet) this.at(t, () => this.stage.sound('hit', t));
+    return el;
   }
   runDue(t: number) {
     for (;;) {
@@ -503,6 +591,11 @@ export class Stage {
     this.zoneR = null;
   }
 
+  /** When real life is on the picture, for the sounds of the woods. */
+  lives() {
+    return this.scene.footage.shots.map((x) => ({ shot: x.name, t0: +x.t0.toFixed(3), t1: +Math.min(x.t1, x.o.lift ?? 1e9).toFixed(3) }));
+  }
+
   // ---------- a chapter ----------
   list() {
     return this.timing.chapters.map((c) => ({ id: c.id, title: c.title, dur: c.dur, frames: Math.round(c.dur * FPS) }));
@@ -529,6 +622,7 @@ export class Stage {
     this.chunks = chunk(ch);
     this.buildChapters(ch);
     await def.build(this.scene);
+    await this.scene.footage.load();
     this.pings = this.sim.room.s.pingCount;
     this.free = new Set(this.sim.room.freeRunners().map((p) => p.id));
     // Two quiet seconds first, so everything on screen has settled.
@@ -556,8 +650,16 @@ export class Stage {
       if (p.on) await p.frameAt(t);
       else p.box.style.visibility = 'hidden';
     }
+    for (const x of s.insets) if (t >= x.t0 && t < x.t1) await x.draw(t);
     const cover = s.backdrop.at(t).a;
-    if (cover < 0.999) await this.drawWorld(t);
+    await s.footage.draw(t);
+    const real = s.footage.covers(t);
+    if (cover < 0.999 && !real) await this.drawWorld(t);
+    // Footage needs less of a shadow under the words than the map does.
+    const now = s.footage.at(t);
+    const bright = now ? now.alpha(t) * (1 - now.lifted(t)) : 0;
+    css(document.getElementById('scrim')!, { opacity: String(1 - bright) });
+    css(document.getElementById('scrim2')!, { opacity: String(bright) });
     css(document.getElementById('backdrop')!, { opacity: String(cover), display: cover <= 0.001 ? 'none' : 'block' });
     drawConfetti(document.getElementById('confetti') as HTMLCanvasElement, s.confetti === null ? -1 : t - s.confetti);
     this.drawCaption(t);
@@ -566,7 +668,7 @@ export class Stage {
     document.getElementById('stage')!.classList.toggle('bare', s.bare);
     document.getElementById('stage')!.classList.toggle('deep', s.deep > 0);
     document.getElementById('stage')!.style.setProperty('--deep', `${s.deep}px`);
-    css(document.getElementById('credit')!, { opacity: cover < 0.5 || s.deep > 0 || s.phones.some((p) => p.doc.querySelector('.map')) ? '1' : '0' });
+    css(document.getElementById('credit')!, { opacity: (!real && (cover < 0.5 || s.deep > 0)) || s.phones.some((p) => p.on && p.inShot(t, 0) && p.doc.querySelector('.map')) ? '1' : '0' });
   }
   private lastT: number | undefined;
 
