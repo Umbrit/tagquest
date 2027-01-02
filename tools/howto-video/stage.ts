@@ -906,7 +906,11 @@ function chunk(ch: Chapter) {
       flush();
     } else if (len + rest.length <= 60) return;
     else if (/,$/.test(w.w) && len >= 18) flush();
-    else if (len >= 40 && rest.length > 12) flush();
+    else if (len >= 40 && rest.length > 12) {
+      // … unless a comma is just ahead, which is a better place to stop.
+      const on = /^[^,]*,/.exec(rest);
+      if (!on || len + on[0].length > 56) flush();
+    }
   });
   flush();
   return out;

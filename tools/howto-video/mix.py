@@ -253,6 +253,22 @@ def reverb(x, secs=1.6, seed=3):
     return out
 
 
+def at_home(v, wet=0.12):
+    """The first echoes of a small room, a little different in each ear. Without them a voice seems to come from nowhere."""
+    n = int(0.16 * SR)
+    t = np.arange(n) / SR
+    r = np.random.default_rng(11)
+    m = 1 << int(np.ceil(np.log2(len(v) + n)))
+    V = np.fft.rfft(v, m)
+    out = []
+    for size in (1.0, 1.13):
+        ir = eq(r.standard_normal(n), low(4500, 1)) * np.exp(-t / 0.035) * (t > 0.008) * 0.035
+        for ms, g in ((4.3, 0.5), (7.1, -0.42), (11.6, 0.33), (17.2, -0.26), (23.9, 0.2), (31.0, -0.14)):
+            ir[int(ms * size / 1000 * SR)] += g
+        out.append(v + wet * np.fft.irfft(V * np.fft.rfft(eq(ir, low(6000, 1)), m), m)[: len(v)])
+    return np.stack(out)
+
+
 def automation(points, n):
     """Straight lines between (seconds, level) points."""
     p = sorted(points)
@@ -491,7 +507,7 @@ def main():
         (S("safety"), CALM),
         (S("outro"), FULL),
     ]
-    band = music(dur, moods, [(win - 0.02, win + 1.5), (cue("tag", "touch", 0.08), cue("tag", "touch", 0.75)), (dur - 1.9, dur + 9)])
+    band = music(dur, moods, [(win - 0.02, win + 1.5), (cue("tag", "touch", 0.08), cue("tag", "touch", 0.87)), (dur - 1.9, dur + 9)])
     # The last note.
     end = Bed(dur)
     for n, d in ((41, 0), (53, 0), (65, 0.02), (69, 0.05), (72, 0.08), (77, 0.12)):
@@ -499,16 +515,16 @@ def main():
     end.add(dur - 1.95, pad_chord([53, 57, 60, 65], 1.9), 1.6)
     end.x += reverb(end.x) * 0.4
 
-    # Voice: no rumble, a little more presence, and evened out.
+    # Voice: no rumble, as bright as a voice close to a microphone (the model's are a bit muffled), and evened out.
     v = voice.x[0]
-    v = eq(v, lambda f: high(75, 2)(f) * bell(220, -1.5, 0.8)(f) * bell(3600, 2.2, 0.9)(f))
+    v = eq(v, lambda f: high(80, 2)(f) * bell(1000, -1.5, 0.6)(f) * bell(4200, 6.5, 0.8)(f) * bell(10_500, 4, 0.5)(f))
     loud = follow(v, 0.006, 0.16)
     ref = np.sqrt((v[loud > 0.02] ** 2).mean())
     v *= np.clip((np.maximum(loud, 1e-4) / ref) ** -0.32, 0.6, 1.6)
     v *= 0.118 / np.sqrt((v[loud > 0.02] ** 2).mean())
     talk = np.clip(follow(v, 0.03, 0.42) / 0.05, 0, 1)
     n = voice.x.shape[1]
-    vo = np.stack([v, v])
+    vo = at_home(v)
     duck = 1 - 0.56 * talk
     mus = (band[:, :n] * duck + end.x) * 1.0
     # A dip where the voice lives, so the words stay clear.

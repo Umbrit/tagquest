@@ -1,0 +1,22 @@
+{
+  "like": "Young woman, 20, with a british accent, playful, warm timbre, natural conversational pacing, half laughing.",
+  "first": "Wait, what are you lot doing? Why are you hiding? You look ridiculous. No, seriously, what is this? Okay, fine, I want to play.",
+  "moods": {
+    "hype": "<excited> Oh my god, go, go, go! They're right behind you! No way, did you see that? You actually made it! That was so close!",
+    "hush": "<whisper> Okay, shh, listen. They're just over there, by the trees. They've got no idea we're here. So, don't move. Not yet.",
+    "calm": "But seriously, look after each other, alright? If somebody trips over, you just stop, and you go and help them. It's only a game, yeah?"
+  },
+  "refs": {
+    "chat": ["first", "calm-s1", "tag.5-s2"],
+    "hype": ["hype-s1", "hype-s1", "outro.1-s2"],
+    "hush": ["hush-s1", "hush-s1", "radio.1-s2"],
+    "calm": ["calm-s1"]
+  },
+  "picks": {
+    "quick.3": "quick.3-s6",
+    "setup.4": "setup.4-s3",
+    "pings.1": "pings.1-s3",
+    "safe.1": "safe.1-s2",
+    "modes.2": "modes.2-s2"
+  }
+}
