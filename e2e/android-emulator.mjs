@@ -249,7 +249,11 @@ try {
     const settings = app.page.getByRole('button', { name: 'Open settings' });
     await settings.waitFor({ timeout: 15_000 });
     await deviceShot('emu-mic-blocked.png');
-    await settings.click();
+    // The message closes itself after 7 seconds, which a slow machine can spend on the picture and on drawing the two still
+    // frames that a tap waits for. So let it close, ask again for a fresh one, and press its button straight away.
+    await settings.waitFor({ state: 'detached', timeout: 20_000 });
+    await join.click();
+    await settings.evaluate((b) => b.click(), null, { timeout: 30_000 });
     // Not before its page is there: while Settings is still opening, it can put itself back on top of the app.
     await waitFor(() => onScreen().some((n) => /text="Tag Quest/.test(n) && /package="com\.android\.settings"/.test(n)), { timeout: 30_000, msg: "the app's Android settings open" });
     sh(`pm clear-permission-flags ${PKG} android.permission.RECORD_AUDIO user-set user-fixed`);
