@@ -101,8 +101,24 @@ function micService() {
   return /(?:types|ServiceType)[=:][^\n]*microphone/i.test(sh(`dumpsys activity services ${PKG}`));
 }
 
+/** What Android has in front: the app, Settings, its permission dialog… */
+const inFront = () => sh("dumpsys activity activities | grep -E 'ResumedActivity' || true");
 /** Android's permission dialog is on screen. */
-const asking = () => /GrantPermissionsActivity/.test(sh("dumpsys activity activities | grep -E 'ResumedActivity' || true"));
+const asking = () => /GrantPermissionsActivity/.test(inFront());
+
+/** Everything on the phone's screen: each bit of text and each button, whichever app it's from. */
+const onScreen = () => sh('rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml 2>/dev/null || true').match(/<node [^>]*>/g) ?? [];
+
+/** Bring the app back on screen and see that it stays there: Android only lets an app on screen ask for a permission. */
+const backToApp = () =>
+  waitFor(
+    async () => {
+      if (!inFront().includes(`${PKG}/`)) sh(`am start -n ${PKG}/com.umbrit.tagquest.MainActivity`);
+      await sleep(2000);
+      return inFront().includes(`${PKG}/`);
+    },
+    { timeout: 30_000, msg: 'the app back on screen' },
+  );
 
 /** Tap a button of Android's permission dialog ("While using the app" / "Allow", or "Don't allow"). */
 async function answerPrompt(allow = true) {
@@ -110,8 +126,7 @@ async function answerPrompt(allow = true) {
   const want = allow ? /permission_allow(_foreground_only)?_button"/ : /permission_deny(_and_dont_ask_again)?_button"/;
   const at = await waitFor(
     () => {
-      sh('uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true');
-      const nodes = sh('cat /sdcard/ui.xml || true').match(/<node [^>]*>/g) || [];
+      const nodes = onScreen();
       // A slow emulator's own "Quickstep isn't responding" can sit on top: tap Wait first.
       const node = nodes.find((n) => /:id\/aerr_wait"/.test(n)) ?? nodes.find((n) => want.test(n));
       onTop = /aerr_wait/.test(node ?? '');
@@ -145,6 +160,9 @@ try {
     adb('reverse', `tcp:${PORT}`, `tcp:${PORT}`);
     sh('settings put global hide_error_dialogs 1'); // the emulator's launcher can hang on a slow machine
     if (APK) adb('install', '-r', APK); // nothing allowed yet, like a player's phone: the test answers Android's prompts
+    // While it opens on a slow machine, the app can take more than five seconds to answer, and Android then closes it.
+    // Android leaves an app that's being debugged alone.
+    sh(`am set-debug-app --persistent ${PKG}`);
     gps(home);
     const open = () => sh(`am start -W -n ${PKG}/com.umbrit.tagquest.MainActivity`);
     // Just after boot Android is still sorting out its display settings, and restarts whatever is open once or twice.
@@ -231,11 +249,15 @@ try {
     const settings = app.page.getByRole('button', { name: 'Open settings' });
     await settings.waitFor({ timeout: 15_000 });
     await deviceShot('emu-mic-blocked.png');
-    await settings.click();
-    await waitFor(() => /ResumedActivity.*settings/i.test(sh("dumpsys activity activities | grep -E 'ResumedActivity' || true")), { msg: "the app's Android settings open" });
+    // The message closes itself after 7 seconds, which a slow machine can spend on the picture and on drawing the two still
+    // frames that a tap waits for. So let it close, ask again for a fresh one, and press its button straight away.
+    await settings.waitFor({ state: 'detached', timeout: 20_000 });
+    await join.click();
+    await settings.evaluate((b) => b.click(), null, { timeout: 30_000 });
+    // Not before its page is there: while Settings is still opening, it can put itself back on top of the app.
+    await waitFor(() => onScreen().some((n) => /text="Tag Quest/.test(n) && /package="com\.android\.settings"/.test(n)), { timeout: 30_000, msg: "the app's Android settings open" });
     sh(`pm clear-permission-flags ${PKG} android.permission.RECORD_AUDIO user-set user-fixed`);
-    sh(`am start -n ${PKG}/com.umbrit.tagquest.MainActivity`);
-    await sleep(1500);
+    await backToApp();
     await join.click();
     await answerPrompt(true);
     await waitFor(() => app.page.evaluate(() => window.__tq.call.joined), { timeout: 20_000, msg: 'in voice chat once allowed' });

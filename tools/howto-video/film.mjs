@@ -2,6 +2,7 @@
 //
 //   node film.mjs                          every chapter, a few browsers at once
 //   node film.mjs --only pings,tag         just these
+//   node film.mjs --part "tag:5-7,22-28"   just these seconds again, put into the chapter as it was filmed
 //   node film.mjs --stills pings:3,5.5     single frames as JPEGs, to check a chapter quickly
 //   node film.mjs --stills poster:1        the picture the app shows before the video plays
 //   … --draft                              plain green pictures where live.py hasn't made the footage yet
@@ -9,7 +10,7 @@
 // Folders come from the environment (see README.md): BUILD_DIR (the built stage), VOICE_DIR, LIVE_DIR (the real-life
 // shots), TILES_DIR (map tiles: the ones that aren't there yet are taken from the site's branch, origin/gh-pages), OUT_DIR.
 import { execFileSync, spawn } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { availableParallelism } from 'node:os';
@@ -84,11 +85,17 @@ async function studio() {
   return { page, photo, close: () => browser.close() };
 }
 
+const COLOUR = 'scale=in_range=pc:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p';
+const PACK = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '13', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-threads', '1'];
+function ffmpeg(args) {
+  const run = spawn('ffmpeg', ['-v', 'error', '-y', ...args], { stdio: ['pipe', 'inherit', 'inherit'] });
+  return { run, done: new Promise((ok, bad) => run.on('close', (c) => (c ? bad(new Error(`ffmpeg stopped (${c})`)) : ok()))) };
+}
+
 async function film(st, id) {
   const t0 = Date.now();
   const { frames } = await st.page.evaluate((x) => window.__stage.load(x), id);
-  const enc = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(FPS), '-i', '-', '-vf', 'scale=in_range=pc:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '13', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-threads', '1', join(OUT, `${id}.mp4`)], { stdio: ['pipe', 'inherit', 'inherit'] });
-  const done = new Promise((ok, bad) => enc.on('close', (c) => (c ? bad(new Error(`ffmpeg stopped (${c})`)) : ok())));
+  const { run: enc, done } = ffmpeg(['-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(FPS), '-i', '-', '-vf', COLOUR, ...PACK, join(OUT, `${id}.mp4`)]);
   for (let i = 0; i < frames; i++) {
     await st.page.evaluate((n) => window.__stage.frame(n), i);
     if (!enc.stdin.write(await st.photo(93))) await new Promise((ok) => enc.stdin.once('drain', ok));
@@ -99,8 +106,43 @@ async function film(st, id) {
   console.log(`${id}: ${frames} frames in ${((Date.now() - t0) / 1000).toFixed(0)} s (${((Date.now() - t0) / frames).toFixed(0)} ms each)`);
 }
 
+/** Some seconds of a chapter again, where nothing else in it has changed. What was filmed before stays around them. */
+async function part(st, id, spans) {
+  const was = JSON.parse(readFileSync(join(OUT, `${id}.json`), 'utf8'));
+  const { frames } = await st.page.evaluate((x) => window.__stage.load(x), id);
+  if (frames !== was.frames) throw new Error(`${id} has ${frames} frames now, not ${was.frames}: film all of it`);
+  const dir = join(OUT, `${id}-part`);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir);
+  const has = (i, before = 0) => spans.some(([a, b]) => i >= a - before && i < b);
+  for (let i = 0; i < Math.min(frames, Math.max(...spans.map((s) => s[1]))); i++) {
+    // Ten frames a second will do on the way there, and all of them from a second before.
+    if (i % 3 && !has(i, FPS)) continue;
+    await st.page.evaluate((n) => window.__stage.frame(n), i);
+    if (has(i)) writeFileSync(join(dir, `${String(i).padStart(5, '0')}.jpg`), await st.photo(93));
+  }
+  const over = spans.map(([a], k) => `[${k + 1}:v]${COLOUR},setpts=PTS+${a}/${FPS}/TB[new${k}];[${k ? `mix${k - 1}` : '0:v'}][new${k}]overlay=eof_action=pass[mix${k}]`);
+  await ffmpeg(['-i', join(OUT, `${id}.mp4`), ...spans.flatMap(([a]) => ['-framerate', String(FPS), '-start_number', String(a), '-i', join(dir, '%05d.jpg')]), '-filter_complex', over.join(';'), '-map', `[mix${spans.length - 1}]`, ...PACK, join(OUT, `${id}-new.mp4`)]).done;
+  renameSync(join(OUT, `${id}-new.mp4`), join(OUT, `${id}.mp4`));
+  rmSync(dir, { recursive: true });
+  const sounds = await st.page.evaluate(() => window.__stage.sounds);
+  const live = await st.page.evaluate(() => window.__stage.lives());
+  writeFileSync(join(OUT, `${id}.json`), JSON.stringify({ frames, sounds: [...was.sounds.filter((x) => !has(x.t * FPS)), ...sounds.filter((x) => has(x.t * FPS))], live }, null, 1));
+  console.log(`${id}: ${spans.map(([a, b]) => `${a / FPS} to ${b / FPS} s`).join(' and ')} filmed again`);
+}
+
 const stills = arg('stills');
-if (stills) {
+const parts = arg('part');
+if (parts) {
+  await Promise.all(
+    parts.split(';').map(async (j) => {
+      const [id, spans] = j.split(':');
+      const st = await studio();
+      await part(st, id, spans.split(',').map((x) => x.split('-').map((t) => Math.round(Number(t) * FPS))));
+      await st.close();
+    }),
+  );
+} else if (stills) {
   // Stills play the chapter at a few frames a second up to each moment, so everything has happened that should have.
   const jobs = stills.split(';').map((j) => {
     const [id, ts] = j.split(':');

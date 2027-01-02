@@ -14,8 +14,8 @@ with blank phones. Their faces, clothes and what they do are left as filmed; the
 | File | What it does |
 | --- | --- |
 | `script.mjs` | The words, chapter by chapter, with cues for the pictures |
-| `voice.py`, `g2p.mjs` | Speak the script (Kokoro, a free voice model) and note when each word is said |
-| `voice-model.py`, `voice-symbols.json` | Fetch the voice model and get it ready |
+| `voice.json` | Who the narrator is, how she acts each mood, and the takes picked by hand |
+| `voice.py` | Makes her up, speaks the script in her voice, picks the best takes and notes when each word is said |
 | `routes.json`, `trees.json` | Where everyone walks in Battersea Park, and where its trees stand |
 | `sim.ts` | The example game: who is where, and what they press |
 | `scenes.ts` | What each chapter shows. **Most changes happen here** |
@@ -31,14 +31,18 @@ with blank phones. Their faces, clothes and what they do are left as filmed; the
 
 ## Making it again
 
-You need `ffmpeg`, Playwright and Python with `numpy`, `scipy` and `opencv-python-headless` (`onnx` and `onnxruntime` as well
-to make the voice again). Map tiles come from the site's branch by themselves: run `git fetch origin gh-pages` first.
+You need `ffmpeg`, Playwright and Python with `numpy`, `scipy` and `opencv-python-headless` (`voice.py` says what it needs on top
+of that). Map tiles come from the site's branch by themselves: run `git fetch origin gh-pages` first.
 
 ```sh
 export VOICE_DIR=/tmp/tq-howto/voice BUILD_DIR=/tmp/tq-howto/stage OUT_DIR=/tmp/tq-howto/film LIVE_DIR=/tmp/tq-howto/live
 cd tools/howto-video
-python3 voice-model.py --out /tmp/tq-howto/models      # once: fetches the voice model
-python3 voice.py --models /tmp/tq-howto/models --out $VOICE_DIR   # --only pings,tag when just those change
+
+# The voice. Only `speak` and what follows when some of the words change (--only pings,tag)
+python3 voice.py invent --takes /tmp/tq-howto/takes                # the narrator and her moods
+for s in 1 2 3 4; do python3 voice.py speak --takes /tmp/tq-howto/takes --seed $s; done    # about 6 minutes a time
+python3 voice.py check --takes /tmp/tq-howto/takes
+python3 voice.py build --takes /tmp/tq-howto/takes --out $VOICE_DIR
 
 # The real-life shots, about 25 minutes on 4 cores (--only t-scan,l-win for some; --sheet x.jpg for a quick look)
 python3 ../promo-video/fetch.py --clips clips.json --out /tmp/tq-howto/clips
@@ -48,6 +52,7 @@ python3 live.py --clips /tmp/tq-howto/clips --out $LIVE_DIR
 npx vite build --config vite.config.mjs
 node film.mjs --stills "tag:4.5,12;final:19"           # look at a few moments first
 node film.mjs                                          # every chapter (--only tag for one)
+node film.mjs --part "tag:5-7"                         # a few seconds again, when nothing else in the chapter has changed
 node film.mjs --stills poster:1
 
 # Recorded footsteps and woods (CC0), then the sound and the cut
@@ -55,6 +60,9 @@ mkdir -p /tmp/tq-howto/sounds && curl -s $(npm view game-sound-effects dist.tarb
 python3 mix.py --voice $VOICE_DIR --film $OUT_DIR --sounds /tmp/tq-howto/sounds/package --out /tmp/tq-howto/mix.wav
 node edit.mjs --sound /tmp/tq-howto/mix.wav --poster $OUT_DIR/poster-00001.jpg --master how-to-play.mp4
 ```
+
+New words or a new take move the pictures along with them. `film.mjs` says so when that leaves a real-life shot too short: give it
+more of its clip in `shots.py`, or a length in `LASTS` there to play it a little slower, and run `live.py --only` for it.
 
 Never commit the stock clips: their licence (Pexels) lets the video use them, not pass them on. And nothing may suggest that
 the people in them play Tag Quest or said anything about it.

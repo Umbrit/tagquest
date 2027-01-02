@@ -140,24 +140,25 @@ export const SCENES: SceneDef[] = [
       s.sim.joinAll();
       s.backdrop.to(-3, { a: 1 }, 0);
       const six = s.cue('six') - 0.1;
-      const ref = 5.15;
-      s.live(0, 2.75, 'in-run', { dim: 0.32, punch: 0 });
-      s.live(2.75, ref, 'in-sprint', { dim: 0.32 });
+      const ref = s.cue('ref') - 0.1;
+      s.live(0, ref / 2, 'in-run', { dim: 0.32, punch: 0 });
+      s.live(ref / 2, ref, 'in-sprint', { dim: 0.32 });
       s.label(0.25, ref - 0.02, logo(900), { y: 453, kind: 'big', html: true });
       s.label(0.9, ref - 0.02, 'How to play', { y: 625, kind: 'big', size: 76 });
-      // "With your phone as the referee"
+      // "And your phone's the referee"
       const hunt = moment(g('4:03'));
       const kai = await s.phone('kai', { sim: hunt, tall: true, name: false, dpr: 2.4 });
       carryOn(s, hunt, ref, six, g('4:04'));
       s.live(ref, six, 'w-hand', { phone: kai });
       // The six of them
+      const each = Math.min(0.95, (s.dur - six - 0.9) / 6);
       (['maya', 'leo', 'zara', 'sam', 'kai', 'ava'] as Pid[]).forEach((id, i) => {
-        const t = six + i * 0.95;
-        s.live(t, t + 0.95, `face-${id}`, { punch: 0.1 });
-        named(s, id, t + 0.05, t + 0.95);
+        const t = six + i * each;
+        s.live(t, t + each, `face-${id}`, { punch: 0.1 });
+        named(s, id, t + 0.05, t + each);
         s.at(t + 0.05, () => s.stage.sound('pop', t + 0.05));
       });
-      s.live(six + 5.7, s.dur, 'in-back');
+      s.live(six + 6 * each, s.dur, 'in-back');
     },
   },
   // ------------------------------------------------------------------------------------------------ the whole game, fast
@@ -167,7 +168,7 @@ export const SCENES: SceneDef[] = [
     sim: story(),
     async build(s) {
       const [split, hide, hunt, tag, ping, zone, win1, win2, go] = ['split', 'hide', 'hunt', 'tag', 'ping', 'zone', 'win1', 'win2', 'go'].map((c) => s.cue(c));
-      const over = win2 + 2.85;
+      const over = s.cue('over') - 0.1;
       // The two teams stay up until the runners run: into “…get a head start”
       const away = hide + 0.42;
       s.play(-3, 1.9, 0);
@@ -182,13 +183,13 @@ export const SCENES: SceneDef[] = [
       s.play(win2 - 0.1, g('31:08'), (g('32:00') - g('31:08')) / (over - win2 + 0.1));
       s.backdrop.to(-3, { a: 1 }, 0).to(zone - 0.9, { a: 0 }, 0.1).to(win1 + 0.3, { a: 1 }, 0.1);
       // Who's who
-      const side = (pid: Pid) => (t: number) => (t < split + 1.05 + (pid === 'kai' || pid === 'ava' ? 0.5 : 0) ? null : pid === 'kai' || pid === 'ava' ? ('tagger' as const) : ('runner' as const));
-      const all = Object.fromEntries((['maya', 'leo', 'zara', 'sam', 'kai', 'ava'] as Pid[]).map((id) => [id, { small: true, size: 1.15, from: 1.5, side: side(id), pop: split + (id === 'kai' || id === 'ava' ? 1.55 : 1.05) }]));
+      const side = (pid: Pid) => (t: number) => (t < (pid === 'kai' || pid === 'ava' ? split + 1.88 : split + 1.28) ? null : pid === 'kai' || pid === 'ava' ? ('tagger' as const) : ('runner' as const));
+      const all = Object.fromEntries((['maya', 'leo', 'zara', 'sam', 'kai', 'ava'] as Pid[]).map((id) => [id, { small: true, size: 1.15, from: 1.5, side: side(id), pop: split + (id === 'kai' || id === 'ava' ? 1.88 : 1.28) }]));
       s.live(0, away, 'q-group', { tags: all });
       // One above the other in the middle: side by side, each name would stand over the wrong people
-      s.label(split + 1.0, away - 0.02, team('Runners', ['maya', 'zara', 'sam', 'leo']), { y: 292, html: true, color: RUNNER, size: 58 });
-      s.label(split + 1.5, away - 0.02, team('Taggers', ['ava', 'kai']), { y: 428, html: true, color: TAGGER, size: 58 });
-      for (const t of [split + 1.05, split + 1.55]) s.at(t, () => s.stage.sound('pop', t));
+      s.label(split + 1.23, away - 0.02, team('Runners', ['maya', 'zara', 'sam', 'leo']), { y: 292, html: true, color: RUNNER, size: 58 });
+      s.label(split + 1.83, away - 0.02, team('Taggers', ['ava', 'kai']), { y: 428, html: true, color: TAGGER, size: 58 });
+      for (const t of [split + 1.28, split + 1.88]) s.at(t, () => s.stage.sound('pop', t));
       // Run, hide, get caught
       s.live(away, hunt - 0.05, 'q-run');
       s.live(hunt - 0.05, tag - 0.05, 'q-hunt');
@@ -231,13 +232,14 @@ export const SCENES: SceneDef[] = [
       const host = C('tap') + 0.6;
       const code = host + 0.72;
       s.live(0, C('tap') - 0.05, 's-maya');
-      named(s, 'maya', 1.3, C('tap') - 0.05, 'The host');
-      s.at(1.3, () => s.stage.sound('pop', 1.3));
+      const hosts = C('host') + 1.45;
+      named(s, 'maya', hosts, C('tap') - 0.05, 'The host');
+      s.at(hosts, () => s.stage.sound('pop', hosts));
       s.liveLift(C('tap') - 0.05, code, 's-host', maya);
       maya.tap(host, 'button|Host a game');
       s.at(host + 0.28, () => s.stage.letIn('maya'));
-      maya.focus(code, '.lobby-code', 2.4, 0.55, 540, 700);
-      maya.spot(code + 0.5, C('join') - 0.1, '.lobby-code', { pad: 4 });
+      maya.focus(C('code') + 0.5, '.lobby-code', 2.4, 0.55, 540, 700);
+      maya.spot(C('code') + 1.05, C('join') - 0.1, '.lobby-code', { pad: 4 });
       // Everyone else types the code…
       s.live(C('join') - 0.05, C('qr') - 0.05, 's-join', { phone: leo });
       leo.keyboard(C('join') - 1, C('qr') + 2);
@@ -260,27 +262,27 @@ export const SCENES: SceneDef[] = [
       });
       s.at(C('qr') + 0.6, () => s.stage.sound('blip2', C('qr') + 0.6));
       // The lobby fills up
-      const full = C('lobby') - 0.75;
+      const full = C('lobby') - 0.35;
       maya.tap(C('free') - 0.06, '.sheet button[aria-label="Close"]', { real: true, quiet: true });
       maya.scrollTo(C('free') - 0.02, '.lobby-scroll', '.player-list', 0.35, 330);
       s.liveLift(C('free') - 0.05, full, 's-lobby', maya);
       (['kai', 'zara', 'sam', 'ava'] as Pid[]).forEach((id, i) => s.at(C('free') + 0.45 + i * 0.75, () => (s.sim.join(id), s.stage.sound('pop', C('free') + 0.45 + i * 0.75))));
-      s.label(C('free') + 1.75, full - 0.05, iconText('check', 'Nothing to install'), { x: 540, y: 1420, html: true, color: '#2ED47A', size: 46 });
-      s.label(C('free') + 2.95, full - 0.05, iconText('check', 'No account needed'), { x: 540, y: 1530, html: true, color: '#2ED47A', size: 46 });
+      s.label(C('free') + 1.95, full - 0.05, iconText('check', 'Nothing to install'), { x: 540, y: 1420, html: true, color: '#2ED47A', size: 46 });
+      s.label(C('free') + 3.3, full - 0.05, iconText('check', 'No account needed'), { x: 540, y: 1530, html: true, color: '#2ED47A', size: 46 });
       maya.focus(C('lobby') + 0.5, '.player-list', 2.0, 0.9, 540, 830);
       // Mode
       maya.whole(C('mode') - 0.75, 0.6);
       maya.scrollTo(C('mode') - 0.7, '.lobby-scroll', '.invite-row', 0.6, 118);
-      maya.tap(C('mode') + 0.45, '.mode-card');
-      maya.focus(C('mode') + 0.65, '.mode-option|Classic', 2.2, 0.7, 540, 760);
-      maya.spot(C('mode') + 1.25, C('mode') + 2.6, '.mode-option|Classic', { pad: 4 });
-      maya.tap(C('mode') + 2.75, '.mode-option|Classic');
+      maya.tap(C('mode') + 0.6, '.mode-card');
+      maya.focus(C('mode') + 0.8, '.mode-option|Classic', 2.2, 0.7, 540, 760);
+      maya.spot(C('mode') + 1.45, C('mode') + 2.95, '.mode-option|Classic', { pad: 4 });
+      maya.tap(C('mode') + 3.1, '.mode-option|Classic');
       // Taggers
       maya.focus(C('taggers') + 0.05, '.taggers-card', 2.3, 0.6, 540, 780);
       // Drawing lots: the ring jumps from one player to the next and stops at Kai and Ava
-      const spin = C('taggers') + 0.95;
-      const drawn = C('taggers') + 2.2;
-      const choose = C('taggers') + 2.72;
+      const spin = C('pick') - 0.28;
+      const drawn = C('drawn') + 0.07;
+      const choose = C('choose') + 0.06;
       const jumps: number[] = [];
       for (let t = spin + 0.15, gap = 0.07; t < drawn - 0.05; t += gap, gap *= 1.14) jumps.push(t);
       const line: Pid[] = ['maya', 'sam', 'zara', 'leo', 'ava', 'kai'];
@@ -295,10 +297,10 @@ export const SCENES: SceneDef[] = [
         tags: Object.fromEntries(line.map((id) => [id, { side: (t: number) => (isIt(id, t) ? 'tagger' : null), small: (t: number) => t < drawn || !isIt(id, t), size: 0.8, ...(id === 'kai' || id === 'ava' ? { pop: drawn } : {}) }])),
       });
       s.label(spin + 0.1, choose - 0.05, iconText('shuffle', 'Random'), { y: 420, html: true, color: '#2F6BFF', size: 60 });
-      maya.spot(choose + 0.1, C('taggers') + 4.4, '.taggers-card .seg-btn|Host picks', { pad: 3 });
+      maya.spot(choose + 0.1, choose + 1.7, '.taggers-card .seg-btn|Host picks', { pad: 3 });
       const more = '.taggers-card button[aria-label^="More"]';
-      maya.tap(C('zone') - 1.75, more);
-      maya.tap(C('zone') - 1.1, more);
+      maya.tap(C('choose') + 1.9, more);
+      maya.tap(C('choose') + 2.45, more);
       // Zone
       maya.whole(C('zone') - 0.85, 0.5);
       maya.scrollTo(C('zone') - 0.8, '.lobby-scroll', '.zone-card', 0.5, 150);
@@ -316,9 +318,9 @@ export const SCENES: SceneDef[] = [
       maya.tap(C('nogo') - 0.35, '.ze-panel button|Use this zone');
       // No-go area
       maya.tap(C('nogo') + 0.75, '.nogo-meta button');
-      maya.tapMap(C('nogo') + 2.1, at(...SPOT.lake));
-      maya.tap(C('nogo') + 2.75, '.ze-panel button[aria-label^="More"]');
-      maya.tap(C('nogo') + 3.25, '.ze-panel button[aria-label^="More"]');
+      maya.tapMap(C('nogo') + 2.4, at(...SPOT.lake));
+      maya.tap(C('nogo') + 3.0, '.ze-panel button[aria-label^="More"]');
+      maya.tap(C('nogo') + 3.45, '.ze-panel button[aria-label^="More"]');
       // Leo's phone, later on, when he walks into it
       const enter = C('nogo2') + 0.45;
       const lake = moment(150, { pos: (id, t) => (id === 'leo' ? [SPOT.lake[0] - 30, SPOT.lake[1] + 74.2 - (t - 160) * 1.7] : posOf(id, t)) });
@@ -354,6 +356,10 @@ export const SCENES: SceneDef[] = [
       s.backdrop.to(-3, { a: 1 }, 0);
       const maya = await s.phone('maya', { roleSeen: false, tall: true, name: false });
       const kai = await s.phone('kai', { roleSeen: false, tall: true, name: false });
+      // The app puts the card away after a few seconds, so their phones only wake up just before she talks about them.
+      maya.on = kai.on = false;
+      s.stage.mute = true;
+      s.at(m - 1.6, () => (maya.on = kai.on = true));
       s.live(0, m, 'r-look');
       s.live(m, k, 'r-maya', { phone: maya });
       s.live(k, run, 'r-kai', { phone: kai });
@@ -383,7 +389,7 @@ export const SCENES: SceneDef[] = [
       maya.focus(C('you') - 0.72, self, 2.7, 0.75, 540, 800);
       maya.spot(C('you') + 0.05, C('ring') - 0.25, self, { pad: 10, round: 60 });
       maya.whole(C('ring') - 0.35, 0.7, { s: 1.9, y: 850 });
-      const stay = C('ring') + 1.5;
+      const stay = C('ring') + 1.35;
       maya.spot(C('ring') + 0.15, stay, ring, { pad: 5, round: 400, soft: true });
       // The same ring on a real park: up to the edge, and back in
       const park = s.live(stay, C('clock') - 0.36, 'c-park');
@@ -408,7 +414,7 @@ export const SCENES: SceneDef[] = [
         maya.spot(pins + 0.08 + i * 0.32, pins + 0.4 + i * 0.32, pin, { pad: 7, round: 24, soft: true });
       });
       // Nobody on the map, but somebody behind you
-      const look = C('nosee') + 1.5;
+      const look = C('look') - 0.12;
       const start = maya.ground(at(...SPOT.start), 74);
       maya.spot(C('nosee') + 0.1, look, start, { pad: 0, round: 60, soft: true });
       s.label(C('nosee') + 0.3, look, 'Taggers don’t show', { y: 1340, color: TAGGER, size: 46 });
@@ -424,19 +430,23 @@ export const SCENES: SceneDef[] = [
     sim: story(),
     async build(s) {
       const C = (n: string) => s.cue(n);
-      const land = 4.7;
+      const land = C('buzz') - 1.8; // when the ping comes: she has just said so
       s.play(-3, g('2:00') - land - 3, 1);
-      s.play(C('snap') - 0.2, g('2:09'), 3);
+      s.play(C('snap') - 0.2, g('2:09'), 7.9 / (C('move') - C('snap') + 0.1));
       s.play(C('move') - 0.1, g('2:17'), 5);
       s.backdrop.to(-3, { a: 1 }, 0);
       const kai = await s.phone('kai', { dpr: 2.4, tall: true });
-      s.live(0.7, 3.0, 'p-kai');
-      s.live(3.0, C('buzz') - 0.08, 'p-map', { phone: kai });
+      // Ava's waiting is over, and Kai's off
+      const off = C('hunt') + 1.5;
+      s.live(0.7, off, 'r-ava');
+      s.live(off, C('comes') - 0.08, 'p-kai');
+      s.live(C('comes') - 0.08, C('buzz') - 0.08, 'p-map', { phone: kai });
       // Every runner's phone buzzes
+      const one = (C('seen') - C('buzz')) / 3;
       for (const [i, id] of (['leo', 'maya', 'zara'] as Pid[]).entries()) {
         const p = await s.phone(id, { tall: true, name: false });
-        const t = C('buzz') - 0.08 + i * 0.65;
-        s.live(t, i === 2 ? C('seen') - 0.08 : t + 0.65, `b-${id}`, { phone: p, buzz: [t + 0.04, t + 0.56] });
+        const t = C('buzz') - 0.08 + i * one;
+        s.live(t, t + one, `b-${id}`, { phone: p, buzz: [t + 0.04, t + one - 0.09] });
         s.at(t + 0.04, () => s.stage.sound('buzz', t + 0.04));
       }
       // What the taggers see
@@ -459,24 +469,26 @@ export const SCENES: SceneDef[] = [
       // Move!
       const go = C('move') - 0.05;
       s.live(go, go + 2.3, 'p-go');
-      s.live(go + 2.3, C('gone') - 0.1, 'p-ava');
-      s.live(C('gone') - 0.1, C('every') - 0.3, 'p-gone', { punch: 0 });
+      s.live(go + 2.3, C('gone') - 0.3, 'p-ava');
+      s.live(C('gone') - 0.3, C('every') - 0.3, 'p-gone', { punch: 0 });
       const here = s.label(C('gone') - 0.02, C('every') - 0.3, '', { y: 850, html: true, kind: 'sub' });
       s.during(C('gone') - 0.1, C('every'), (t) => (here.innerHTML = wasHere('leo', t - C('gone') + 0.02)));
       s.at(C('gone') - 0.02, () => s.stage.sound('blip', C('gone') - 0.02));
       // How often
       const e = C('every');
       s.backdrop.to(go + 1, { a: 1 }, 0.1);
-      s.label(e - 0.1, C('rush') + 0.2, 'Every 4 min', { y: 590, kind: 'big', color: '#8FE3FF', size: 100 });
-      s.label(C('rush') + 0.35, s.dur - 0.42, 'Every minute', { y: 590, kind: 'big', color: '#FFB020', size: 100 });
+      const r = C('rush');
+      s.label(e - 0.1, r + 0.7, 'Every 4 min', { y: 590, kind: 'big', color: '#8FE3FF', size: 100 });
+      s.label(r + 0.88, r + 2.55, 'Last 5 min', { y: 590, kind: 'big', color: '#FFB020', size: 100 });
+      s.label(r + 2.7, s.dur - 0.42, 'Every minute', { y: 590, kind: 'big', color: '#FFB020', size: 100 });
       const l = s.label(e - 0.2, s.dur - 0.42, '', { y: 860, kind: 'sub', html: true });
       l.className = 'label line';
       s.during(e - 0.3, s.dur, (t) => {
-        const k = t < C('rush') ? ((t - e) / (C('rush') - e)) * (24.4 / 30) : 24.4 / 30 + ((t - C('rush')) / 2.3) * (5.6 / 30);
-        l.innerHTML = pingLine(Math.max(0, k), Math.max(0, Math.min(1, (t - C('rush') + 0.2) * 3)));
+        const k = t < r ? ((t - e) / (r - e)) * (24.4 / 30) : 24.4 / 30 + clamp((t - r - 1.7) / 2.2) * (5.6 / 30);
+        l.innerHTML = pingLine(Math.max(0, k), Math.max(0, Math.min(1, (t - r - 0.85) * 3)));
       });
-      [0, 4, 8, 12, 16, 20, 24].forEach((m) => s.at(e + (m / 24.4) * (C('rush') - e), () => s.stage.sound('blip', e + (m / 24.4) * (C('rush') - e))));
-      [25, 26, 27, 28, 29].forEach((m) => s.at(C('rush') + ((m - 24.4) / 5.6) * 2.3, () => s.stage.sound('blip2', C('rush') + ((m - 24.4) / 5.6) * 2.3)));
+      [0, 4, 8, 12, 16, 20, 24].forEach((m) => s.at(e + (m / 24.4) * (r - e), () => s.stage.sound('blip', e + (m / 24.4) * (r - e))));
+      [25, 26, 27, 28, 29].forEach((m) => s.at(r + 1.7 + ((m - 24.4) / 5.6) * 2.2, () => s.stage.sound('blip2', r + 1.7 + ((m - 24.4) / 5.6) * 2.2)));
     },
   },
   // ------------------------------------------------------------------------------------------------ tagging
@@ -495,35 +507,35 @@ export const SCENES: SceneDef[] = [
       // Caught
       s.live(0.7, 2.1, 't-sam');
       s.live(2.1, C('touch') - 0.02, 't-chase');
-      s.live(C('touch') - 0.02, C('touch') + 2.55, 't-touch');
-      s.hit(C('touch') + 0.72, 1.6, 'TAG!', { y: 470, size: 170 });
+      s.live(C('touch') - 0.02, C('touch') + 3, 't-touch');
+      s.hit(C('touch') + 0.84, 1.6, 'TAG!', { y: 345, size: 170 });
       const show = C('qr') - 0.08;
-      s.live(C('touch') + 2.55, show, 't-laugh');
+      s.live(C('touch') + 3, show, 't-laugh');
       // Kai shows the code, Sam scans it
       const scan = C('scan') - 0.1;
       s.live(show, scan, 't-show', { phone: kai });
-      kai.tap(C('qr') + 0.72, '.dock-main button');
+      kai.tap(C('qr') + 0.85, '.dock-main button');
       const pin = C('pin');
       s.liveLift(scan, pin - 0.72, 't-scan', sam);
       sam.place.to(-3, { s: 1.75, y: 870 }, 0);
-      sam.tap(C('scan') + 0.55, '.dock-main button', { real: true });
-      await throughCamera(s, C('scan') + 0.6, C('out') - 0.3, sam, kai, 't-cam');
-      sam.spot(C('scan') + 1.6, pin - 0.1, '.scan-frame', { pad: 2, soft: true });
+      sam.tap(C('scan') + 0.7, '.dock-main button', { real: true });
+      await throughCamera(s, C('scan') + 0.75, C('out') - 0.3, sam, kai, 't-cam');
+      sam.spot(C('scan') + 1.72, pin - 0.1, '.scan-frame', { pad: 2, soft: true });
       // The PIN instead
       sam.place.to(pin - 0.02, { x: 1560, y: 880, s: 1.3 }, 0.5);
       kai.focus(pin - 0.02, '.myqr-pin', 2.1, 0.55, 540, 860);
-      kai.spot(pin + 0.6, pin + 1.95, '.myqr-pin b', { pad: 8 });
-      kai.place.to(pin + 1.95, { x: -420, y: 880, s: 1.2 }, 0.5);
-      s.at(pin + 1.95, () => {
+      kai.spot(pin + 0.7, pin + 2.3, '.myqr-pin b', { pad: 8 });
+      kai.place.to(pin + 2.3, { x: -420, y: 880, s: 1.2 }, 0.5);
+      s.at(pin + 2.3, () => {
         const r = sam.rect('.code-entry')!;
-        sam.place.to(pin + 1.95, { s: 2.0, x: 540 - (r.x + r.w / 2 - 195) * 2, y: 820 - (r.y + r.h / 2 - 422) * 2 }, 0.5);
+        sam.place.to(pin + 2.3, { s: 2.0, x: 540 - (r.x + r.w / 2 - 195) * 2, y: 820 - (r.y + r.h / 2 - 422) * 2 }, 0.5);
       });
-      [...s.sim.code('kai')].forEach((d, i) => sam.tap(pin + 2.7 + i * 0.42, `.key|${d}`));
+      [...s.sim.code('kai')].forEach((d, i) => sam.tap(pin + 3.05 + i * 0.42, `.key|${d}`));
       // Out
-      sam.whole(pin + 3.85, 0.5, { s: 1.75, y: 870 });
+      sam.whole(pin + 4.25, 0.5, { s: 1.75, y: 870 });
       s.live(C('out') - 0.1, C('watch') - 0.02, 't-out', { tags: { sam: { side: 'out', text: 'Sam is out' } } });
       s.live(C('watch') - 0.02, s.dur, 't-watch', { phone: sam });
-      sam.spot(C('watch') + 0.35, C('watch') + 1.75, '.banner|Watching', { pad: 5, soft: true });
+      sam.spot(C('watch') + 1.15, C('watch') + 3, '.banner|Watching', { pad: 5, soft: true });
     },
   },
   // ------------------------------------------------------------------------------------------------ safe zones
@@ -537,9 +549,10 @@ export const SCENES: SceneDef[] = [
       s.play(-3, g('5:31') - inside - 3, 1);
       s.backdrop.to(-3, { a: 1 }, 0).to(C('in') - 0.6, { a: 0 }, 0.1).to(C('in') + 1.7, { a: 1 }, 0.1);
       const maya = await s.phone('maya', { tall: true, name: false, dpr: 2.4 });
-      s.live(0.7, 3.45, 'a-close');
-      s.live(3.45, C('in') - 0.33, 'a-plan');
-      s.label(3.6, C('in') - 0.4, 'Maya has a plan', { y: 1370, color: RUNNER, size: 52 });
+      const plan = C('plan') + 0.45;
+      s.live(0.7, plan, 'a-close');
+      s.live(plan, C('in') - 0.33, 'a-plan');
+      s.label(plan + 0.15, C('in') - 0.4, 'Maya has a plan', { y: 1370, color: RUNNER, size: 52 });
       // Into the circle
       s.cam.to(-3, { x: -180, y: 130, span: 130, pitch: 56, bearing: 160, py: 0.5 }, 0);
       s.cam.to(C('in') - 0.4, { x: -196, y: 97, span: 96, bearing: 178 }, 1.9, inOut);
@@ -548,7 +561,7 @@ export const SCENES: SceneDef[] = [
       // The banner on Maya's phone, with Ava waiting outside
       const over = C('over') - 0.07;
       s.live(C('in') + 1.5, over, 'a-safe', { phone: maya });
-      maya.spot(C('in') + 2.2, over - 0.2, '.banner.b-good', { pad: 4, soft: true });
+      maya.spot(C('in') + 2.8, over - 0.2, '.banner.b-good', { pad: 4, soft: true });
       // Stay too long, and Ava's map shows her
       const late = moment(g('6:28'), { pos: (id, t) => posOf(id, id === 'maya' ? Math.min(t, g('5:40')) : t) });
       const ava = await s.phone('ava', { sim: late, tall: true, name: false, dpr: 2.4 });
@@ -558,7 +571,7 @@ export const SCENES: SceneDef[] = [
         const r = ava.ground(SAFE.kind === 'circle' ? SAFE.c : at(0, 0), 0)();
         return r && { x: r.x - 24, y: r.y - 52, w: 48, h: 56 };
       };
-      ava.spot(over + 1.3, C('leave') - 0.2, pin, { pad: 9, round: 26, soft: true });
+      ava.spot(over + 1.7, C('leave') - 0.2, pin, { pad: 9, round: 26, soft: true });
       s.live(C('leave') - 0.07, C('lobby') - 0.3, 'a-go');
       // How the host adds one
       const l = C('lobby');
@@ -580,21 +593,22 @@ export const SCENES: SceneDef[] = [
       const C = (n: string) => s.cue(n);
       const got = C('got') + 0.35;
       const there = C('got') - 1.25; // Leo is standing on it
-      s.play(-3, g('7:00') - 5.6, 1);
+      const landed = C('landed') - 0.17;
+      s.play(-3, g('7:00') - landed - 3, 1);
       s.play(C('stand') - 0.45, g('7:30') - (got - C('stand') + 0.45) * 3.4, 3.4);
       s.play(got + 0.3, g('7:31.2'), 1);
       s.backdrop.to(-3, { a: 1 }, 0);
       const leo = await s.phone('leo', { dpr: 2.4, tall: true });
       const star = leo.ground(at(...SPOT.drop), 56);
       leo.place.to(-3, { s: 1.9, y: 850 }, 0);
-      s.live(0.7, 2.0, 'd-leo');
-      s.liveLift(2.0, 3.05, 'd-map', leo);
-      leo.focus(3.05, star, 2.3, 0.6, 540, 820);
-      leo.spot(3.5, C('stand') - 0.5, star, { pad: 4, round: 40 });
+      s.live(0.7, landed - 0.6, 'd-leo');
+      s.liveLift(landed - 0.6, landed + 0.45, 'd-map', leo);
+      leo.focus(landed + 0.45, star, 2.3, 0.6, 540, 820);
+      leo.spot(landed + 0.55, C('stand') - 0.4, star, { pad: 4, round: 40 });
       // Run and stand on it
       const run = C('stand') - 0.45;
-      leo.place.to(run - 0.05, { y: 2850, s: 1.58, x: 540 }, 0.45);
-      s.backdrop.to(run - 0.05, { a: 0 }, 0.35);
+      leo.place.to(run + 0.05, { y: 2850, s: 1.58, x: 540 }, 0.45);
+      s.backdrop.to(run + 0.05, { a: 0 }, 0.35);
       s.at(run - 0.1, () => s.cam.to(run - 0.1, { x: -38, y: 14, span: 190, pitch: 54, bearing: -22, py: 0.5 }, 0).to(run, { x: -2, y: 27, span: 96, bearing: 6 }, got - run));
       s.at(got, () => s.stage.sound('win2', got));
       // Standing on it, for real
@@ -610,7 +624,7 @@ export const SCENES: SceneDef[] = [
       leo.tap(gh + 0.5, '.xchip.power');
       leo.tap(gh + 1.1, '.power-row button');
       leo.whole(gh + 1.2, 0.35, { s: 1.9, y: 1010 });
-      const pass = C('ghost') + 1.85;
+      const pass = C('ghost') + 2.3;
       leo.spot(gh + 1.4, pass, '.banner|Ghost', { pad: 4 });
       // The ping goes right past him
       const calm = s.live(pass, C('decoy') - 0.1, 'd-ghost');
@@ -703,8 +717,8 @@ export const SCENES: SceneDef[] = [
       eyes.place.to(scan, { x: -640, r: -8 }, 0.45);
       s.at(scan + 0.6, () => (eyes.on = false));
       hunter.place.to(scan, { x: 540, r: 0 }, 0.5, out);
-      card('scan', C('scan') + 0.6, sonar);
-      use(C('scan') + 1.75, 'kai', 'scan');
+      card('scan', C('scan') + 0.95, sonar);
+      use(C('scan') + 2, 'kai', 'scan');
       // Sonar: how close the nearest one is
       card('sonar', C('sonar') + 0.15, end, 'How far away the nearest runner is');
       use(C('sonar') + 0.6, 'kai', 'sonar');
@@ -725,8 +739,8 @@ export const SCENES: SceneDef[] = [
       host.tap(end + 1.15, last);
       host.scrollTo(end + 1.4, '.sheet', '.toggle|Quest drops', 0.6, 420);
       host.focus(end + 1.9, '.toggle|Quest drops', 2.15, 0.7, 540, 1120);
-      host.tap(end + 3.1, '.toggle|Quest drops');
-      host.spot(end + 3.5, s.dur - 0.45, '.toggle|Quest drops', { pad: 6 });
+      host.tap(end + 3.4, '.toggle|Quest drops');
+      host.spot(end + 3.75, s.dur - 0.45, '.toggle|Quest drops', { pad: 6 });
     },
   },
   // ------------------------------------------------------------------------------------------------ the zone
@@ -737,8 +751,8 @@ export const SCENES: SceneDef[] = [
     async build(s) {
       const C = (n: string) => s.cue(n);
       const shrink = C('shrink') - 0.05;
-      const live = C('live') + 0.65;
-      const warn = 1.7;
+      const live = C('live') + 1.05;
+      const warn = C('minute') - 0.57;
       s.play(-3, g('11:00') - warn - 3, 1);
       s.play(C('dash') + 1.2, g('11:09'), (g('11:58.5') - g('11:09')) / (shrink - C('dash') - 2.7));
       s.play(shrink - 1.5, g('11:58.5'), 1);
@@ -756,20 +770,21 @@ export const SCENES: SceneDef[] = [
       s.live(0.6, dash, 'z-warn', { phone: zara, buzz: [warn + 0.05, warn + 0.6] });
       s.at(warn + 0.05, () => s.stage.sound('buzz', warn + 0.05));
       // The new edge
-      s.backdrop.to(-3, { a: 1 }, 0).to(dash - 0.2, { a: 0 }, 0.1).to(shrink + 0.5, { a: 1 }, 0.1);
+      const late = shrink + 0.85; // “Oh no” is for the edge going past her
+      s.backdrop.to(-3, { a: 1 }, 0).to(dash - 0.2, { a: 0 }, 0.1).to(late + 0.3, { a: 1 }, 0.1);
       s.cam.to(-3, { x: -60, y: 0, span: 760, pitch: 40, bearing: -8, py: 0.46 }, 0);
       s.cam.to(dash - 0.1, { x: -120, y: 0, span: 640, bearing: 0 }, 2.4);
       s.label(C('dash') + 0.7, shrink - 1.0, 'New edge', { y: 1330, color: '#FFB020', size: 46 });
       s.cam.to(shrink - 1.2, { x: -300, y: 0, span: 240, pitch: 52, bearing: 14 }, 1.3);
       // Too late
       const seen = C('live') - 0.05;
-      s.live(shrink, seen, 'z-late');
+      s.live(late, seen, 'z-late');
       const red = (t0: number, t1: number) => {
         const d = s.label(t0, t1, '<div class="danger"></div>', { y: 960, html: true, kind: 'sub' });
         s.during(t0, t1, (t) => (d.style.opacity = String(0.62 + 0.38 * Math.sin((t - t0) * 9))));
       };
-      red(shrink, seen);
-      s.label(shrink + 0.35, seen, 'Outside the zone', { y: 1370, color: '#FF5468', size: 50 });
+      red(late, seen);
+      s.label(late + 0.15, seen, 'Outside the zone', { y: 1370, color: '#FF5468', size: 50 });
       // What the taggers see
       s.live(seen, C('two') - 0.4, 'z-live', { phone: ava });
       const pin = () => {
@@ -799,7 +814,7 @@ export const SCENES: SceneDef[] = [
       const app = 1.85;
       s.live(0.6, app, 'o-team');
       ava.place.to(-3, { s: 1.7, y: 900 }, 0).to(app, { s: 1.95, y: 870 }, 0.6, out);
-      ava.tap(C('radio') + 1.55, '.dock-btn');
+      ava.tap(C('radio') + 1.75, '.dock-btn');
       ava.spot(C('all') + 0.15, C('team') - 0.05, '.radio-tabs button|Everyone', { pad: 3 });
       ava.tap(C('team') + 0.3, '.radio-tabs button|Taggers');
       ava.tap(C('team') + 1.0, '.chip-quick|Heading to the ping');
@@ -835,7 +850,7 @@ export const SCENES: SceneDef[] = [
       const run = C('chase') + 0.1;
       s.play(run, g('31:00'), 1);
       s.play(run + 1.35, g('31:03'), (g('32:00.05') - g('31:03')) / (time - run - 1.35));
-      s.play(C('rematch') + 0.75, 0, 1);
+      s.play(C('rematch') + 1, 0, 1);
       s.backdrop.to(-3, { a: 1 }, 0);
       const maya = await s.phone('maya', { tall: true, dpr: 2.4 });
       s.at(-1.6, () => maya.walked(3, 1610));
@@ -849,7 +864,7 @@ export const SCENES: SceneDef[] = [
       s.hit(caught + 0.02, 1.5, 'TAG!', { y: 1340, size: 150 });
       // Just Maya left
       s.live(C('maya') - 0.25, C('chase') - 0.15, 'l-down');
-      named(s, 'maya', C('maya') + 0.4, C('chase') - 0.15, 'The last runner');
+      named(s, 'maya', C('maya') + 0.95, C('chase') - 0.15, 'The last runner');
       const clockShot = C('chase') + 1.4;
       s.live(C('chase') - 0.15, clockShot, 'l-clock', { phone: maya });
       s.live(clockShot, clockShot + 1.45, 'l-chase', { tags: { kai: { dx: -190, dy: 70 } } });
@@ -876,7 +891,7 @@ export const SCENES: SceneDef[] = [
       maya.whole(C('replay') + 0.5, 0.5, { s: 1.75, y: 862 });
       // Drag the time bar, so the whole game's routes draw themselves.
       const bar = '.replay-scrub';
-      maya.slide(C('replay') + 0.95, 1.45, bar, 0.04, 0.97, (k) => {
+      maya.slide(C('replay') + 0.95, 1.95, bar, 0.04, 0.97, (k) => {
         const e = maya.find(bar) as HTMLInputElement | null;
         if (!e) return;
         Object.getOwnPropertyDescriptor(maya.win.HTMLInputElement.prototype, 'value')!.set!.call(e, String(Math.round(k * Number(e.max))));
@@ -884,8 +899,8 @@ export const SCENES: SceneDef[] = [
       });
       maya.tap(C('rematch') - 0.12, 'button[aria-label="Close replay"]');
       maya.focus(C('rematch') + 0.05, 'button|Rematch now', 2.1, 0.4, 540, 820);
-      maya.tap(C('rematch') + 0.75, 'button|Rematch now');
-      maya.whole(C('rematch') + 0.85, 0.5, { s: 1.7, y: 870 });
+      maya.tap(C('rematch') + 1, 'button|Rematch now');
+      maya.whole(C('rematch') + 1.1, 0.5, { s: 1.7, y: 870 });
     },
   },
   // ------------------------------------------------------------------------------------------------ modes
@@ -904,11 +919,11 @@ export const SCENES: SceneDef[] = [
       s.play(-3, 0.5, 0);
       s.backdrop.to(-3, { a: 1 }, 0).to(sur - 0.5, { a: 0 }, 0.1);
       s.live(0, inf + 0.3, 'm-names', { dim: 0.42, tags: false });
-      s.label(0.95, inf + 0.25, 'Infection', { x: 540, y: 560, kind: 'big', color: '#2ED47A' });
-      s.label(1.7, inf + 0.25, 'Surge', { x: 540, y: 740, kind: 'big', color: '#FFB020' });
-      s.label(2.05, inf + 0.25, 'Undercover', { x: 540, y: 920, kind: 'big', color: '#FF4F7B' });
+      s.label(2.65, inf + 0.25, 'Infection', { x: 540, y: 560, kind: 'big', color: '#2ED47A' });
+      s.label(3.0, inf + 0.25, 'Surge', { x: 540, y: 740, kind: 'big', color: '#FFB020' });
+      s.label(3.35, inf + 0.25, 'Undercover', { x: 540, y: 920, kind: 'big', color: '#FF4F7B' });
       // Infection: every tag adds a tagger
-      const turns: [Pid, number][] = [['sam', C('inf') + 1.0], ['zara', C('inf') + 1.75], ['leo', C('inf') + 2.5]];
+      const turns: [Pid, number][] = [['sam', C('inf') + 1.8], ['zara', C('inf') + 2.5], ['leo', C('inf') + 3.2]];
       s.live(inf + 0.3, sur, 'm-infect', {
         tags: {
           kai: { side: 'tagger', size: 0.95 },
@@ -922,7 +937,7 @@ export const SCENES: SceneDef[] = [
       const surge = new Sim(surgeGame());
       surge.joinAll();
       begin(surge);
-      const jump = C('surge') + 1.35;
+      const jump = C('surge') + 1.65;
       const stages = surge.room.s.zoneStages;
       const jumpG = stages[1].at / 1000;
       surge.advanceTo(jumpG - 2.5);
@@ -948,7 +963,7 @@ export const SCENES: SceneDef[] = [
       s.at(und - 0.1, () => ((spy.on = true), (voter.on = true)));
       s.backdrop.to(und + 0.1, { a: 1 }, 0.1);
       // Any of them could be the one
-      const who = C('und') + 1.3;
+      const who = C('und') + 1.85;
       const any = Object.fromEntries((['ava', 'sam', 'leo', 'zara', 'kai', 'maya'] as Pid[]).map((id) => [id, { side: null, text: '?', size: 1 }]));
       s.live(und, who, 'm-suspect', { tags: any });
       s.label(C('und') - 0.2, who - 0.05, 'Undercover', { y: 1480, kind: 'mode', color: '#FF7D9D' });
@@ -962,13 +977,13 @@ export const SCENES: SceneDef[] = [
         voter.show();
       });
       const names: Record<string, string> = { maya: 'Maya', leo: 'Leo', zara: 'Zara', sam: 'Sam', kai: 'Kai', ava: 'Ava' };
-      s.live(C('vote') + 0.35, s.dur, 'm-vote', { phone: voter, tags: false });
-      voter.tap(C('vote') + 1.35, `.vote|${names[agent]}`, { real: true });
-      s.at(C('vote') + 2.1, () => {
+      s.live(C('vote') + 0.65, s.dur, 'm-vote', { phone: voter, tags: false });
+      voter.tap(C('vote') + 1.65, `.vote|${names[agent]}`, { real: true });
+      s.at(C('vote') + 2.45, () => {
         for (const p of secret.room.players()) if (p.id !== crew) secret.send(p.id as Pid, { t: 'vote', target: p.id === agent ? crew : agent } as any);
         secret.advance(1000);
         voter.show();
-        s.stage.sound('win2', C('vote') + 2.1);
+        s.stage.sound('win2', C('vote') + 2.45);
       });
     },
   },
@@ -992,8 +1007,8 @@ export const SCENES: SceneDef[] = [
       const app = C('sos') + 1.0;
       s.live(so, app, 'y-help');
       zara.place.to(-3, { s: 1.42 }, 0).to(app, { s: 1.5 }, 0.4, out);
-      zara.spot(app + 0.05, C('sos') + 1.5, '.fab-sos', { pad: 5, round: 30 });
-      zara.tap(C('sos') + 1.6, '.fab-sos');
+      zara.spot(app + 0.05, C('sos') + 1.75, '.fab-sos', { pad: 5, round: 30 });
+      zara.tap(C('sos') + 1.85, '.fab-sos');
       zara.focus(C('where') - 0.1, '.where', 2.05, 0.6, 540, 830);
       zara.spot(C('where') + 0.4, C('where') + 1.25, '.where', { pad: 4 });
       zara.spot(C('where') + 1.3, C('pause') - 0.1, '.help-sheet .row', { pad: 5 });
