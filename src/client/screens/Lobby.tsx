@@ -9,6 +9,7 @@ import { formatDistance } from '../../engine/geo';
 import { signedDistance, zoneLabel } from '../../engine/zone';
 import { app } from '../state';
 import { act } from '../ui/actions';
+import { fixLocation } from '../ui/permissions';
 import { Avatar, Btn, HoldButton, Icon, Segmented, Sheet, Stepper } from '../ui/kit';
 import { RunningScore } from '../ui/RunningScore';
 import { Knocks } from '../ui/Knocks';
@@ -49,7 +50,15 @@ export function ConnChip({ s }: { s: SessionBase }) {
 export function GpsLine() {
   const loc = useLocator();
   const f = loc.fix;
-  if (loc.permission === 'denied') return <div class="gps-line bad">📍 Location is blocked. Allow it for this site in your browser settings, then reload.</div>;
+  if (loc.permission === 'denied' || (loc.permission === 'prompt' && loc.error))
+    return (
+      <div class="gps-line bad">
+        <span>📍 {loc.permission === 'denied' ? 'Location is blocked.' : 'Location is off.'}</span>
+        <button type="button" class="allow-btn" onClick={() => void fixLocation()}>
+          Allow
+        </button>
+      </div>
+    );
   if (!f || Date.now() - f.t > 60_000) return <div class="gps-line warn">📍 {loc.error ?? 'Finding your location…'}</div>;
   if (f.acc > 60) return <div class="gps-line warn">📍 Weak GPS (±{Math.round(f.acc)} m). Step outside for a clearer sky.</div>;
   return <div class="gps-line ok">📍 GPS ready (±{Math.round(f.acc)} m)</div>;

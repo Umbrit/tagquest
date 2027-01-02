@@ -17,7 +17,9 @@ import { mapTheme, playerName, roleOf, teamColour, useLocator } from '../hooks';
 import { startCompass, stopCompass, cue } from '../device/feedback';
 import { VoiceRecorder, voiceSupported } from '../device/voice';
 import { MAX_IN_CALL, type TeamCall } from '../device/teamcall';
-import { appNeedsMicUpdate, nativeAlert } from '../device/native';
+import { nativeAlert } from '../device/native';
+import { askMedia, mediaAllowed, mediaMessage } from '../device/media';
+import { fixLocation, showMediaProblem } from '../ui/permissions';
 import { useTeamCall } from '../hooks';
 import { QrCode } from '../ui/qr';
 import { cameraSupported, pinFromQr, startQrScan, tagQrText } from '../device/qrscan';
@@ -353,7 +355,16 @@ export function Round({ s, v, trail, unread, radioOpen, setRadioOpen, call }: Pr
         )}
         {(!fix || Date.now() - fix.t > 30_000) && alive && (
           <div class="banner b-warn">
-            <Icon name="locate" size={18} /> {loc.permission === 'denied' ? 'Location is blocked. Allow it in your browser settings.' : 'No fresh GPS fix. Keep Tag Quest open, with the screen on.'}
+            <Icon name="locate" size={18} /> {loc.permission === 'denied' || (loc.permission === 'prompt' && loc.error) ? (
+              <>
+                Location is blocked.
+                <button type="button" class="allow-btn" onClick={() => void fixLocation()}>
+                  Allow
+                </button>
+              </>
+            ) : (
+              'No fresh GPS fix. Keep Tag Quest open, with the screen on.'
+            )}
           </div>
         )}
       </div>
@@ -633,6 +644,8 @@ function ScanSheet({ s, v, g, onClose }: { s: SessionBase; v: PlayerView; g: num
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [cam, setCam] = useState<'starting' | 'on' | 'off'>(cameraSupported() ? 'starting' : 'off');
+  const [camError, setCamError] = useState<unknown>(null);
+  const [tries, setTries] = useState(0);
   const video = useRef<HTMLVideoElement>(null);
   const busyRef = useRef(false);
   const lastBad = useRef('');
@@ -673,12 +686,21 @@ function ScanSheet({ s, v, g, onClose }: { s: SessionBase; v: PlayerView; g: num
           setCam('on');
         }
       })
-      .catch(() => !dead && setCam('off'));
+      .catch((e) => {
+        if (dead) return;
+        setCamError(e);
+        if (tries > 0) showMediaProblem(e, 'camera');
+        setCam('off');
+      });
     return () => {
       dead = true;
       scan?.stop();
     };
-  }, []);
+  }, [tries]);
+  const retryCam = () => {
+    setCam('starting');
+    setTries((n) => n + 1);
+  };
 
   const type = (n: string) => {
     if (busy || locked) return;
@@ -694,7 +716,14 @@ function ScanSheet({ s, v, g, onClose }: { s: SessionBase; v: PlayerView; g: num
             <span class="scan-frame" />
           </div>
         ) : (
-          <p class="muted small scan-nocam">Camera not available. Type their PIN.</p>
+          <div class="scan-nocam">
+            <p class="muted small">{camError ? mediaMessage(camError, 'camera').text : 'Camera not available.'}</p>
+            {camError ? (
+              <button type="button" class="allow-btn" onClick={retryCam}>
+                Try the camera again
+              </button>
+            ) : null}
+          </div>
         )}
         {locked && <p class="form-error">Too many wrong codes. Try again in {fmtClock(v.you.codeLockG! - g)}.</p>}
         <p class="scan-or">Or type the PIN under their QR</p>
@@ -954,18 +983,14 @@ export function roomName(room: string | null): string {
 
 const JOIN_ERR: Record<string, string> = {
   unsupported: "This browser can't do voice chat. Try Chrome, or the Tag Quest app.",
-  'no-mic': 'Microphone blocked. Allow it for Tag Quest in your settings, then try again.',
   'no-room': 'Voice chat opens when the round starts.',
   full: `The call is full (${MAX_IN_CALL} people).`,
 };
 
 async function joinCall(call: TeamCall) {
-  if ((await appNeedsMicUpdate()) === true) {
-    app.toast('Update the Tag Quest app to use voice chat.', 'bad', 5000);
-    return;
-  }
   const r = await call.join();
-  if (r !== 'ok') app.toast(JOIN_ERR[r] ?? "Couldn't join the call.", 'bad', 4000);
+  if (r === 'no-mic') showMediaProblem(call.micError, 'mic');
+  else if (r !== 'ok') app.toast(JOIN_ERR[r] ?? "Couldn't join the call.", 'bad', 4000);
 }
 
 /** The team call: who is in it, and join / mute / leave. */
@@ -1055,13 +1080,29 @@ export function CallBar({ v, call, onOpen }: { v: PlayerView; call: TeamCall | n
 function BroadcastButton({ s }: { s: SessionBase }) {
   const [rec, setRec] = useState<VoiceRecorder | null>(null);
   const recRef = useRef<VoiceRecorder | null>(null);
+  const asking = useRef(false);
   const startRec = async () => {
+    if (asking.current) return;
     const r = new VoiceRecorder();
     recRef.current = r;
+    // The first time, the prompt takes over the screen mid-hold: only ask, then hold again to talk.
+    if (!(await mediaAllowed('mic'))) {
+      recRef.current = null;
+      asking.current = true;
+      try {
+        await askMedia('mic');
+        app.toast('Microphone on. Hold the button to talk.', 'good');
+      } catch (e) {
+        showMediaProblem(e, 'mic');
+      }
+      asking.current = false;
+      return;
+    }
+    if (recRef.current !== r) return; // a quick tap: already let go
     const ok = await r.start(() => void stopRec());
     if (!ok) {
       recRef.current = null;
-      app.toast('Microphone not available. Allow it in your settings.', 'bad');
+      showMediaProblem(r.error, 'mic');
       return;
     }
     if (recRef.current === r) setRec(r);

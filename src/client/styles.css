@@ -674,6 +674,32 @@ input::placeholder {
   border-color: var(--amber);
   background: rgba(92, 52, 4, 0.97);
 }
+.toast-btn,
+.allow-btn {
+  flex: none;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: #fff;
+  color: #071233;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.toast-btn {
+  display: block;
+  margin: 8px auto 0;
+}
+.gps-line:has(.allow-btn) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.banner .allow-btn {
+  margin-left: auto;
+}
 /* In a round the top of the screen belongs to the clock: alerts pop up above the action dock. */
 body.in-round .toasts {
   top: auto;

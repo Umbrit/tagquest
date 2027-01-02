@@ -1,7 +1,8 @@
 // Where am I? The phone's GPS (watchPosition, with polling as a fallback). In the Android app, the app's own
 // GPS instead, which keeps reporting with the screen off during a game.
 import type { Fix } from '../../engine/types';
-import { nativeApp, type NativeFix } from './native';
+import { browserFix } from './media';
+import { appPrompt, nativeApp, type NativeFix } from './native';
 
 type Listener = () => void;
 
@@ -37,6 +38,10 @@ class Locator {
           this.emit();
         })
         .catch(() => {});
+      // Back from Android's settings, where the player may just have allowed it.
+      const back = () => document.visibilityState === 'visible' && void this.recheck();
+      document.addEventListener('visibilitychange', back);
+      window.addEventListener('focus', back);
       return;
     }
     const nav: any = typeof navigator !== 'undefined' ? navigator : null;
@@ -47,6 +52,12 @@ class Locator {
         this.permission = st.state as GeoPermission;
         st.onchange = () => {
           this.permission = st.state as GeoPermission;
+          // Just allowed after a "no": a refused GPS watch never comes back by itself, so start a new one.
+          if (st.state === 'granted' && this.wanted && this.error) {
+            this.error = null;
+            this.stop();
+            this.start();
+          }
           this.emit();
         };
         this.emit();
@@ -70,8 +81,46 @@ class Locator {
   }
 
   private nativeOn = false;
+  /** start() was called: a game or the home screen wants positions. */
+  private wanted = false;
+
+  /** In the app: location was off and is now allowed in Android's settings, so carry on without a restart. */
+  private async recheck() {
+    if (this.nativeOn && !this.error) return;
+    const i = await nativeApp()?.info().catch(() => null);
+    if (!i?.location) return;
+    if (this.wanted && !this.nativeOn) return this.startNative();
+    if (this.nativeOn && i.locationEnabled) this.error = null;
+    this.permission = 'granted';
+    this.emit();
+  }
+
+  /** How to switch a blocked location back on. */
+  blockedText(): string {
+    return nativeApp() ? 'Location is blocked. Allow it in the app settings.' : `Location is blocked. ${browserFix('Location')}`;
+  }
+
+  /**
+   * The player tapped "Allow" on a location warning. ok: positions are on their way; off: allowed, but the phone's
+   * own Location switch is off; blocked: asking no longer works; no: not this time.
+   */
+  async ask(): Promise<'ok' | 'off' | 'blocked' | 'no'> {
+    const ok = await this.request();
+    const app = nativeApp();
+    if (app) {
+      if (!ok) return this.permission === 'denied' ? 'blocked' : 'no';
+      const i = await app.info().catch(() => null);
+      return i && !i.locationEnabled ? 'off' : 'ok';
+    }
+    // Permission can be fine with no fix yet (indoors).
+    if (!ok) return this.permission === 'denied' ? 'blocked' : this.permission === 'granted' ? 'ok' : 'no';
+    this.stop();
+    this.start();
+    return 'ok';
+  }
 
   start() {
+    this.wanted = true;
     if (nativeApp()) return void this.startNative();
     if (this.watchId != null) return;
     const geo = navigator.geolocation;
@@ -121,7 +170,7 @@ class Locator {
       // Like a browser's GPS watch, starting asks for permission the first time.
       const info = await app.info().catch(() => null);
       if (info && !info.location) {
-        const a = await app.requestLocation();
+        const a = await appPrompt(() => app.requestLocation());
         if (!a.granted) throw Object.assign(new Error('denied'), { state: a.state });
       }
       const r = await app.startLocation();
@@ -132,7 +181,7 @@ class Locator {
     } catch (e: any) {
       this.nativeOn = false;
       this.permission = e?.state === 'prompt' ? 'prompt' : 'denied';
-      this.error = 'Location is blocked for Tag Quest. Allow it in the app settings.';
+      this.error = this.permission === 'denied' ? this.blockedText() : 'Tag Quest needs your location to play.';
       this.emit();
     }
   }
@@ -161,7 +210,7 @@ class Locator {
   private fail(err: GeolocationPositionError) {
     if (err.code === err.PERMISSION_DENIED) {
       this.permission = 'denied';
-      this.error = 'Location is blocked. Allow location for this site in your browser settings, then reload.';
+      this.error = this.blockedText();
     } else if (err.code === err.TIMEOUT) {
       // A quiet watch while standing still is normal; only complain once the last fix is old.
       this.error = this.fix && Date.now() - this.fix.t < 60_000 ? null : 'Waiting for GPS…';
@@ -170,6 +219,7 @@ class Locator {
   }
 
   stop() {
+    this.wanted = false;
     if (this.nativeOn) {
       this.nativeOn = false;
       void nativeApp()?.stopLocation().catch(() => {});
@@ -184,8 +234,7 @@ class Locator {
   request(): Promise<boolean> {
     const app = nativeApp();
     if (app)
-      return app
-        .requestLocation()
+      return appPrompt(() => app.requestLocation())
         .then(async (r) => {
           this.permission = r.granted ? 'granted' : r.state === 'denied' ? 'denied' : 'prompt';
           if (r.granted) await this.startNative();

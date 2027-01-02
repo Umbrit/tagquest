@@ -8,6 +8,7 @@
 import type { SessionBase } from '../../net/session';
 import type { SignalBody } from '../../net/protocol';
 import { randomId } from '../../net/crypto';
+import { openMedia } from './media';
 import { nativeApp } from './native';
 
 export const ICE_SERVERS: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
@@ -63,6 +64,8 @@ export class TeamCall {
   private opts: TeamCallOptions;
   /** Set when the call ended because your team changed (for a message on screen). */
   movedOut = false;
+  /** Why the microphone didn't open, after join() said 'no-mic'. */
+  micError: unknown = null;
 
   constructor(
     private s: SessionBase,
@@ -115,8 +118,9 @@ export class TeamCall {
     this.joining = true;
     this.emit();
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    } catch {
+      this.stream = await openMedia('mic', { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (e) {
+      this.micError = e;
       this.joining = false;
       this.emit();
       return 'no-mic';

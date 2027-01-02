@@ -210,6 +210,43 @@ try {
     assert((await A.page.getByTestId('app-update').count()) === 0, 'no update banner for an up-to-date app');
   });
 
+  await step('a player who skipped location and opens a game gets one prompt at a time, none dropped', async () => {
+    // Android drops a permission prompt asked for while another is up: here each takes a moment to answer.
+    const slow = `;(() => {
+      const t = window.Capacitor.Plugins.TagQuest;
+      const up = (window.__prompts = { now: 0, max: 0, seen: [] });
+      const prompt = (name, result) => async () => {
+        up.max = Math.max(up.max, ++up.now);
+        up.seen.push(name);
+        await new Promise((r) => setTimeout(r, 1500));
+        up.now--;
+        if (name === 'location') await t.requestLocation();
+        return result;
+      };
+      const mine = {
+        requestLocation: prompt('location', { granted: true, precise: true, state: 'granted', locationEnabled: true }),
+        requestNotifications: prompt('notifications', { granted: true }),
+      };
+      window.Capacitor.Plugins.TagQuest = new Proxy(t, { get: (o, k) => mine[k] ?? o[k] });
+    })()`;
+    const N = await phone(browser, { name: 'New', pos: CENTRE, base: srv.url, query: q, errors, userAgent: APP_UA, noGeo: true, initScript: fakeApp({ versionCode: 10400, ...CENTRE }) + slow });
+    const { page } = N;
+    await page.getByRole('button', { name: /^(Let's play|Play without an account)$/ }).click();
+    await page.getByPlaceholder('What friends call you').fill('Nia');
+    await page.locator('.avatar-option').first().click();
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByText("I'll follow these rules").click();
+    await page.getByText("I'm 13 or older").click();
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByRole('button', { name: 'Not now' }).click();
+    await page.getByRole('button', { name: 'Host a game' }).click();
+    await waitFor(async () => (await calls(N, 'startGame')).length > 0, { msg: 'the game service starts' });
+    const up = await page.evaluate(() => window.__prompts);
+    assert(up.max === 1, 'never two prompts at once: ' + JSON.stringify(up));
+    assert(up.seen.includes('location') && up.seen.includes('notifications'), 'both were asked: ' + JSON.stringify(up));
+    await N.context.close();
+  });
+
   await step("the You tab shows the app's status card", async () => {
     await A.page.getByRole('button', { name: 'You', exact: true }).click();
     const card = A.page.getByTestId('android-settings');

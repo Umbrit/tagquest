@@ -27,6 +27,10 @@ export interface NativeInfo {
   notifications: boolean;
   batteryUnrestricted: boolean;
   visible: boolean;
+  /** App 1.1.0+. */
+  mic?: boolean;
+  /** App 1.4.0+. */
+  camera?: boolean;
 }
 
 interface Listener {
@@ -36,6 +40,8 @@ interface Listener {
 interface TagQuestPlugin {
   info(): Promise<NativeInfo>;
   requestLocation(): Promise<{ granted: boolean; precise: boolean; state: 'granted' | 'denied' | 'prompt'; locationEnabled: boolean }>;
+  /** App 1.4.0+: Android's prompt for the microphone or camera; state is denied once Android won't ask any more. */
+  requestMedia?(o: { what: 'mic' | 'camera' }): Promise<{ granted: boolean; state: 'granted' | 'denied' | 'prompt' }>;
   startLocation(): Promise<{ started: boolean; locationEnabled: boolean; last?: NativeFix }>;
   stopLocation(): Promise<void>;
   /** endsAt (app 1.3.0+): the "game on" notification counts down to this wall-clock time. */
@@ -150,11 +156,26 @@ export async function appNeedsUpdate(): Promise<boolean> {
   return !info || info.versionCode < MIN_APP_VERSION;
 }
 
-/** Inside an app too old to have the microphone permission (voice chat needs app 1.1.0). */
-export async function appNeedsMicUpdate(): Promise<boolean> {
+/** Inside an app too old to have the microphone (1.1.0) or camera (1.3.0) permission: Android would never ask. */
+export async function appOutdatedFor(what: 'mic' | 'camera'): Promise<boolean> {
   if (!inAndroidApp()) return false;
   const info = await appInfo();
-  return !info || info.versionCode < MIC_APP_VERSION;
+  return !info || info.versionCode < (what === 'mic' ? MIC_APP_VERSION : ALERTS_APP_VERSION);
+}
+
+let prompts: Promise<unknown> = Promise.resolve();
+
+/**
+ * Anything that may bring up an Android permission prompt goes through here, one at a time. Android shows one
+ * prompt at once and silently drops a second one asked for meanwhile (joining a game asks for location and
+ * notifications together), which then looks like the app never asked. In a browser it just runs.
+ */
+export function appPrompt<T>(ask: () => Promise<T>): Promise<T> {
+  if (!nativeApp()) return ask();
+  const p = prompts.then(ask, ask);
+  // A prompt that never answers must not hold up the next one for good.
+  prompts = Promise.race([p.catch(() => {}), new Promise((r) => setTimeout(r, 60_000))]);
+  return p;
 }
 
 /** The app's file sharing (null in a browser, or in an app older than 1.2.0, which can't share files). */
@@ -235,7 +256,7 @@ export function holdGameOpen(view: () => PlayerView | null, subscribe: (fn: () =
     if (!notifAsked) {
       notifAsked = true;
       // Android 13+: without this the "game on" notification is hidden (the game still runs).
-      await p.requestNotifications().catch(() => null);
+      await appPrompt(() => p.requestNotifications()).catch(() => null);
       if (stopped) return;
     }
     const d = describe(view(), gameNow);
