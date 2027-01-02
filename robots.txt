@@ -1,0 +1,6 @@
+# Tag Quest welcomes search engines and AI assistants.
+# Note: crawlers only read robots.txt at the root of a domain, so this takes effect once Tag Quest has its own domain.
+User-agent: *
+Allow: /
+
+Sitemap: https://umbrit.github.io/tagquest/sitemap.xml
