@@ -99,6 +99,24 @@ function micService() {
   return /(?:types|ServiceType)[=:][^\n]*microphone/i.test(sh(`dumpsys activity services ${PKG}`));
 }
 
+/** Android's permission dialog is on screen. */
+const asking = () => /GrantPermissionsActivity/.test(sh("dumpsys activity activities | grep -E 'ResumedActivity' || true"));
+
+/** Tap a button of Android's permission dialog ("While using the app" / "Allow", or "Don't allow"). */
+async function answerPrompt(allow = true) {
+  const want = allow ? /permission_allow(_foreground_only)?_button"/ : /permission_deny(_and_dont_ask_again)?_button"/;
+  const at = await waitFor(
+    () => {
+      sh('uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true');
+      const node = (sh('cat /sdcard/ui.xml || true').match(/<node [^>]*>/g) || []).find((n) => want.test(n));
+      const b = node && /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
+      return b ? [(+b[1] + +b[3]) >> 1, (+b[2] + +b[4]) >> 1] : null;
+    },
+    { timeout: 30_000, every: 500, msg: "a button on Android's permission dialog" },
+  );
+  sh(`input tap ${at[0]} ${at[1]}`);
+}
+
 const srv = await startServer({ root: join(ROOT, 'dist'), port: PORT, centre: CENTRE });
 const browser = await chromium.launch();
 const errors = [];
@@ -118,6 +136,8 @@ try {
     adb('reverse', `tcp:${PORT}`, `tcp:${PORT}`);
     if (APK) adb('install', '-r', '-g', APK); // -g grants location and notification permissions
     sh(`pm grant ${PKG} android.permission.ACCESS_FINE_LOCATION`);
+    // A fresh install has neither: the test answers Android's own prompts for them below.
+    for (const perm of ['RECORD_AUDIO', 'CAMERA']) sh(`pm revoke ${PKG} android.permission.${perm}`);
     gps(home);
     const open = () => sh(`am start -W -n ${PKG}/com.umbrit.tagquest.MainActivity`);
     // Just after boot Android is still sorting out its display settings, and restarts whatever is open once or twice.
@@ -156,6 +176,24 @@ try {
     const fix = await waitFor(() => page.evaluate(() => window.__tq.locator.fix), { timeout: 60_000, msg: "a fix from the app's GPS" });
     assert(Math.abs(fix.lat - home.lat) < 1e-4 && Math.abs(fix.lng - home.lng) < 1e-4, `fix matches the emulator GPS: ${JSON.stringify(fix)}`);
     await deviceShot('emu-1-home.png');
+  });
+
+  await step('DIAG: does the page asking for the mic / camera bring up the prompt', async () => {
+    for (const [kind, c] of [['mic', { audio: true }], ['camera', { video: { facingMode: 'environment' } }]]) {
+      await app.page.evaluate((c) => {
+        window.__ask = null;
+        navigator.mediaDevices.getUserMedia(c).then((s) => { s.getTracks().forEach((t) => t.stop()); window.__ask = 'ok'; }, (e) => (window.__ask = `${e.name}: ${e.message}`));
+      }, c);
+      await sleep(4000);
+      const shown = asking();
+      note(`DIAG ${kind}: prompt shown ${shown}, page says ${await app.page.evaluate(() => window.__ask)}`);
+      if (shown) {
+        await answerPrompt(true);
+        await sleep(3000);
+        note(`DIAG ${kind}: after Allow, page says ${await app.page.evaluate(() => window.__ask)}`);
+      }
+      await deviceShot(`emu-diag-${kind}.png`);
+    }
   });
 
   const web = await phone(browser, { name: 'Web', pos: CENTRE, base: srv.url, query: '', errors, realTiles: true });
