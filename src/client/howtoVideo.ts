@@ -3,9 +3,9 @@ export const HOWTO_VIDEO = {
   file: 'video/how-to-play.mp4',
   poster: 'video/how-to-play.jpg',
   /** Changes with the video, so a phone never plays an old copy. */
-  v: 'd4d6f7c0',
+  v: 'f2ff5eb6',
   /** The day it was made. */
-  day: '2027-01-01',
+  day: '2027-01-02',
   seconds: 354.83,
   /** Where each chapter starts, in seconds. */
   chapters: [

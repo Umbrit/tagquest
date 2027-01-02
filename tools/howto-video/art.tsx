@@ -96,6 +96,18 @@ export function nameCard(pid: Pid, sub = '') {
   );
 }
 
+/** A team's name with everyone who is in it. */
+export const team = (name: string, ids: Pid[]) =>
+  html(
+    <span class="team">
+      {name}
+      {ids.map((id) => {
+        const c = CAST.find((x) => x.id === id)!;
+        return <img src={(AVATAR_URL as any)[c.emoji]} alt="" style={{ '--pc': c.color }} />;
+      })}
+    </span>,
+  );
+
 /** The corners a camera draws round a QR code, and the link it finds. */
 export const finder = (link = '') =>
   html(

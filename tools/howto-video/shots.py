@@ -64,7 +64,7 @@ PHONES = {
     "z-two": dict(hand="g4", hand_at=7.0, dur=3.0, flip=True, phone=[(0, 520, 920, 600, -5), (3, 530, 890, 670, -3)], sway=1.8, behind=behind("road-c", 6.0, 0.4, 0.5, 1.0)),
     "o-run": dict(hand="g3", hand_at=3.5, dur=2.4, phone=[(0, 590, 920, 560, 5), (2.4, 560, 890, 620, 3)], sway=2.2, behind=behind("road-c", 5.5, 0.45, 0.5, 1.1, 3, 1.2)),
     "l-hud": dict(hand="j1", hand_at=10.0, dur=2.7, phone=[(0, 560, 930, 560, 4), (2.7, 545, 890, 660, 2)], sway=1.0, behind=behind("m5", 0.3, 0.5, 0.5, 1.0, grade="deep")),
-    "l-clock": dict(hand="j1", hand_at=3.0, dur=1.6, phone=[(0, 560, 930, 620, -4), (1.6, 545, 1000, 760, -3)], sway=2.0, behind=behind("road-c", 7.0, 0.4, 0.5, 1.0)),
+    "l-clock": dict(hand="j1", hand_at=3.0, dur=1.6, phone=[(0, 560, 930, 610, -4), (1.6, 545, 900, 690, -3)], sway=2.0, behind=behind("road-c", 7.0, 0.4, 0.5, 1.0)),
     "l-over": dict(hand="j1", hand_at=7.0, dur=2.6, phone=[(0, 560, 930, 580, 3), (2.6, 545, 890, 640, 1)], behind=behind("f-talk", 0.3, 0.5, 0.5, 1.0, grade="deep")),
     "m-vote": dict(hand="touch", hand_at=10.46, hand_speed=[(0, 1), (1.6, 1), (1.9, 0.55), (3.4, 0.55)], dur=3.4, phone=[(0, 520, 900, 560, -2), (3.4, 520, 880, 640, 0)], behind=behind("forest-look", 1.5, 0.5, 0.55, 1.2, 6, grade="deep")),
     "y-on": dict(clip="green-park", at=1.0, dur=2.4, speed=1.0, screen=(0.41, 0.5), phone=[(0, 540, 880, 540), (2.4, 540, 870, 620)], grade="plain"),
@@ -83,7 +83,7 @@ SHOTS = {
     "face-ava": dict(clip="f-talk", at=1.0, dur=1.0, speed=1.0, view=[(0, 0.64, 0.45, 1.15)], grade="deep"),
     "in-back": dict(clip="forest-walk-back", at=8.6, dur=1.5, speed=1.2, view=[(0, 0.55, 0.6, 1.25), (1.5, 0.55, 0.58, 1.15)], grade="deep"),
     # ---------------------------------------------------------------- the whole game, fast
-    "q-group": dict(clip="d-walk", at=1.2, dur=6.6, speed=1.25, view=[(0, 0.57, 0.71, 2.1), (4, 0.52, 0.69, 1.9), (6.6, 0.5, 0.68, 1.7)], who=dict(ava=(4.5, .05, .375, .125, .43), maya=(4.5, .245, .39, .315, .45), zara=(4.5, .35, .39, .42, .45), kai=(4.5, .575, .375, .645, .435), sam=(4.5, .77, .40, .845, .455), leo=(4.5, .85, .39, .925, .45))),
+    "q-group": dict(clip="d-walk", at=1.2, dur=7.1, speed=1.25, view=[(0, 0.57, 0.71, 2.1), (4, 0.52, 0.69, 1.9), (7.1, 0.5, 0.68, 1.68)], who=dict(ava=(4.5, .05, .375, .125, .43), maya=(4.5, .245, .39, .315, .45), zara=(4.5, .35, .39, .42, .45), kai=(4.5, .575, .375, .645, .435), sam=(4.5, .77, .40, .845, .455), leo=(4.5, .85, .39, .925, .45))),
     "q-run": dict(clip="road-c", at=5.2, dur=2.3, view=[(0, 0.662, 0.5, 1.0), (0.5, 0.678, 0.5, 1.0), (0.9, 0.672, 0.5, 1.0), (2.3, 0.573, 0.5, 1.0)], grade="deep"),
     "q-hunt": dict(clip="f-stare", at=2.0, dur=2.5, speed=1.0, view=[(0, 0.297, 0.72, 1.7), (0.9, 0.285, 0.7, 1.6), (1.6, 0.63, 0.5, 1.02), (2.5, 0.625, 0.5, 1.1)], grade="deep", who=dict(ava=(0.4, .36, .325, .56, .50))),
     "q-catch": dict(clip="road-e", at=10.35, dur=2.6, view=[(0, 0.76, 0.655, 2.1), (1.4, 0.74, 0.67, 2.0), (2.6, 0.66, 0.7, 1.75)], who=dict(sam=(1.3, .60, .255, .74, .36))),

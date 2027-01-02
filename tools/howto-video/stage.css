@@ -421,6 +421,22 @@ body {
   letter-spacing: 0;
   text-shadow: none;
 }
+/* A team's name with its players, ringed in the team's colour like the ones over their heads. */
+.team {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.team img {
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  background: var(--pc);
+  box-shadow: 0 0 0 6px var(--c);
+}
+.team img:first-of-type {
+  margin-left: 12px;
+}
 .flash {
   position: absolute;
   inset: 0;

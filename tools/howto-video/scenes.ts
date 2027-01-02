@@ -3,7 +3,7 @@
 import type { PowerId, Settings } from '../../src/engine/types';
 import type { Phone, Scene, SceneDef } from './stage';
 import { back, clamp, inOut, lerp, linear, out, ramp } from './lib';
-import { finder, hostButton, iconText, logo, nameCard, note, pingLine, power, standing, wasHere } from './art';
+import { finder, hostButton, iconText, logo, nameCard, note, pingLine, power, standing, team, wasHere } from './art';
 import { nameTag, onto, Shot, through } from './live';
 import { at, follow, mmss as g, NOGO, posOf, RULES_FOR_STORY, SAFE, Sim, SPOT, STORY, ZONE, type Leg, type Pid } from './sim';
 import { TAGGER, RUNNER } from './world';
@@ -168,8 +168,10 @@ export const SCENES: SceneDef[] = [
     async build(s) {
       const [split, hide, hunt, tag, ping, zone, win1, win2, go] = ['split', 'hide', 'hunt', 'tag', 'ping', 'zone', 'win1', 'win2', 'go'].map((c) => s.cue(c));
       const over = win2 + 2.85;
+      // The two teams stay up until the runners run: into “…get a head start”
+      const away = hide + 0.42;
       s.play(-3, 1.9, 0);
-      s.play(hide + 0.1, 4, 50);
+      s.play(away + 0.1, 4, 112 / (hunt - away));
       s.play(hunt + 0.1, g('2:01'), (g('4:12') - g('2:01')) / (tag - hunt + 0.15));
       s.play(tag + 0.25, g('4:12'), 2);
       s.play(tag + 1.5, g('4:16'), (g('5:59') - g('4:16')) / (ping - tag - 0.9));
@@ -182,16 +184,17 @@ export const SCENES: SceneDef[] = [
       // Who's who
       const side = (pid: Pid) => (t: number) => (t < split + 1.05 + (pid === 'kai' || pid === 'ava' ? 0.5 : 0) ? null : pid === 'kai' || pid === 'ava' ? ('tagger' as const) : ('runner' as const));
       const all = Object.fromEntries((['maya', 'leo', 'zara', 'sam', 'kai', 'ava'] as Pid[]).map((id) => [id, { small: true, size: 1.15, from: 1.5, side: side(id), pop: split + (id === 'kai' || id === 'ava' ? 1.55 : 1.05) }]));
-      s.live(0, hide - 0.05, 'q-group', { tags: all });
-      s.label(split + 1.0, hide - 0.1, 'Runners', { x: 320, y: 420, kind: 'pill', color: RUNNER, size: 62 });
-      s.label(split + 1.5, hide - 0.1, 'Taggers', { x: 760, y: 420, kind: 'pill', color: TAGGER, size: 62 });
+      s.live(0, away, 'q-group', { tags: all });
+      // One above the other in the middle: side by side, each name would stand over the wrong people
+      s.label(split + 1.0, away - 0.02, team('Runners', ['maya', 'zara', 'sam', 'leo']), { y: 292, html: true, color: RUNNER, size: 58 });
+      s.label(split + 1.5, away - 0.02, team('Taggers', ['ava', 'kai']), { y: 428, html: true, color: TAGGER, size: 58 });
       for (const t of [split + 1.05, split + 1.55]) s.at(t, () => s.stage.sound('pop', t));
       // Run, hide, get caught
-      s.live(hide - 0.05, hunt - 0.05, 'q-run');
+      s.live(away, hunt - 0.05, 'q-run');
       s.live(hunt - 0.05, tag - 0.05, 'q-hunt');
       s.live(tag - 0.05, ping - 0.05, 'q-catch', { tags: { sam: { side: (t) => (t < tag + 0.8 ? 'runner' : 'out') } } });
       s.hit(tag + 0.75, 1.5, 'TAGGED!', { y: 560, color: TAGGER, size: 118 });
-      bigClock(s, hide + 0.1, ping - 0.15);
+      bigClock(s, away + 0.05, ping - 0.15);
       // The ping, on a tagger's phone
       const kai = await s.phone('kai', { tall: true, name: false, dpr: 2.4 });
       s.live(ping - 0.05, zone - 0.05, 'q-ping', { phone: kai });
